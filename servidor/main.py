@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import secrets
+import signal
 import sqlite3
 import struct
 import time
@@ -24,6 +25,8 @@ from servidor.comun.protocol import encode_login_failure
 from servidor.comun.protocol import CS_CREATE_ROOM, CS_REQ_LOGINEVENT, CS_REQ_STAMP, SC_ANS_LOGINEVENT, SC_ANS_STAMP, SC_CREATE_ROOM, STAMP_SELECTOR_ATTEND, decode_create_room_request, encode_create_room_result, encode_loginevent_none, encode_stamp_attend_unavailable
 from servidor.comun.protocol import ROOM_LOGGED_BODY_IDS, SC_BROADCAST_JOIN_ROOM, SC_BROADCAST_ROOMMASTER, SC_SEND_ROOMINFO, encode_room_info, encode_room_master, encode_room_player
 from servidor.comun.transport import Codec, read_packet
+from servidor.comun import rutas
+from servidor.comun.red import normal_ip
 from servidor.juego.room_runtime import PAIR_MODES, TEAM_MODES, RoomSession, encode_chat
 from servidor.juego.bots import load_settings as load_bots
 from servidor.juego.match_results import MatchResults
@@ -117,6 +120,7 @@ class LabServer:
         self.public_address = self.config.get("public_address", "127.0.0.1").encode("ascii")
         self.guard = ConnectionGuard(self.config["max_connections"], self.config["max_connections_per_ip"]) if self.public else None
         self.online = {}
+        self.sessions = {}  # tarea -> writer de cada conexion abierta (para el apagado limpio)
         # Lambda: respeta un self.event reemplazado despues (registro o pruebas).
         self.lobby = Lobby(lambda *args, **fields: self.event(*args, **fields))
         self.rooms = RoomRegistry(lambda *args, **fields: self.event(*args, **fields))
@@ -896,12 +900,43 @@ class LabServer:
             previous.transport.abort()
         self.online[account] = writer
 
+    def online_count(self):
+        """Jugadores conectados ahora (GET /salud)."""
+        return sum(1 for writer in list(self.online.values()) if not writer.is_closing())
+
+    async def close_connections(self, timeout=5):
+        """Apagado: cierra cada conexion y espera a que su sesion termine de limpiar (salas,
+        mensajero, sesiones de cuenta) antes de que se cierren las bases."""
+        tasks = [task for task in list(self.sessions) if not task.done()]
+        for writer in list(self.sessions.values()):
+            if not writer.is_closing():
+                writer.close()
+        if not tasks:
+            return 0
+        done, pending = await asyncio.wait(tasks, timeout=timeout)
+        for task in pending:
+            writer = self.sessions.get(task)
+            if writer is not None:
+                writer.transport.abort()
+            task.cancel()
+        if pending:
+            await asyncio.wait(pending, timeout=timeout)
+        return len(tasks)
+
     async def handle(self, reader, writer):
+        task = asyncio.current_task()
+        self.sessions[task] = writer
+        try:
+            await self._handle(reader, writer)
+        finally:
+            self.sessions.pop(task, None)
+
+    async def _handle(self, reader, writer):
         peer = writer.get_extra_info("peername")
         if not peer:
             writer.close()
             return
-        ip = peer[0]
+        ip = normal_ip(peer[0])
         if not self.public:
             if ip != "127.0.0.1":
                 writer.close()
@@ -917,7 +952,7 @@ class LabServer:
                 self.guard.release(ip)
 
     async def _session(self, reader, writer, peer):
-        ip = peer[0]
+        ip = normal_ip(peer[0])
         codec = Codec(self.modes)
         private = secrets.randbelow(2147483644) + 2
         prime, generator = 2147483647, 5
@@ -1614,7 +1649,19 @@ class LabServer:
                 writer.transport.abort()
 
 
-async def run(args):
+def load_config(path, environ=None):
+    """server.json (--config) con las variables LR_* encima; sin --config, solo las variables.
+    None = laboratorio original (sin --config ni variables)."""
+    from servidor.comun import server_config
+    if path:
+        return server_config.load(path, environ)
+    if server_config.env_overrides(environ):
+        return server_config.load_environment(environ)
+    return None
+
+
+async def run(args, stop=None):
+    """stop: asyncio.Event que apaga el servidor (pruebas). Sin el, en Linux lo apagan SIGTERM y SIGINT."""
     if args.log:
         args.log.parent.mkdir(parents=True, exist_ok=True)
     args.database.parent.mkdir(parents=True, exist_ok=True)
@@ -1628,10 +1675,12 @@ async def run(args):
     if args.media_root:
         bkg_hosts = (f"127.0.0.1:{args.bkg_port}",)
     config, accounts, bind = None, None, "127.0.0.1"
-    if args.config:
-        from servidor.comun.server_config import load
+    config = load_config(args.config)
+    # Contenedor de la plataforma o servidor publico: la musica no se sirve desde aqui (cada jugador
+    # usa su copia local en 127.0.0.1, la que abre su propio lanzador).
+    serve_music = config is None or (config["mode"] != "public" and not config["environment"])
+    if config is not None:
         from servidor.login.accounts import AccountStore
-        config = load(args.config)
         if config["mode"] == "public":
             bind = config["bind_address"]
             args.port, args.game_port, args.bkg_port = config["login_port"], config["game_port"], config["bkg_port"]
@@ -1666,8 +1715,20 @@ async def run(args):
 
     make_backups("arranque")
     backup_task = asyncio.create_task(periodic_backups())
+    loop = asyncio.get_running_loop()
+    handled = []
+    if stop is None:
+        stop = asyncio.Event()
+        if os.name != "nt":
+            for number in (signal.SIGTERM, signal.SIGINT):
+                try:
+                    loop.add_signal_handler(number, stop.set)
+                    handled.append(number)
+                except (NotImplementedError, RuntimeError, ValueError):
+                    pass
+    serving = None
     try:
-        if args.media_root and args.role != "login":
+        if args.media_root and args.role != "login" and serve_music:
             bkg = BkgHttpServer(args.media_root, implementation.event)
             http_server = await asyncio.start_server(bkg.handle, "127.0.0.1", args.bkg_port)
             servers.append(http_server)
@@ -1675,26 +1736,53 @@ async def run(args):
         if config is not None and args.role != "game":
             # Puerta de tickets: el cliente de laboratorio solo envia un ID, asi que el lanzador
             # consigue antes un ticket (usuario y contraseña del servidor, o pase de Cuenta Eñeños).
-            from servidor.login.enenos_canje import CanjeServer, load_keys
+            from servidor.login.enenos_canje import CanjeServer, config_keys
             keys = {}
             if config["auth"] == "enenos":
                 try:
-                    keys = load_keys(config["enenos_jwks"])
+                    keys = config_keys(config)
                 except (OSError, ValueError, KeyError) as error:
-                    raise SystemExit(f"Cuenta Eñeños: no se pudo leer la clave pública del portero ({config['enenos_jwks']}): {error}")
-            canje = CanjeServer(config, accounts, keys, implementation.event)
+                    origin = "LR_CLAVE_PUBLICA" if config["enenos_public_key"].strip() else config["enenos_jwks"]
+                    raise SystemExit(f"Cuenta Eñeños: no se pudo leer la clave pública del portero ({origin}): {error}")
+            canje = CanjeServer(config, accounts, keys, implementation.event, online=implementation.online_count)
             servers.append(await asyncio.start_server(canje.handle, bind, config["canje_port"], limit=16384))
-            implementation.event("listening", address=bind, port=config["canje_port"], scope="tickets", auth=config["auth"], keys=len(keys))
+            implementation.event("listening", address=bind, port=config["canje_port"], scope="tickets", auth=config["auth"], keys=len(keys),
+                                 audience=config["enenos_game"], environment=config["environment"] or "local", trusted_proxies=len(config["trusted_proxies"]))
         for port in dict.fromkeys(ports):
             server = await asyncio.start_server(implementation.handle, bind, port)
             servers.append(server)
             scope = ("login-server" if port == args.port else "game-server") if implementation.public else "prototype-character-bootstrap"
             implementation.event("listening", address=bind, port=port, scope=scope, build=BUILD, log_bodies=os.environ.get("LOVERITMO_LOG_BODIES") == "1")
-        await asyncio.gather(*(server.serve_forever() for server in servers))
+        serving = asyncio.gather(*(server.serve_forever() for server in servers))
+        stopping = asyncio.ensure_future(stop.wait())
+        try:
+            await asyncio.wait({serving, stopping}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            stopping.cancel()
+        if serving.done():
+            serving.result()
+        else:
+            implementation.event("shutdown", reason="senal")
     finally:
+        for number in handled:
+            loop.remove_signal_handler(number)
         for server in servers:
             server.close()
-            await server.wait_closed()
+        # Primero las conexiones: sus sesiones guardan en las bases al terminar (y serve_forever
+        # y wait_closed esperan a que no quede ninguna).
+        closed = await implementation.close_connections()
+        if serving is not None:
+            if not serving.done():
+                serving.cancel()
+            await asyncio.wait([serving], timeout=5)
+            if serving.done() and not serving.cancelled():
+                serving.exception()  # serve_forever termina cancelado al cerrar: no es un error
+        for server in servers:
+            try:
+                await asyncio.wait_for(server.wait_closed(), 5)
+            except asyncio.TimeoutError:
+                pass
+        implementation.event("stopped", connections_closed=closed)
         backup_task.cancel()
         make_backups("cierre")
         implementation.characters.close()
@@ -1704,24 +1792,27 @@ async def run(args):
             accounts.close()
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=16101)
     parser.add_argument("--game-port", type=int, default=16102)
     parser.add_argument("--registry", type=Path, default=Path(__file__).resolve().parent / "packet_contracts.json")
     parser.add_argument("--log", type=Path)
-    parser.add_argument("--database", type=Path, default=Path(__file__).resolve().parents[1] / "data" / "characters.sqlite")
-    parser.add_argument("--music-catalog", type=Path, default=Path(__file__).resolve().parents[1] / "data" / "music-catalog.json", help="Claves y cabeceras binarias de los recursos de musica del laboratorio")
+    parser.add_argument("--database", type=Path, default=rutas.carpeta_estado() / "characters.sqlite")
+    parser.add_argument("--music-catalog", type=Path, default=rutas.tabla("music-catalog.json"), help="Claves y cabeceras binarias de los recursos de musica del laboratorio")
     parser.add_argument("--media-root", type=Path, default=os.environ.get("LOVERITMO_MEDIA_ROOT") or None, help="MediaPath del cliente original; activa el servidor HTTP de musica (/BKG/<archivo>.snb)")
     parser.add_argument("--tutorials", choices=("skip", "pending", "replay"), default="skip", help="skip: manda los tutoriales como completados; pending: lista vacia (el cliente arranca la mision de tutorial)")
     parser.add_argument("--bkg-port", type=int, default=16180)
     parser.add_argument("--layout", type=parse_channel_layout, default=os.environ.get("LOVERITMO_LAYOUT") or None, help="categoria:cantidad separadas por coma (ej. 1:1,2:2) o 'all' para probar las categorias 1..20")
     parser.add_argument("--room-stage", choices=("info", "full"), default=os.environ.get("LOVERITMO_ROOM_STAGE") or "full", help="full: sala con jugador, duenio y configuracion musical; info: solo informacion basica para diagnostico")
     parser.add_argument("--room-theme", type=int, default=int(os.environ["LOVERITMO_ROOM_THEME"]) if os.environ.get("LOVERITMO_ROOM_THEME", "").isdigit() else None, help="Identificador (WaitingRoomThemeTable) que se envia en SC_SEND_ROOMINFO; consulta los validos con dump_room_themes.py")
-    parser.add_argument("--config", type=Path, help="server.json del servidor privado (mode public: cuentas reales y escucha en bind_address)")
+    parser.add_argument("--config", type=Path, help="server.json del servidor privado (mode public: cuentas reales y escucha en bind_address). Las variables LR_* lo pisan y, sin --config, bastan solas")
     parser.add_argument("--role", choices=("both", "login", "game"), default="both", help="Puertos a abrir en este proceso: login server, game server o ambos")
-    args = parser.parse_args()
-    asyncio.run(run(args))
+    return parser.parse_args(argv)
+
+
+def main():
+    asyncio.run(run(parse_args()))
 
 
 if __name__ == "__main__":
