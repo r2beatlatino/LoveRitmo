@@ -1,0 +1,42 @@
+"""La IP del servidor en las direcciones de reserva del exe: nunca debe correr el resto del archivo.
+
+Las tres direcciones horneadas (15, 14 y 12 caracteres) son solo las de la linea de comandos; con el modo de
+login 4 la IP sale de NetSetup.ini. Una IP que no entra en el hueco deja la original en su lugar.
+Necesita el LoveRitmo.exe original (LOVERITMO_EXE o client-firmado/): sin el, se saltea.
+"""
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parents[1]
+EXE = Path(os.environ.get("LOVERITMO_EXE") or BASE / "client-firmado" / "LoveRitmo.exe")
+
+
+@unittest.skipUnless(EXE.is_file(), "sin el LoveRitmo.exe original")
+class IpEnReservaTests(unittest.TestCase):
+    def parchear(self, ip):
+        from cliente.apply_lab_patch import patch
+        with tempfile.TemporaryDirectory() as carpeta:
+            copia = Path(carpeta) / "LoveRitmo.exe"
+            shutil.copyfile(EXE, copia)
+            manifest = patch(EXE, copia, resolution="original", server_ip=ip, fps="vsync")
+            return EXE.read_bytes(), copia.read_bytes(), manifest
+
+    def test_una_ip_larga_no_corre_el_archivo(self):
+        original, parcheado, _ = self.parchear("185.147.157.33")
+        self.assertEqual(len(original), len(parcheado))
+        # la 3.a (12 caracteres) queda; las dos primeras llevan la nueva
+        self.assertIn("211.54.74.42".encode("utf-16le") + b"\0\0", parcheado)
+        self.assertEqual(parcheado.count("185.147.157.33".encode("utf-16le") + b"\0\0"), 2)
+
+    def test_una_ip_corta_va_en_las_tres(self):
+        original, parcheado, _ = self.parchear("127.0.0.1")
+        self.assertEqual(len(original), len(parcheado))
+        self.assertEqual(parcheado.count("127.0.0.1".encode("utf-16le") + b"\0\0"), 3)
+        self.assertNotIn("211.54.74.42".encode("utf-16le"), parcheado)
+
+
+if __name__ == "__main__":
+    unittest.main()

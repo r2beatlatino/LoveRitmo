@@ -64,8 +64,14 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
         if data.count(pattern) != 1:
             raise ValueError(f"Expected exactly one UTF-16 default endpoint: {server}")
         position = data.index(pattern)
-        # Una IPv4 ocupa como maximo 15 caracteres, igual que las direcciones originales.
-        local = (server_ip.encode("utf-16le") + b"\0\0").ljust(len(pattern), b"\0")
+        # Estas direcciones son solo las de reserva de la linea de comandos (0x819f8e: region 0/1/otra); con el
+        # modo de login 4 la IP sale de NetSetup.ini. Se reemplazan solo donde la IP nueva entra en el hueco de la
+        # original (15, 14 y 12 caracteres): si no entra, escribirla pisaria los datos que siguen.
+        local = server_ip.encode("utf-16le") + b"\0\0"
+        if len(local) > len(pattern):
+            changes.append({"file_offset": position, "before": pattern.hex(), "after": pattern.hex(), "meaning": f"Built-in default endpoint {server} kept: {server_ip} does not fit (NetSetup.ini is what login mode 4 reads)"})
+            continue
+        local = local.ljust(len(pattern), b"\0")
         output[position:position + len(pattern)] = local
         changes.append({"file_offset": position, "before": pattern.hex(), "after": local.hex(), "meaning": f"Replace built-in default endpoint with {server_ip}, preserving byte length"})
     from cliente.display_adapter import load_settings, SIZES, WIDE, FPS_MODES
