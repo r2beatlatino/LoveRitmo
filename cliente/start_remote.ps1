@@ -116,8 +116,7 @@ if (-not $bkgRunning) {
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $ClientRoot 'LoveRitmo.lab-patch.json') | ConvertFrom-Json
 if ((Get-LabFileSha256 -LiteralPath $labExe) -ne $manifest.patched_sha256) { throw 'El ejecutable no coincide con su manifiesto de parche.' }
 $process = Start-Process -FilePath $labExe -WorkingDirectory $ClientRoot -PassThru
-# XIGNCODE ya no puede actualizarse (sus servidores cerraron) y muestra una alerta: se acepta sola.
-Start-Process -FilePath $python -ArgumentList @(('"' + (Join-Path $PSScriptRoot 'xigncode_alert.py') + '"'), '--pid', $process.Id, '--client-root', ('"' + $ClientRoot + '"'), '--log', ('"' + (Join-Path (Split-Path -Parent $PSScriptRoot) 'evidence\xigncode-alert.ndjson') + '"')) -WindowStyle Hidden | Out-Null
+# XIGNCODE queda desactivado en el parche del ejecutable (apply_lab_patch.py): no hay alerta que aceptar.
 & (Join-Path $PSScriptRoot 'start_diagnostics.ps1') -ClientProcessId $process.Id -ClientRoot $ClientRoot
 & $python (Join-Path $PSScriptRoot 'display_adapter.py') --pid $process.Id --client-root $ClientRoot
 [PSCustomObject]@{ProcessId=$process.Id;Server="${ServerIp}:$LoginPort";Scope='Servidor privado remoto'} | ConvertTo-Json

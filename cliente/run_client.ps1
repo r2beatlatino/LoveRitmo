@@ -18,8 +18,7 @@ if ((Get-LabFileSha256 -LiteralPath $executable) -ne $manifest.patched_sha256) {
     throw 'Laboratory executable digest does not match its patch manifest.'
 }
 $process = Start-Process -FilePath $executable -WorkingDirectory $ClientRoot -PassThru
-# XIGNCODE ya no puede actualizarse (sus servidores cerraron) y muestra una alerta: se acepta sola.
-Start-Process -FilePath (Get-Command python.exe -ErrorAction Stop).Source -ArgumentList @(('"' + (Join-Path $PSScriptRoot 'xigncode_alert.py') + '"'), '--pid', $process.Id, '--client-root', ('"' + $ClientRoot + '"'), '--log', ('"' + (Join-Path (Split-Path -Parent $PSScriptRoot) 'evidence\xigncode-alert.ndjson') + '"')) -WindowStyle Hidden | Out-Null
+# XIGNCODE queda desactivado en el parche del ejecutable (apply_lab_patch.py): no hay alerta que aceptar.
 & (Join-Path $PSScriptRoot 'start_diagnostics.ps1') -ClientProcessId $process.Id -ClientRoot $ClientRoot
 $displayPython = (Get-Command python.exe -ErrorAction Stop).Source
 & $displayPython (Join-Path $PSScriptRoot 'display_adapter.py') --pid $process.Id --client-root $ClientRoot

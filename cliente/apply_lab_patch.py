@@ -22,6 +22,13 @@ CLIENT_FIXES = (
     (0x0062ac77, "c7037421b000", "e9b43a390090", "Saltar al arreglo del popup de propuesta de pareja"),
     (0x009be730, "cccccccccccccccccccccccccccccc", "c7037421b000c6430c01e93ec5c6ff",
      "mov [ebx], vtable; mov byte [ebx+0x0c], 1; jmp 0x0062ac7d (popup de propuesta de pareja activo)"),
+    # XIGNCODE: sus servidores cerraron. Con el antitrampas activo el juego lanza XIGNCODE\xm.exe y
+    # carga x3.xem/xcorona.xem (codigo cifrado que se mete en el sistema), muestra la alerta 0xE0191009
+    # y la PC entera se puso lenta en la prueba del 10-dic. El propio juego trae un interruptor estatico
+    # en .data (0x00d3fa2d = 1) que solo leen el constructor (0x0096bcad) y el destructor (0x0096b490)
+    # de CGameStage_Xigncode: con 0 no se carga nada de XIGNCODE. El unico otro uso, la prueba del
+    # paquete SC_SEND_SOFTNYXXIGNCODE (0x00468cbc), ignora el resultado y este servidor no lo envia.
+    (0x00d3fa2d, "01", "00", "Desactivar XIGNCODE (interruptor estatico del cliente: no carga x3.xem ni lanza xm.exe)"),
 )
 
 
@@ -112,7 +119,7 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
         raise ValueError("Destination contains unrecognized modifications")
     if existing != fingerprint:
         destination.write_bytes(output)
-    manifest = {"original": str(original), "destination": str(destination), "original_sha256": ORIGINAL_SHA256, "patched_sha256": fingerprint, "changes": changes, "limits": ["Laboratory-only copy. Original executable bytes are unchanged.", "Only the existing login mode and built-in default server addresses are changed.", "This does not implement character data, lobby, rooms, gameplay or anti-cheat functionality.", "Resources remain local and retain their original formats."]}
+    manifest = {"original": str(original), "destination": str(destination), "original_sha256": ORIGINAL_SHA256, "patched_sha256": fingerprint, "changes": changes, "limits": ["Laboratory-only copy. Original executable bytes are unchanged.", "Only the existing login mode and built-in default server addresses are changed.", "XIGNCODE is disabled through the client's own static switch; its files are left untouched.", "This does not implement character data, lobby, rooms or gameplay functionality.", "Resources remain local and retain their original formats."]}
     manifest['display'] = display
     manifest['fps'] = fps
     manifest['server_ip'] = server_ip

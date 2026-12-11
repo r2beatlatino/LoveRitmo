@@ -66,5 +66,4 @@ for ($i = 0; $i -lt 60 -and -not $game; $i++) {
 if (-not $game) { throw "La copia no arranco dentro de la caja $Caja." }
 Write-Host "Copia en la caja ${Caja}: proceso $($game.Id), cuenta $Usuario."
 New-Item -ItemType Directory -Path (Join-Path $lab 'evidence') -Force | Out-Null
-Start-Process -FilePath $python -ArgumentList @(('"' + (Join-Path $lab 'cliente\xigncode_alert.py') + '"'), '--pid', $game.Id, '--client-root', ('"' + $client + '"'), '--log', ('"' + (Join-Path $lab "evidence\xigncode-alert-$Caja.ndjson") + '"')) -WindowStyle Hidden | Out-Null
 & $python (Join-Path $lab 'cliente\display_adapter.py') --pid $game.Id --client-root $client
