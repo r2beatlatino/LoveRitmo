@@ -333,9 +333,11 @@ LOBBY_GROUPS = {"Principiantes": 1, "Normal 1": 2, "Profesional": 4, "FAM": 5}
 # tipo de canal; no esta confirmada contra un servidor original.
 CHANNEL_CATEGORY_GROUPS = {1: 1, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 14: 2, 7: 4, 8: 4, 9: 4, 10: 4, 11: 4, 12: 5, 13: 5}
 # Canales por categoria en el diseno por defecto. El orden fija los ids dentro de cada grupo.
-# Un solo canal ("Libre 1", niveles 1..10): el juego no dice en que canal entra, asi que separar
-# canales exige un puerto por canal. --layout permite otro diseno (ej. 1:3,2:4,14:1,7:3,8:4,12:2,13:2).
-CHANNEL_CATEGORY_COUNTS = {8: 1}
+# Un canal "Libre 1" (niveles 1..10) y un "Fam batalla 1": el juego no dice en que canal entra, asi
+# que los dos llevan al mismo servidor y comparten salas. El de Fam hace falta para la partida rapida
+# de la Batalla Fam: quien crea la sala busca un canal de categoria 12 y, sin el, se queda parado
+# (0x0060ee4b). --layout permite otro diseno (ej. 1:3,2:4,14:1,7:3,8:4,12:2,13:2).
+CHANNEL_CATEGORY_COUNTS = {8: 1, 12: 1}
 
 
 def default_channels(port, address=b"127.0.0.1", layout=None):
@@ -643,19 +645,19 @@ def encode_change_equip(player_id, name, appearance, whole_set=0xFFFFFFFF):
             + fixed_field(name, ROOM_NAME_SIZE) + b"\x00")
 
 
-def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=0, group=0, fam=None):
+def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=0, group=0, fam=None, titles=(0, 0, 0), keep_title=0):
     """SC_BROADCAST_JOIN_ROOM (34), receptor 0x005438b5: un jugador por paquete.
 
     Desplazamientos (cuerpo) verificados en el desensamblado: 0 uint32 identificador del
     jugador; 4..11 ocho uint8 (el primero se usa como slot, sin confirmar; el de 10 es el primer
     byte del avatar, igual que en SC_SEND_EQUIPITEMLIST); 12 uint32; 16 y 36 nombres de 20
-    bytes; 56, 60, 64 uint32; 68 uint8; 69 y 73 uint32; 77 nombre de 20 bytes; 97..132 nueve
-    uint32 de los que 105, 109, 113, 117, 121, 125 y 129 son, en ese orden, los siete uint32
-    del avatar (1, cabeza, cara, torso, pantalon, zapatos, 0xffffffff);
-    73 marca de la Fam (con != 0 sale «[Fam]») y 77 su nombre (0x00543afc); 133 uint32, 137 uint8 y
-    138 nombre de 20 bytes van a otro gestor (0x00543c8f), no a la Fam; 158, 159 uint8;
-    160 uint32; 164 uint8 con la cantidad de objetos equipados seguido de esa cantidad de
-    uint32 (se envia 0) y una cola de uint32, uint32 y uint8.
+    bytes; 56, 60, 64 tres uint32 de titulos; 68 uint8 conservar titulo; 69 y 73 uint32;
+    77 nombre de 20 bytes; 97..132 nueve uint32 de los que 105, 109, 113, 117, 121, 125 y 129
+    son, en ese orden, los siete uint32 del avatar (1, cabeza, cara, torso, pantalon, zapatos,
+    0xffffffff); 73 marca de la Fam (con != 0 sale «[Fam]») y 77 su nombre (0x00543afc);
+    133 uint32, 137 uint8 y 138 nombre de 20 bytes van a otro gestor (0x00543c8f), no a la Fam;
+    158, 159 uint8; 160 uint32; 164 uint8 con la cantidad de objetos equipados seguido de esa
+    cantidad de uint32 (se envia 0) y una cola de uint32, uint32 y uint8.
     Nivel en 11 y experiencia en 12: secuencia de argumentos a 0x4074d5.
     El resto de campos no confirmados se mantiene a cero.
     """
@@ -672,6 +674,7 @@ def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=
     struct.pack_into("<I", body, 12, experience)
     for offset in (16, 36, 77):
         body[offset:offset + ROOM_NAME_SIZE] = fixed_field(name, ROOM_NAME_SIZE)
+    struct.pack_into("<3IB", body, 56, *(int(t) for t in titles), keep_title & 0xFF)
     if fam is not None:
         # Fam (0x00543afc): 73 = marca (con != 0 el jugador lleva «[Fam]») y 77 = nombre de la Fam.
         struct.pack_into("<I", body, 73, fam[0])

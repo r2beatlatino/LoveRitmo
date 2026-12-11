@@ -34,7 +34,7 @@ Búsqueda completa de `0x1d6` en full.asm: 34 apariciones; sin contar la tabla d
 
 | sub | Cuerpo 470 | Componente / OnEvent | UI que lo crea (R por llamador del ctor) |
 |---|---|---|---|
-| 1 | `[1][char20 nombreFam]` | RequestNewFamInfo 0x5f0ee7 | Diary 0x63085d; UpdateMyNewFamInfo 0x5f9c63, en las transiciones de escena |
+| 1 | `[1][char20 nombrePersonaje]` | RequestNewFamInfo 0x5f0ee7 | Diary 0x62f67f (pide por el dueño del diario); UpdateMyNewFamInfo 0x5f9b30 (pide por `[0xd5c640]+0x29`, mi personaje) |
 | 2 | `[2][u8 opción]` | NewFam_OptionChange 0x5efd3a | CFamOptionPopup 0x663ff8 (I: «Ingreso Disponible») |
 | 3 | `[3]` | NewFam_Attend 0x5ef620 | CUIContent_MyFamInfo 0x661169 |
 | 4 | `[4]` | NewFam_UpGrade 0x5effb9 | CUIContent_FamInfo 0x65a7ea (FAM_UPGRADE) |
@@ -93,7 +93,7 @@ Por defecto, «res» es un u8: 1 = éxito.
 | 0x12/0x13 | `[s][res][si 1: u16 idx][u16 ignorado][u32 progreso]` | `[0xd5c6d4]` +0xc2 = idx, +0xc6 = target de famstory (o 0x15 por defecto), +0xca = progreso; res 1 o 2: FamStoryUpdateInfo | R 0x4672db |
 | 0x16 | `[0x16]` | `[0xd5c640]+0xf9` = 0 | R 0x4672ca |
 | 0x17 | `[0x17][u32 v]` | `[0xd5c640]+0xf9` = v | R 0x4672a1 |
-| 0x18 | `[0x18][u8 n] n×{u32; char20 nombreFam; 6×u32}` (48 B) | lista para la UI de ranking (0x61a26b) | R 0x5e76e5 |
+| 0x18 | `[0x18][u8 n] n×{u32 temporada; char20 nombreFam; 6×u32 inicio a,m,d y fin a,m,d}` (48 B) | ganadores de la Batalla Fam: «%d» y «%d.%d.%d ~ %d.%d.%d», imagen `fambattle_winner_info_list%d.png` según la paridad de la temporada (0x61a26b, 0x68bda4) | R 0x5e76e5 |
 
 Detalles:
 - ITEM del sub 0xf (R 0x5f14f1):
@@ -160,7 +160,7 @@ MIEMBRO (R: 0x5f0a1d y 0x5d8287; objetos de 0x31 B):
 |---|---|---|---|
 | +0 | u32 | +8 | id de usuario |
 | +4 | char20 | +0xe | apodo |
-| +24 | u8 | +0xd | I |
+| +24 | u8 | +0xd | **género**: 0 = chico (`male.png`), ≠0 = chica (`female.png`, R 0x65e605) |
 | +25 | u8 | +0x23 | **rango** 0..5: índice en los nombres de rango. R 0x65e206 **sin comprobación de límites** |
 | +26 | u8 | +0x24 (u16) | número mostrado (I: nivel) |
 | +27 | u32 | +0x26 | número mostrado (I: puntos aportados) |
@@ -200,7 +200,7 @@ Peticiones (2036):
 
 | modo | cuerpo 2036 | Notas |
 |---|---|---|
-| 1 lista | `[1][char20 nombreFam]` | R: antes vacía el gestor `[0xd5c844]` |
+| 1 lista | `[1][char20 nombrePersonaje]` | R: antes vacía el gestor `[0xd5c844]`; el Diary envía el dueño del diario (`0x62f67f`) |
 | 2 escribir | `[2][char100 texto]` | |
 | 3 borrar | `[3][u32 idMensaje]` | |
 
@@ -327,7 +327,7 @@ Respuestas:
 - 2: responder `[2][1][opción]`.
 - 6: `[6][n][…]`.
 - 7: `[7][1][6×u32]`.
-- 0x18: `[0x18][0]` si no hay datos.
+- 0x18: una temporada por semana ISO (lunes a domingo), gana la Fam con más puntos de guerra (3 por victoria, 1 por empate); solo semanas terminadas, la más reciente primero, máximo 20. `[0x18][0]` si no hay datos.
 - 0xf: páginas y terminador `[0xf][1][0]`.
 - 0x10: `[0x10][1][u32 0]` y actualizar skin_sn.
 - 0x13: Fam story (spec_eventos).

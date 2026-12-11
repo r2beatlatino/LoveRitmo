@@ -29,6 +29,7 @@ from servidor.juego.bots import load_settings as load_bots
 from servidor.juego.match_results import MatchResults
 from servidor.juego.lobby_replies import is_notice, lobby_reply
 from servidor.juego import manito
+from servidor.juego import fam_quickmatch
 from servidor.juego.manito import ManitoStore
 from servidor.juego import messenger
 from servidor.juego.messenger import MessengerStore
@@ -46,7 +47,7 @@ CS_VISIT_FRIEND, SC_VISIT_FRIEND, VISIT_NO_ROOM = 562, 563, 303
 from servidor.juego.couple import CoupleStore
 from servidor.juego import rings
 from servidor.juego.rings import RingStore
-from servidor.comun.protocol import CS_REQ_ECONOMIC, CS_REQ_INSTANCE, CS_REQ_QUICKMATCH, EXTENDED_PACKETS, SC_ANS_INSTANCE, SC_ANS_QUICKMATCH, SC_SEND_ECONOMIC, SHOP_ECONOMY_PACKETS
+from servidor.comun.protocol import CS_REQ_ECONOMIC, CS_REQ_INSTANCE, CS_REQ_QUICKMATCH, EXTENDED_PACKETS, SC_ANS_QUICKMATCH, SC_SEND_ECONOMIC, SHOP_ECONOMY_PACKETS
 from servidor.comun.protocol import CS_CHANGE_EQUIPCOMPOSITION, EQUIP_COMPOSITION_SIZE, SC_CHANGE_EQUIPCOMPOSITION, encode_equip_composition_result
 from servidor.juego.avatar_inventory import change_composition, body_starter_items, inventory_record
 from servidor.juego.lobby import Lobby
@@ -137,9 +138,11 @@ class LabServer:
         self.rankings = ranking.Rankings(self.characters, self.messenger)
         self.shouts = shout.Shouts(self.characters, self.item_prices)
         self.fams = fam.FamStore(self.characters)
+        self.quickmatch = fam_quickmatch.FamQuickMatch(self.fams, self.is_online)
         self.wedding = wedding.WeddingExtras(self.couples, self.characters, self.mail, gender=self.gender_name)
         self.invites = invites.Invites()
         self.rooms.on_results = self.room_results
+        self.rooms.on_title_award = self.award_title
         self.rooms.wallet = self
         self.layout = layout
         self.bkg_hosts = tuple(bkg_hosts)
@@ -150,6 +153,14 @@ class LabServer:
             raise ValueError("room_stage must be 'info' or 'full'")
         self.room_stage = room_stage
         self.room_theme = room_theme
+
+    def award_title(self, seat, title_id):
+        """Concede el titulo ganado en Titulo arriba (14) si el jugador tiene hueco."""
+        if not self.characters.grant_title(title_id, seat.account):
+            return False
+        seat.titles, seat.keep_title = self.characters.titles(seat.account)
+        self.event("title_awarded", account_id=seat.account, title_id=title_id, titles=list(seat.titles))
+        return True
 
     def beat_of(self, account):
         return self.characters.profile(account)["beat"] if self.characters.get(account) is not None else 0
@@ -165,6 +176,31 @@ class LabServer:
         profile["hearts"] -= hearts
         self.characters.update_profile(profile, account)
         return 136, self.characters.economic(account)
+
+    def give(self, account, beat=0, hearts=0):
+        """Suma Beat y corazones (caja de la suerte) y devuelve el 136 con los saldos nuevos."""
+        profile = self.characters.profile(account)
+        profile["beat"] = min(2147483647, profile["beat"] + beat)
+        profile["hearts"] = min(2147483647, profile["hearts"] + hearts)
+        self.characters.update_profile(profile, account)
+        return 136, self.characters.economic(account)
+
+    def give_experience(self, account, amount):
+        """Suma experiencia (caja de la suerte) y sube el nivel. Devuelve el 254 sub 5 que la sala de espera
+        suma a la experiencia del jugador y con el que recalcula su nivel (0x00533c02)."""
+        from servidor.juego.rewards import level_for_experience
+        profile = self.characters.profile(account)
+        profile["experience"] = min(2147483647, profile["experience"] + amount)
+        try:
+            profile["level"] = min(99, max(profile["level"], level_for_experience(profile["experience"])))
+        except ValueError:
+            pass  # sin LevelTable (instalacion del juego) el nivel no cambia
+        self.characters.update_profile(profile, account)
+        return 254, struct.pack("<HII", 5, account, amount)
+
+    def level_of(self, account):
+        profile = self.characters.profile(account)
+        return profile["level"], profile["experience"]
 
     def add_beat(self, account, amount):
         """Suma oro (beat) al personaje y devuelve el paquete 136 con los saldos nuevos."""
@@ -629,6 +665,8 @@ class LabServer:
         # El cliente no pide el buzon: un 526 por correo (0x00450400).
         for packet in self.mail.packets(account):
             await send(*packet)
+        for packet in self.mail.notes(account):
+            await send(*packet)
 
     async def mail_packet(self, account, identifier, body, send, event):
         """Correo del mensajero y regalos (servidor/juego/mail.py)."""
@@ -719,12 +757,14 @@ class LabServer:
             event("msn_whisper", delivered=bool(delivered), length=len(text))
             await send(messenger.SC_REQWHISPER, b"\x01" if delivered else b"\x02")
         elif identifier == messenger.CS_REQINSTANCE and messenger.decode_instance(body) is not None:
-            names, text = messenger.decode_instance(body)
+            names, text, decoration = messenger.decode_instance(body)
             delivered = 0
             for name in names[:20]:
                 target = m.account_by_name(name)
                 if target is not None and target != account and not m.is_blocked(target, account):
                     delivered += await self.push(target, messenger.SC_SENDINSTANCE, messenger.encode_instance(me, m.name_of(target), text))
+                    # Copia en el buzon de notas del destinatario (2052 sub 2): le llega ahora o al entrar.
+                    await self.push(target, *self.mail.note(target, me, m.name_of(target) or b"", text, decoration))
             event("msn_instance", recipients=len(names), delivered=delivered)
             await send(messenger.SC_REQINSTANCE, b"\x01")
         elif identifier == messenger.CS_CHARINFORENEW and m.save_profile(account, body, lambda value: self.owns_item(account, value)):
@@ -798,7 +838,8 @@ class LabServer:
         if self.room_stage == "full" and creation is not None:
             name = creation[:20].split(b"\0", 1)[0][:19]
             appearance = self.characters.current_appearance(account)
-            await send(SC_BROADCAST_JOIN_ROOM, encode_room_player(account, name, appearance, level=self.characters.level(account), experience=self.characters.profile(account)["experience"]))
+            titles, keep_title = self.characters.titles(account)
+            await send(SC_BROADCAST_JOIN_ROOM, encode_room_player(account, name, appearance, level=self.characters.level(account), experience=self.characters.profile(account)["experience"], fam=self.fams.tag(account), titles=titles, keep_title=keep_title))
             await send(SC_BROADCAST_ROOMMASTER, encode_room_master(0, 0, account))
 
     async def authenticate(self, identifier, body, ip, event):
@@ -913,8 +954,10 @@ class LabServer:
             if creation is None:
                 raise ValueError("Primero crea un personaje")
             name = creation[:20].split(b"\0", 1)[0][:19] or b"Jugador"
+            titles, keep_title = self.characters.titles(account)
             return Seat(account, 0, send, name, self.characters.current_appearance(account),
-                        self.characters.level(account), max(1, self.characters.profile(account)["experience"]), fam=self.fams.tag(account))
+                        self.characters.level(account), max(1, self.characters.profile(account)["experience"]),
+                        fam=self.fams.tag(account), titles=titles, keep_title=keep_title)
 
         async def leave_room():
             nonlocal room, seat, in_room
@@ -1162,9 +1205,11 @@ class LabServer:
                             bot_settings = {"count": 0}
                     room_session = RoomSession(self.music_catalog, request.mode, character_name=creation[:20] if creation else b"Jugador", level=self.characters.level(account), results=self.results, experience=max(1, self.characters.profile(account)["experience"]), room_name=request.name, password=request.password, theme_id=self.room_theme if self.room_theme is not None else 0, bot_count=bot_settings["count"] if self.room_stage == "full" else 0, bot_profiles=bot_settings.get("profiles"), account=account, songs_path=self.songs_path)
                     profile = self.characters.profile(account) if creation is not None else {"level": 1, "experience": 1}
+                    titles, keep_title = self.characters.titles(account) if creation is not None else ((0, 0, 0), 0)
                     seat = Seat(account, 0, send, (creation[:20] if creation else b"Jugador").split(b"\0", 1)[0][:19] or b"Jugador",
                                 self.characters.current_appearance(account) if creation is not None else [0] * 5,
-                                self.characters.level(account), max(1, profile["experience"]), fam=self.fams.tag(account))
+                                self.characters.level(account), max(1, profile["experience"]), fam=self.fams.tag(account),
+                                titles=titles, keep_title=keep_title)
                     room = self.rooms.create(room_session, seat)
                     self.event("create_room", room_id=room.id, name=request.name.decode("latin-1"), mode=request.mode, option=request.option, has_password=any(request.password), music_id=request.music_id)
                     await send(SC_CREATE_ROOM, encode_create_room_result(room.id))
@@ -1289,7 +1334,7 @@ class LabServer:
                     await room.deliver(room.members(), [(2010, bytes(body))])
                 elif identifier == 47 and room is not None and logged_in and not self.lobby.allow_chat(account):
                     event("chat_rejected", detail="antispam", in_room=True)
-                elif room is not None and logged_in and (identifier in (186, 111, 134, 153, 161, 163, 165, 179, rooms.CS_REQ_MONSTERHUNT, rooms.CS_REQ_BAN, rooms.CS_DUAL_EMOTION, rooms.CS_DUAL_EMOTION_ANSWER, rooms.CS_MULTI_EMOTION, 38, 68, 42, 70, 45, 49, 201, 159, 40, 89, 47, 72, 74, 80, 84, 56, 36, rooms.CS_REQ_SLOT, rooms.CS_REQ_MASTERPOWER) or (identifier == 749 and len(body) == 3 and body[0] == 2)):
+                elif room is not None and logged_in and (identifier in (186, 111, 134, 149, 153, 161, 2004, 163, 165, 179, rooms.CS_REQ_MONSTERHUNT, rooms.CS_REQ_BAN, rooms.CS_DUAL_EMOTION, rooms.CS_DUAL_EMOTION_ANSWER, rooms.CS_MULTI_EMOTION, 38, 68, 42, 70, 45, 49, 201, 159, 40, 89, 47, 72, 74, 80, 84, 56, 36, rooms.CS_REQ_SLOT, rooms.CS_REQ_MASTERPOWER) or (identifier == 749 and len(body) == 3 and body[0] == 2)):
                     room_session = room.session
                     try:
                         handled = await room.handle(seat, identifier, body)
@@ -1461,22 +1506,29 @@ class LabServer:
                             event('body_starter_clothing_sent', count=len(starters), avatar_class=detail.get('avatar_class'))
                     await send(shop.SC_ITEM_BUY, reply)
                 elif identifier == CS_REQ_QUICKMATCH and logged_in and body:
+                    # Partida rapida de la Batalla Fam (servidor/juego/fam_quickmatch.py).
                     sub = body[0]
                     event("quickmatch_request", account_id=account, subcommand=sub)
-                    if sub == 5:
-                        await send(SC_ANS_QUICKMATCH, bytes((4, 1)) + struct.pack("<IHI", 0, 0, 0) + bytes(8))
+                    if sub == fam_quickmatch.ROOM and len(body) == 15:
+                        channel, room_id = struct.unpack_from("<HI", body, 1)
+                        room = self.rooms.get(room_id)
+                        master = room.master_seat() if room is not None else None
+                        replies = []
+                        if master is not None and master.account == account and room.session.mode == 22:
+                            # La clave de la sala, no la del paquete (puede traer basura tras el NUL).
+                            replies, teams = self.quickmatch.room(account, channel, room_id, room.session.password)
+                            if teams:
+                                await room.deliver(room.members(), room.fix_teams(teams))
+                                event("quickmatch_room", room_id=room_id, teams=teams)
                     else:
-                        await send(SC_ANS_QUICKMATCH, bytes((sub, 0)))
+                        replies = self.quickmatch.request(account, body)
+                    for target, payload in replies:
+                        await self.push(target, SC_ANS_QUICKMATCH, payload)
                 elif identifier == CS_REQ_INSTANCE and logged_in and len(body) == 9:
-                    selector = body[0]
-                    target_id, = struct.unpack_from("<Q", body, 1)
-                    target_acc = target_id & 0xffffffff
-                    found = self.characters.get(target_acc) is not None
-                    event("instance_request", account_id=account, selector=selector, target_id=target_id, found=found)
-                    if selector == 3 and found:
-                        await send(SC_ANS_INSTANCE, bytes((3, 1)) + struct.pack("<Q", target_id))
-                    else:
-                        await send(SC_ANS_INSTANCE, bytes((selector, 0)))
+                    # 2051 no son instancias: borra una nota del buzon (servidor/juego/mail.py).
+                    reply = self.mail.delete_note(account, body)
+                    event("note_delete", account_id=account, deleted=reply[1][1] == 1)
+                    await send(*reply)
                 elif identifier == shop.CS_REQ_USEITEM and logged_in:
                     coupon = self.shouts.coupon(account, self.player_name(account), body)
                     if coupon is not None:
@@ -1492,6 +1544,10 @@ class LabServer:
                         event("item_use", **detail)
                         for packet in packets:
                             await send(*packet)
+                        if seat is not None and room is not None and detail.get("result") == "usado" and "action" in detail:
+                            seat.titles, seat.keep_title = self.characters.titles(account)
+                            # El 34 actualizado para que el resto de la sala vea los titulos nuevos.
+                            await room.deliver(room.members(), rooms.Room.player_packets(seat)[:1])
                 elif logged_in and lobby_reply(identifier, body) is not None:
                     await send(*lobby_reply(identifier, body))
                 elif logged_in and is_notice(identifier, body):

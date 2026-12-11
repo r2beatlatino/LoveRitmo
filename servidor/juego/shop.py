@@ -17,6 +17,18 @@ OK,NOBUY,NOMONEY,NOCASH=1,2,4,5
 SALE_FOR_COUPLE,WRONG_CONDITION=10,20
 COUPLE_ITEM=11   # objetos de pareja (newcoupleiteminfotable)
 DAYS={1:1,2:7,3:30,4:0}
+# El byte de duracion que llega en la compra (104) es la opcion de la tienda (1 dia, 2 semana, 3 mes,
+# 4 indefinido: CPurchaseDayType 0x005a63cc-0x005a65d6), pero en el objeto del inventario (105, 17,
+# 18, 24, 2006 y regalos) es el tipo de periodo: 1 = sin caducidad y 2 = tiempo restante. El propio
+# cliente, al renovar una prenda (0x00466c8d), pone 1 si la opcion es 4 y 2 si no, y suma 1/7/30 dias.
+# Ropa, accesorios y conjuntos: 0/1 = "Ilimitado" y lo demas, tiempo restante (0x005aa75e). Generales
+# (0x004ccceb): 0 = "Periodo indefinido", 1 = "%d vez(s)", 2 = tiempo restante. Con 3 la ropa se veia
+# bien pero el juego no dejaba ponersela.
+PERIOD_NONE,PERIOD_INFINITE,PERIOD_TIME=0,1,2
+
+def period(duration,expires):
+    """Tipo de periodo para el cliente a partir de la opcion comprada y su caducidad."""
+    return PERIOD_NONE if not duration else PERIOD_TIME if expires else PERIOD_INFINITE
 
 def buy_durations(dates):
     """Duraciones que ofrece la tienda segun strBuyDate: ALL o letras A..D = dia, semana, mes, permanente."""
@@ -46,6 +58,7 @@ def owned_items(store,kind,account=1,now=None):
 # Objetos generales "Corazon xN": van al inventario y suman al usarlos (184, 0x0046f4ed). El cliente
 # no tiene la cantidad en ninguna tabla; sale del nombre del objeto.
 HEART_PACKS = {34: 10, 35: 50, 36: 100, 68: 62, 69: 130, 130: 1000}
+TITLE_ITEMS = {16: "reset_titles", 17: "set_keep_title", 19: "pop_title"}
 CS_REQ_USEITEM, SC_SEND_USEITEM, SC_ITEM_DELETE = 184, 185, 128
 
 
@@ -56,9 +69,15 @@ def use_item(store, body, account=1, now=None):
         return [], dict(result='solicitud_invalida')
     sn = struct.unpack('<I', body)[0]
     hearts = HEART_PACKS.get(sn)
+    title_action = TITLE_ITEMS.get(sn)
     failed = [(SC_SEND_USEITEM, struct.pack('<IB', sn, 0))]
-    if hearts is None:
+    if hearts is None and title_action is None:
         return failed, dict(item_sn=sn, result='uso_pendiente')
+    if title_action is not None:
+        titles, keep = store.titles(account)
+        useless = keep == 1 if title_action == "set_keep_title" else not any(titles)
+        if useless:
+            return failed, dict(item_sn=sn, action=title_action, result='sin_efecto')
     connection = store.connection
     with connection:
         row = connection.execute('SELECT uid FROM character_shop_items WHERE account=? AND item_type=8 AND item_sn=? AND (expires=0 OR expires>?) ORDER BY uid LIMIT 1',
@@ -66,8 +85,15 @@ def use_item(store, body, account=1, now=None):
         if row is None:
             return failed, dict(item_sn=sn, result='sin_objeto')
         connection.execute('DELETE FROM character_shop_items WHERE uid=? AND account=?', (row[0], account))
-        connection.execute('INSERT OR IGNORE INTO character_settings(account) VALUES (?)', (account,))
-        connection.execute('UPDATE character_settings SET hearts=MIN(2147483647,hearts+?) WHERE account=?', (hearts, account))
+        if hearts is not None:
+            connection.execute('INSERT OR IGNORE INTO character_settings(account) VALUES (?)', (account,))
+            connection.execute('UPDATE character_settings SET hearts=MIN(2147483647,hearts+?) WHERE account=?', (hearts, account))
+        else:
+            # Dentro de la misma transaccion: si falla, el objeto no se pierde.
+            getattr(store, title_action)(account=account)
+    if title_action is not None:
+        return ([(SC_SEND_USEITEM, struct.pack('<IB', sn, 1)), (SC_ITEM_DELETE, struct.pack('<BBBI', 1, 1, 8, row[0]))],
+                dict(item_sn=sn, uid=row[0], action=title_action, result='usado'))
     return ([(SC_SEND_USEITEM, struct.pack('<IB', sn, 1)), (SC_ITEM_DELETE, struct.pack('<BBBI', 1, 1, 8, row[0])),
              (136, store.economic(account))], dict(item_sn=sn, uid=row[0], hearts=hearts, result='usado'))
 
@@ -85,6 +111,8 @@ def check(store,prices,request,account=1):
     # Sin fecha, las opciones 2-4 darian el mismo objeto a mayor precio (la cantidad real que
     # representan no se conoce): solo se vende la primera.
     if entry['dates']=='NoneDateType' and duration!=1:return fail('duracion_invalida')
+    # Solo las opciones que la tienda ofrece (strBuyDate): 'D' es solo indefinido y 'A|B|C' no lo tiene.
+    if entry['dates']!='NoneDateType' and duration not in buy_durations(entry['dates']):return fail('duracion_invalida')
     field={2:'beat',3:'cash'}.get(request['payment'])
     if field is None or {'GMoney':'beat','Cash':'cash'}.get(entry['currency'])!=field:return fail('moneda_incompatible')
     price=entry['prices'][duration-1]
@@ -132,7 +160,7 @@ def buy(store,prices,body,account=1,now=None):
         connection.execute('INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)',(uid,account,kind,sn,duration,expires,now,price,field,1))
     profile=store.profile(account)
     balances=tuple(profile[k] for k in ('beat','cash','bonus_cash','hearts','points'))
-    return encode_reply(OK,uid,sn,balances,kind=kind,duration=duration,expires=expires,purchased=now),dict(request,result='comprado',uid=uid,name=entry['name'],price=price,currency=field,avatar_class=entry['avatar_class'],expires=expires,balance=profile[field])
+    return encode_reply(OK,uid,sn,balances,kind=kind,duration=period(duration,expires),expires=expires,purchased=now),dict(request,result='comprado',uid=uid,name=entry['name'],price=price,currency=field,avatar_class=entry['avatar_class'],expires=expires,balance=profile[field])
 
 CS_ITEM_SELL, SC_ITEM_SELL = 198, 199
 
