@@ -112,7 +112,7 @@
     "pruebas/test_config_entorno.py": "4429113afdffe01803edc8879257c05dc21e158c8517a2963e3b09127e686d59",
     "pruebas/test_datos_personales.py": "841ba221e8ad8174e7b8e0e500ff9ed4c865bb98c671383f37a3fe884f144c21",
     "pruebas/test_distribution.py": "1ed2a0182000799efb2166f62e7460d6645fa3d3fa7e4923f5f3894057be69f6",
-    "pruebas/test_lab_patch_ip.py": "b289dd2bb1d1406a94eed53875ff90a7cc305c08568580b99c5889a7af19d8fd",
+    "pruebas/test_lab_patch_ip.py": "3885607ed39bc0998d2589984605dfda8e6aa05fbd8637913af15160a4d60204",
     "pruebas/test_private_server.py": "3b1a67fa8280850634d530792c78ca3aab9788e8d64675dd6a1eddb2d424b7c3",
     "requirements.txt": "ac19cd45d9dbb7d2e01ceb794be93616a9a12e6443c34003f500816f452ba913",
     "server.example.json": "3fe1a85b52f55e1ff89abc5800e971d8917d1ab7f2ffc12665b0c81c86861115",

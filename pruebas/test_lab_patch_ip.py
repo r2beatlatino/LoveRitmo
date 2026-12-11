@@ -25,11 +25,11 @@ class IpEnReservaTests(unittest.TestCase):
             return EXE.read_bytes(), copia.read_bytes(), manifest
 
     def test_una_ip_larga_no_corre_el_archivo(self):
-        original, parcheado, _ = self.parchear("185.147.157.33")
+        original, parcheado, _ = self.parchear("198.51.100.200")
         self.assertEqual(len(original), len(parcheado))
         # la 3.a (12 caracteres) queda; las dos primeras llevan la nueva
         self.assertIn("211.54.74.42".encode("utf-16le") + b"\0\0", parcheado)
-        self.assertEqual(parcheado.count("185.147.157.33".encode("utf-16le") + b"\0\0"), 2)
+        self.assertEqual(parcheado.count("198.51.100.200".encode("utf-16le") + b"\0\0"), 2)
 
     def test_una_ip_corta_va_en_las_tres(self):
         original, parcheado, _ = self.parchear("127.0.0.1")
