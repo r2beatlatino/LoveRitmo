@@ -8,13 +8,20 @@ y lo escribe como ID. Nunca se registran contraseñas, pases ni tickets.
     POST /entrar  {"usuario": "...", "clave": "..."}       (auth "local": cuentas de accounts.py)
     POST /canje   {"pase": "<JWT del portero de Eñeños>"}  (auth "enenos")
     200 {"usuario": "...", "ticket": "K7QX3MPA9D", "vence": <epoch>, "servidor": "<IP>", "puerto": 16101}
+    GET  /salud   {"ok": true, "juego": "loveritmo", "entorno": "prod"|"prueba"|"local", "en_linea": <n>}
+
+Las rutas se aceptan tambien con el prefijo de la audiencia del pase (/loveritmo/canje,
+/loveritmo-prueba/canje...), como las pasa el proxy de la plataforma. /salud es interna: solo sin
+prefijo. Detras de un proxy de confianza (trusted_proxies) la IP del jugador sale de sus cabeceras
+(servidor/comun/red.py): con ella se ata el ticket, se cuenta el freno por minuto y se miran los bloqueos.
 """
 import asyncio
 import json
 import time
 from collections import defaultdict, deque
 
-from servidor.login.enenos_pass import PassRejected, check_pass, load_jwks
+from servidor.comun.red import client_ip, normal_ip
+from servidor.login.enenos_pass import PassRejected, check_pass, load_jwks, parse_public_key
 
 MAX_HEADER = 8192
 MAX_BODY = 4096
@@ -28,14 +35,25 @@ def load_keys(path):
     return load_jwks(json.loads(path.read_text(encoding="utf-8-sig")))
 
 
+def config_keys(config):
+    """Claves del portero: la escrita en la configuracion (LR_CLAVE_PUBLICA) o el archivo JWKS."""
+    if config.get("enenos_public_key", "").strip():
+        return parse_public_key(config["enenos_public_key"])
+    return load_keys(config["enenos_jwks"])
+
+
 class CanjeServer:
-    def __init__(self, config, accounts, keys, event, clock=time.time):
+    def __init__(self, config, accounts, keys, event, clock=time.time, online=None):
         self.config = config
         self.accounts = accounts
         self.keys = keys
         self.event = event
         self.clock = clock
+        self.online = online or (lambda: 0)
         self.recent = defaultdict(deque)
+        self.proxies = tuple(config.get("trusted_proxies") or ())
+        # El proxy de la plataforma pasa /<aud>/canje: loveritmo en prod, loveritmo-prueba en prueba.
+        self.prefixes = (f"/{config.get('enenos_game') or 'loveritmo'}",)
 
     def limited(self, ip):
         now = self.clock()
@@ -51,7 +69,7 @@ class CanjeServer:
 
     async def handle(self, reader, writer):
         peer = writer.get_extra_info("peername")
-        ip = peer[0] if peer else ""
+        ip = normal_ip(peer[0]) if peer else ""
         status, payload = 400, {"error": "peticion_invalida"}
         try:
             status, payload = await asyncio.wait_for(self._request(reader, ip), READ_TIMEOUT_S)
@@ -78,11 +96,15 @@ class CanjeServer:
             return 400, {"error": "peticion_invalida"}
         method, path, _version = parts
         route = path.split("?", 1)[0]
+        if route == "/salud" and method == "GET":
+            # Interna (healthcheck de Docker y panel de la plataforma): sin prefijo, sin freno.
+            return 200, self.health()
+        route = self.strip_prefix(route)
         enenos = self.config["auth"] == "enenos"
         if route == "/info" and method == "GET":
             return 200, {"auth": self.config["auth"], "juego": self.config["enenos_game"],
                          "portero": self.config["enenos_portero_url"] if enenos else ""}
-        if route not in (("/canje", "/loveritmo/canje") if enenos else ("/entrar",)):
+        if route != ("/canje" if enenos else "/entrar"):
             return 404, {"error": "ruta"}
         if method != "POST":
             return 405, {"error": "metodo"}
@@ -91,6 +113,7 @@ class CanjeServer:
             if ":" in line:
                 name, value = line.split(":", 1)
                 headers[name.strip().lower()] = value.strip()
+        ip = client_ip(ip, headers, self.proxies)
         if self.accounts.ip_banned(ip):
             return 403, {"error": "ip_bloqueada"}
         if self.limited(ip):
@@ -118,6 +141,20 @@ class CanjeServer:
             return 403, {"error": str(error)}
         self.event("canje_accepted", ip=ip, enenos_id=claims["sub"], username=username)
         return 200, self._answer(username, ticket, expires)
+
+    def strip_prefix(self, route):
+        """/loveritmo/canje -> /canje (solo con el prefijo de la audiencia configurada)."""
+        for prefix in self.prefixes:
+            if route.startswith(prefix + "/"):
+                return route[len(prefix):]
+        return route
+
+    def health(self):
+        try:
+            online = int(self.online())
+        except Exception:
+            online = 0
+        return {"ok": True, "juego": "loveritmo", "entorno": self.config.get("environment") or "local", "en_linea": online}
 
     def _answer(self, username, ticket, expires):
         return {"usuario": username, "ticket": ticket, "vence": int(expires),
