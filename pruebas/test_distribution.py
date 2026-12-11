@@ -1,11 +1,15 @@
 if __package__ in (None, ""):  # ejecutado como archivo: la raiz del repositorio da acceso a los paquetes
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from cliente import first_run
+
+# El lanzador (Tkinter) solo corre en Windows; en Linux (CI y la imagen de Docker) no se importa.
+solo_windows_tk = unittest.skipUnless(sys.platform == "win32", "lanzador con Tkinter: solo en Windows")
 
 class DistributionTests(unittest.TestCase):
     def test_empty_installation_is_rejected_without_writing(self):
@@ -24,6 +28,7 @@ class DistributionTests(unittest.TestCase):
             self.assertFalse(first_run.ready())
 
 class DisplayTests(unittest.TestCase):
+    @solo_windows_tk
     def test_every_resolution_has_a_launcher_entry_and_a_valid_shape(self):
         from cliente.display_adapter import SIZES, WIDE
         from cliente.launcher_app import RESOLUTIONS
@@ -98,6 +103,7 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             logger.close()
             self.assertEqual(list(Path(d).iterdir()), [])
 
+    @solo_windows_tk
     def test_incremental_tail_skip_to_end_only_reads_new_events(self):
         from cliente.launcher_app import IncrementalTail
         with tempfile.TemporaryDirectory() as d:
