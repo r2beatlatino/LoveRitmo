@@ -9,5 +9,5 @@ jobs:
         with:
           python-version: '3.11'
       - run: python herramientas/audit_release.py
-      - run: python -m unittest pruebas.test_distribution pruebas.test_private_server -v
+      - run: python -m unittest discover -s pruebas -v
       - run: python -m compileall -q .

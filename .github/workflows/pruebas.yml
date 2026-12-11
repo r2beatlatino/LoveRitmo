@@ -1,0 +1,35 @@
+# Las pruebas en Linux en cada PR y en cada push a develop / main (el de Windows sigue en check.yml).
+# Sin el juego: el servidor, el canje, la configuración por variables y la imagen de Docker.
+name: pruebas
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    # las del lanzador (Tkinter) se saltan solas fuera de Windows
+    runs-on: ubuntu-latest
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: paquete limpio (lista de archivos y recursos prohibidos)
+        run: python herramientas/audit_release.py
+      - name: compila
+        run: python -m compileall -q servidor cliente herramientas pruebas
+      - name: todas las pruebas (con el apagado por SIGTERM y los datos personales)
+        run: python -m unittest discover -s pruebas -v
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: la imagen se arma (y adentro pasan las pruebas)
+        run: docker build -f despliegue/Dockerfile -t loveritmo-server:ci .
