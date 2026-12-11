@@ -84,7 +84,8 @@ def encode_chat(body, character_name, slot=0, group=0):
 class RoomSession:
     def __init__(self, catalog, mode=1, songs_path=None, character_name=b"Jugador", level=1, results=None, experience=1, room_name=b"Sala local", password=bytes(8), theme_id=0, bot_count=0, bot_profiles=None, account=1):
         self.account = account
-        path = songs_path or Path(__file__).resolve().parents[2] / "evidence" / "songs.json"
+        from servidor.comun.rutas import tabla
+        path = songs_path or tabla("songs.json")
         songs = json.loads(path.read_text(encoding="utf-8"))
         from servidor.juego.bots import validate_settings
         settings = validate_settings({"count": bot_count, **({"profiles": bot_profiles} if bot_profiles is not None else {})})

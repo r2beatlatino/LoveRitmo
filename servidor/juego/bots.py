@@ -53,8 +53,10 @@ def validate_settings(value):
 
 
 def load_settings(base):
+    from servidor.comun.rutas import tabla, tablas
+    path = tabla("bots.json") if tablas() else Path(base) / "data" / "bots.json"
     try:
-        return validate_settings(json.loads((Path(base) / "data" / "bots.json").read_text(encoding="utf-8")))
+        return validate_settings(json.loads(path.read_text(encoding="utf-8")))
     except FileNotFoundError:
         return validate_settings({"count": 0})
 

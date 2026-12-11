@@ -146,6 +146,26 @@ def load_jwks(document):
     return keys
 
 
+def parse_public_key(text):
+    """{kid: clave} de la clave publica del portero escrita en una variable (LR_CLAVE_PUBLICA o
+    R2_CUENTAS_CLAVE_PUBLICA): base64url de 32 bytes, 64 caracteres hex, un JWK o el JWKS entero."""
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("clave vacia")
+    if text.startswith("{"):
+        document = json.loads(text)
+        if isinstance(document, dict) and "keys" not in document:
+            document = {"keys": [document]}
+        return load_jwks(document)
+    if len(text) == 64 and all(c in "0123456789abcdefABCDEF" for c in text):
+        raw = bytes.fromhex(text)
+    else:
+        raw = unb64u(text)
+    if len(raw) != 32:
+        raise ValueError("la clave Ed25519 debe tener 32 bytes")
+    return {"": raw}
+
+
 class PassRejected(Exception):
     """El motivo va al registro del servidor; al lanzador solo le llega un rechazo generico."""
 

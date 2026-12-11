@@ -22,7 +22,8 @@ VERSION_FILE = BASE/'data/shop-items.version'
 
 @lru_cache(maxsize=1)
 def catalog():
-    path = BASE/'data/shop-items.json'
+    from servidor.comun.rutas import tabla
+    path = tabla('shop-items.json')
     if not path.is_file():
         return {}   # sin el juego (GitHub, pruebas): tienda vacia; el lanzador la genera al preparar
     return json.loads(path.read_text(encoding='utf-8'))

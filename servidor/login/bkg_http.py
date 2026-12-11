@@ -92,8 +92,9 @@ def main():
     """Servidor local de musica para el modo cliente: solo 127.0.0.1, nunca accesible desde fuera."""
     import argparse
     import json
+    from servidor.comun.rutas import tabla
     parser = argparse.ArgumentParser()
-    parser.add_argument("--catalog", type=Path, default=Path(__file__).resolve().parents[2] / "data" / "music-catalog.json")
+    parser.add_argument("--catalog", type=Path, default=tabla("music-catalog.json"))
     parser.add_argument("--port", type=int, default=16180)
     args = parser.parse_args()
     media_root = json.loads(args.catalog.read_text(encoding="utf-8-sig"))["media_root"]

@@ -7,10 +7,16 @@ Modo "public": cuentas reales, escucha en bind_address y anuncia public_address 
 auth "local": cuentas creadas con accounts.py (usuario y contraseña propios del servidor).
 auth "enenos": Cuenta Eñeños. El lanzador entra al portero, recibe un pase firmado y lo canjea en
 canje_port por un ticket de un solo uso, que el juego envia como contraseña.
+
+Variables LR_* (contenedores de la plataforma Eñeños, despliegue/LEEME.md): pisan lo que diga
+server.json y permiten arrancar sin el. Una variable vacia no cambia nada.
 """
 import ipaddress
 import json
+import os
 from pathlib import Path
+
+from servidor.comun import rutas
 
 BASE = Path(__file__).resolve().parents[2]
 
@@ -47,7 +53,34 @@ DEFAULTS = {
     # Copias de seguridad de las bases (servidor/comun/backups.py): cada cuantos segundos y cuantas se guardan.
     "backup_interval_s": 3600,
     "backup_keep": 48,
+    # Plataforma Eñeños: "prod" o "prueba" ("" = PC propia), redes de los proxies de confianza
+    # (IPs o CIDR cuyo CF-Connecting-IP / X-Forwarded-For se cree) y la clave publica del portero
+    # escrita aqui (base64url, hex o JWKS) en lugar del archivo enenos_jwks.
+    "environment": "",
+    "trusted_proxies": [],
+    "enenos_public_key": "",
 }
+
+# Variable de entorno -> (opcion, tipo). LR_CLAVE_PUBLICA gana a R2_CUENTAS_CLAVE_PUBLICA (el
+# nombre que comparte la plataforma).
+ENVIRONMENT = (
+    ("LR_MODO", "mode", str),
+    ("LR_ESCUCHA", "bind_address", str),
+    ("LR_IP_PUBLICA", "public_address", str),
+    ("LR_PUERTO_LOGIN", "login_port", int),
+    ("LR_PUERTO_JUEGO", "game_port", int),
+    ("LR_PUERTO_CANJE", "canje_port", int),
+    ("LR_AUTH", "auth", str),
+    ("LR_PASE_JUEGO", "enenos_game", str),
+    ("LR_PORTERO_URL", "enenos_portero_url", str),
+    ("R2_CUENTAS_CLAVE_PUBLICA", "enenos_public_key", str),
+    ("LR_CLAVE_PUBLICA", "enenos_public_key", str),
+    ("LR_ENTORNO", "environment", str),
+    ("LR_PROXIES", "trusted_proxies", list),
+)
+ENVIRONMENTS = ("", "prod", "prueba")
+# Audiencia del pase (aud) cuando no se elige con LR_PASE_JUEGO o enenos_game.
+AUDIENCES = {"prueba": "loveritmo-prueba"}
 
 AUTH_MODES = ("local", "enenos")
 
@@ -68,13 +101,62 @@ def _integer(value, field, minimum, maximum):
     return value
 
 
-def validate(raw):
+def env_overrides(environ=None):
+    """Opciones de server.json que fijan las variables LR_* (vacias = sin cambio)."""
+    environ = os.environ if environ is None else environ
+    raw = {}
+    for variable, field, kind in ENVIRONMENT:
+        value = (environ.get(variable) or "").strip()
+        if not value:
+            continue
+        if kind is int:
+            if not value.isdigit():
+                raise ValueError(f"{variable}: se espera un numero de puerto")
+            value = int(value)
+        elif kind is list:
+            value = [part.strip() for part in value.split(",") if part.strip()]
+        elif field == "mode" and value.lower() in ("publico", "público"):
+            value = "public"
+        raw[field] = value
+    return raw
+
+
+def _networks(value):
+    if isinstance(value, str):
+        value = [part.strip() for part in value.split(",") if part.strip()]
+    if not isinstance(value, (list, tuple)) or len(value) > 64:
+        raise ValueError("trusted_proxies: lista de IPs o redes (CIDR)")
+    networks = []
+    for item in value:
+        try:
+            networks.append(ipaddress.ip_network(str(item).strip(), strict=False))
+        except ValueError as error:
+            raise ValueError(f"trusted_proxies: {item!r} no es una IP ni una red") from error
+    return tuple(networks)
+
+
+def validate(raw, environ=None):
+    """environ solo se usa para LR_ESTADO (donde quedan las bases); por defecto, os.environ."""
     unknown = set(raw) - set(DEFAULTS) - {"_comentario"}
     if unknown:
         raise ValueError("Opciones desconocidas en server.json: " + ", ".join(sorted(unknown)))
     config = {**DEFAULTS, **{k: v for k, v in raw.items() if k in DEFAULTS}}
     if config["mode"] not in MODES:
         raise ValueError("mode: usa 'local' o 'public'")
+    if config["environment"] not in ENVIRONMENTS:
+        raise ValueError("environment (LR_ENTORNO): usa 'prod' o 'prueba'")
+    if "enenos_game" not in raw:
+        config["enenos_game"] = AUDIENCES.get(config["environment"], config["enenos_game"])
+    config["trusted_proxies"] = _networks(config["trusted_proxies"])
+    key = config["enenos_public_key"]
+    if not isinstance(key, str) or len(key) > 8192:
+        raise ValueError("enenos_public_key: base64url, hex o JWKS de la clave publica del portero")
+    if key.strip():
+        from servidor.login.enenos_pass import parse_public_key
+        try:
+            parse_public_key(key)
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            raise ValueError(f"enenos_public_key (LR_CLAVE_PUBLICA): clave publica ilegible ({error})") from None
     config["bind_address"] = _address(config["bind_address"], "bind_address")
     config["public_address"] = _address(config["public_address"], "public_address")
     # El parche del cliente reemplaza IP de 15 caracteres: una IPv4 siempre cabe.
@@ -116,13 +198,19 @@ def validate(raw):
     elif config["capture_login_layout"] and config["bind_address"] != "127.0.0.1":
         raise ValueError("capture_login_layout solo se permite con bind_address 127.0.0.1 (pruebas en tu PC)")
     for field in ("accounts_database", "characters_database", "enenos_jwks"):
-        path = Path(config[field])
-        config[field] = path if path.is_absolute() else BASE / path
+        config[field] = rutas.ruta_estado(config[field], environ)
     return config
 
 
-def load(path=None):
+def load(path=None, environ=None):
+    """server.json (si existe) con las variables LR_* encima."""
     path = Path(path) if path else BASE / "server.json"
-    if not path.is_file():
-        return validate({})
-    return validate(json.loads(path.read_text(encoding="utf-8-sig")))
+    raw = json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {}
+    if not isinstance(raw, dict):
+        raise ValueError("server.json: se espera un objeto JSON")
+    return validate({**raw, **env_overrides(environ)}, environ)
+
+
+def load_environment(environ=None):
+    """Solo las variables LR_* (contenedor sin server.json)."""
+    return validate(env_overrides(environ), environ)

@@ -81,7 +81,8 @@ def layout_summary(identifier, body):
 
 
 def record_layout(base, identifier, body):
-    path = Path(base) / "evidence" / "login-layout.ndjson"
+    from servidor.comun.rutas import estado
+    path = (estado() or Path(base) / "evidence") / "login-layout.ndjson"
     path.parent.mkdir(parents=True, exist_ok=True)
     summary = layout_summary(identifier, body)
     if identifier == GAME_LOGIN_PACKET and len(body) == GAME_LOGIN_SIZE:
