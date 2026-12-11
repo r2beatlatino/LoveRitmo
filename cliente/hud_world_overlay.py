@@ -2,7 +2,7 @@
 import struct
 
 
-def world_overlay_code(address, logical_width_address, logical_height_address):
+def world_overlay_code(address, logical_width_address, logical_height_address, shift_address=None):
     # Import only on invocation: the installer may import this helper itself.
     from cliente.hud_wide_patch import X86
     code = X86(address)
@@ -21,6 +21,8 @@ def world_overlay_code(address, logical_width_address, logical_height_address):
         code.emit('d8a7'); code.emit(struct.pack('<I', origin))
         code.emit('d80d'); code.emit(struct.pack('<I', target))
         code.emit('d8b7'); code.emit(struct.pack('<I', dimension))
+        if shift_address is not None and component == 0:
+            code.emit('d825'); code.emit(struct.pack('<I', shift_address))  # fsub: interfaz centrada
         code.emit(bytes((0xd9, 0x5e, component)))
     code.label('done')
     code.emit('58 9d 5f 5e 5d c20800')

@@ -32,7 +32,7 @@ CLIENT_FIXES = (
 )
 
 
-def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=None):
+def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=None, hud_section_rva=None, interface='wide', window=None):
     import ipaddress
     server_ip = str(ipaddress.IPv4Address(server_ip))
     original = original.resolve(strict=True)
@@ -73,7 +73,9 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
     settings = load_settings(Path(__file__).resolve().parents[1])
     resolution = resolution or settings['resolution']
     fps = fps or settings['fps']
-    if resolution not in SIZES:
+    if interface == 'libre':
+        resolution = 'libre'   # cualquier tamano: se calcula en ejecucion (cliente/pantalla_libre.py)
+    elif resolution not in SIZES:
         raise ValueError('Resolucion no admitida')
     if fps not in FPS_MODES:
         raise ValueError('Modo de FPS no admitido')
@@ -85,10 +87,13 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
         changes.append({"address": hex(VSYNC_ADDRESS), "file_offset": offset, "before": VSYNC_BEFORE.hex(), "after": VSYNC_AFTER.hex(), "meaning": "Device settings: PresentationInterval ONE (vsync) instead of IMMEDIATE"})
     base_output = bytes(output)
     variants = {'original': (base_output, {'resolution_key':'original','resolution':[1024,768],'layout':'original'})}
+    if resolution == 'libre':
+        from cliente.pantalla_libre import install as install_libre
+        variants['libre'] = install_libre(base_output, window=window, section_rva=hud_section_rva)
     for key in WIDE:
         if key != resolution and key not in ('720p', '1080p'):
             continue   # solo se construye la elegida (y las de siempre, para reconocer copias anteriores)
-        wide, details = install(base_output,SIZES[key])
+        wide, details = install(base_output,SIZES[key],section_rva=hud_section_rva,layout=interface if key == resolution else 'wide')
         details['resolution_key']=key
         variants[key]=(wide,details)
     output, display = variants[resolution]
