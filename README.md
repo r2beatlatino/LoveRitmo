@@ -95,7 +95,7 @@ El proyecto no descarga ni redistribuye el ejecutable original. Las dependencias
 
 ## Licencia
 
-El código de este repositorio se publica con la **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)). Copyright © 2026 Hysteria-xyz y colaboradores.
+El código de este repositorio se publica con la **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)). Copyright © 2026 Eñeños Team.
 
 - Puedes usarlo, copiarlo, cambiarlo y compartirlo, también para montar tu propio servidor.
 - Si cambias el código y lo repartes, o **montas con él un servidor al que se conectan otras personas**, tienes que ofrecer a esos jugadores el código fuente de tu versión con la misma licencia (sección 13).
