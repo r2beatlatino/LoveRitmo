@@ -1,7 +1,5 @@
 # LoveRitmo Server
 
-> **Versión de Eñeños.** Parte de Eñeños, coordinada por [r2beatlatino/coordinador](https://github.com/r2beatlatino/coordinador). Está basada en el servidor de [Hysteria-xyz/LoveRitmo-Server](https://github.com/Hysteria-xyz/LoveRitmo-Server) (AGPL-3.0), del que se siguen trayendo los cambios. Lo propio de esta versión: XIGNCODE apagado, el exe original firmado con los parches en memoria y la [pantalla libre](PANTALLA_LIBRE.md).
-
 Servidor privado de LoveRitmo, con fines  de preservación. Los servidores oficiales del juego cerraron, y este proyecto los reemplaza a partir del protocolo leído del propio cliente. Así se puede volver a jugar en línea entre amigos.
 
 El repositorio solo contiene código. No incluye el juego, la música, las imágenes, las tablas extraídas ni datos de jugadores: cada persona usa **su propia instalación original** de LoveRitmo.
