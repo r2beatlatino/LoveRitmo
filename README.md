@@ -1,5 +1,7 @@
 # LoveRitmo Server
 
+> **Versión de Eñeños.** Parte de Eñeños, coordinada por [r2beatlatino/coordinador](https://github.com/r2beatlatino/coordinador). Está basada en el servidor de [Hysteria-xyz/LoveRitmo-Server](https://github.com/Hysteria-xyz/LoveRitmo-Server) (AGPL-3.0), del que se siguen trayendo los cambios. Lo propio de esta versión: XIGNCODE apagado, el exe original firmado con los parches en memoria y la [pantalla libre](PANTALLA_LIBRE.md).
+
 Servidor privado de LoveRitmo, con fines  de preservación. Los servidores oficiales del juego cerraron, y este proyecto los reemplaza a partir del protocolo leído del propio cliente. Así se puede volver a jugar en línea entre amigos.
 
 El repositorio solo contiene código. No incluye el juego, la música, las imágenes, las tablas extraídas ni datos de jugadores: cada persona usa **su propia instalación original** de LoveRitmo.
@@ -7,7 +9,7 @@ El repositorio solo contiene código. No incluye el juego, la música, las imág
 ## Qué funciona
 
 - **Login server y game server** en el mismo programa o por separado, abiertos a Internet con cuentas propias (contraseñas con scrypt) o con **Cuenta Eñeños**.
-- **Entrada al juego con ticket de un solo uso**: el lanzador pide el ticket y abre el juego, que entra solo. La alerta de XIGNCODE se acepta automáticamente.
+- **Entrada al juego con ticket de un solo uso**: el lanzador pide el ticket y abre el juego, que entra solo. XIGNCODE queda apagado con el interruptor del propio cliente: no se carga y no aparece su alerta.
 - **Lobby compartido**: chat con antispam, ocupación de canales y ficha de otros jugadores.
 - **Salas multijugador**: hasta 8 jugadores, dueño de la sala, chat, elección de canción y resultados conjuntos.
 - **Personaje e inventario**: ropa, conjuntos guardados, tienda y monedas (oro, cash, puntos y corazones).
@@ -25,7 +27,12 @@ El repositorio solo contiene código. No incluye el juego, la música, las imág
 - **Amigo secreto**: medidor que se llena jugando en la misma sala y premio en oro.
 - **Modo local**: jugar solo en tu PC con bots y autoplay.
 - **Pantalla y FPS** (pestaña de opciones del lanzador):
-  - Resoluciones 4:3 original, 16:9 (de 1280 × 720 a 4K), 16:10 y 21:9, con el HUD recolocado a lo ancho. Solo aparecen las que caben en tu monitor y este admite, porque en pantalla completa el juego no arranca con un modo que el monitor no tiene.
+  - **Pantalla libre** ([PANTALLA_LIBRE.md](PANTALLA_LIBRE.md)):
+    - acepta cualquier resolución y proporción, la de tu monitor o el tamaño de la ventana, y la calcula en ejecución sin tablas por resolución;
+    - la interfaz queda como fue hecha, en 4:3 al centro, con la escena a lo ancho y las pantallas completas (cargas, fundidos, logos) estiradas;
+    - funciona en ventana o en ventana sin bordes, con una franja propia arriba para moverla.
+
+    Por ahora se lanza con `cliente/lanzar_firmado.py --interfaz libre`. La pestaña del lanzador todavía ofrece las resoluciones fijas del HUD panorámico.
   - FPS sin límite (el juego original ya no los limita) o sincronizados con el monitor (vsync), que consume menos. En ventana, Windows los limita a la frecuencia del monitor.
 
 El detalle de cada función, lo que falta y cómo administrar el servidor está en **[SERVIDOR.md](SERVIDOR.md)**.
