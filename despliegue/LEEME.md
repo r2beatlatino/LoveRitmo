@@ -1,0 +1,74 @@
+# El servidor en Linux (Docker): prod y prueba
+
+El **juego** corre en Windows, en la PC de cada jugador. El **servidor** es Python puro (solo la biblioteca
+estándar) y corre donde haya Docker, en amd64 o arm64, con dos copias del mismo código:
+
+| entorno | rama | login · juego · canje | pase (`aud`) | se actualiza |
+|---|---|---|---|---|
+| **prod** | `main` | 16101 · 16102 · 16103 | `loveritmo` | cuando Eñeños aprueba el merge a `main` |
+| **prueba** | `develop` | 17101 · 17102 · 17103 | `loveritmo-prueba` | sola, con cada push a `develop`, si las pruebas pasan |
+
+La imagen se arma con `despliegue/Dockerfile`, que corre todas las pruebas al armarse: si una falla, la
+imagen no se arma y el contenedor anterior sigue andando.
+
+## Levantar
+
+```bash
+cp despliegue/ejemplo.env /opt/loveritmo/prod.env      # y completar (IP pública, clave pública del portero)
+docker compose -p loveritmo-prod --env-file /opt/loveritmo/prod.env -f despliegue/docker-compose.yml up -d --build
+curl http://127.0.0.1:16103/salud
+# {"ok": true, "juego": "loveritmo", "entorno": "prod", "en_linea": 0}
+```
+
+## Lo que necesita el contenedor
+
+- **`/tablas`** (`LR_TABLAS`, solo lectura): las tablas que el lanzador genera desde una instalación del juego
+  (`levels.json`, `avatar-items.json`, `shop-items.json` y `.version`, `bots.json`, `music-catalog.json` y
+  `songs.json`), todas en la misma carpeta. En una PC están en `data/` y `evidence/`. La imagen no trae nada del
+  juego: sin `levels.json` y `music-catalog.json` el servidor no arranca.
+- **`/estado`** (`LR_ESTADO`, volumen): `accounts.sqlite`, `characters.sqlite` y las copias en `backups/` (al
+  arrancar, cada hora y al cerrarse). Es lo único que hay que llevar al mudarse de máquina.
+- **Variables `LR_*`**: ver `ejemplo.env`. Pisan lo que diga `server.json`; en el contenedor no hace falta ese
+  archivo. La imagen ya fija `LR_MODO=public`, `LR_ESCUCHA=0.0.0.0`, `LR_ESTADO=/estado` y `LR_TABLAS=/tablas`.
+
+| variable | opción de `server.json` | para qué |
+|---|---|---|
+| `LR_ENTORNO` | `environment` | `prod` o `prueba`: audiencia del pase por omisión y sin servidor de música |
+| `LR_MODO` | `mode` | `local` o `public` |
+| `LR_ESCUCHA` | `bind_address` | IP donde escucha |
+| `LR_IP_PUBLICA` | `public_address` | IPv4 que el canje y el login anuncian al juego |
+| `LR_PUERTO_LOGIN` · `LR_PUERTO_JUEGO` · `LR_PUERTO_CANJE` | `login_port` · `game_port` · `canje_port` | puertos |
+| `LR_AUTH` | `auth` | `enenos` (Cuenta Eñeños) o `local` |
+| `LR_PASE_JUEGO` | `enenos_game` | `aud` del pase; vacío = `loveritmo` o `loveritmo-prueba` según el entorno |
+| `LR_PORTERO_URL` | `enenos_portero_url` | dirección del portero que se informa en `/info` |
+| `LR_CLAVE_PUBLICA` (o `R2_CUENTAS_CLAVE_PUBLICA`) | `enenos_public_key` | clave pública del portero: base64url, hex o JWKS |
+| `LR_PROXIES` | `trusted_proxies` | IPs o redes (CIDR) de los proxies de confianza |
+| `LR_TABLAS` · `LR_ESTADO` | — | carpetas de las tablas y del estado |
+
+## Afuera
+
+- Login y juego (16101-16102 / 17101-17102) van abiertos en el firewall. El servidor anuncia `LR_IP_PUBLICA` con
+  esos mismos números: el puerto publicado tiene que ser igual al de adentro.
+- El canje (16103 / 17103) se publica solo en 127.0.0.1 y va detrás de HTTPS: el proxy pasa `/loveritmo/canje`
+  (prod) o `/loveritmo-prueba/canje` (prueba) y el servidor acepta esas rutas, además de `/canje`. Un servidor de
+  prueba no acepta pases de prod ni al revés.
+- `GET /salud` es interna: solo responde sin prefijo, para el healthcheck de Docker y el panel de la plataforma.
+- El ticket queda atado a la IP del jugador. Detrás del proxy, la conexión llega desde la red de Docker: con
+  `LR_PROXIES` (por ejemplo `172.16.0.0/12`) se toma la IP de `CF-Connecting-IP` o, si no está, la primera de
+  `X-Forwarded-For`, solo cuando la conexión viene de un proxy de confianza. Esa misma IP cuenta para el freno
+  por minuto y los bloqueos. El juego entra por IPv4: el jugador tiene que llegar al canje por IPv4.
+- El servidor de música (16180) no se abre en un contenedor: cada jugador usa su copia local.
+
+## Administrar cuentas
+
+`servidor/login/accounts.py` lee las mismas variables, así que adentro del contenedor usa las bases de `/estado`:
+
+```bash
+docker exec loveritmo-prod python servidor/login/accounts.py enenos
+docker exec loveritmo-prod python servidor/login/accounts.py suspender e10000231
+```
+
+## Apagar y actualizar
+
+`docker stop` manda SIGTERM: el servidor deja de aceptar conexiones, cierra las abiertas, guarda y hace la copia
+«cierre» antes de salir (`stop_grace_period: 30s` en el compose). Para restaurar una copia, ver `SERVIDOR.md`.

@@ -1,0 +1,43 @@
+# El servidor de Love Ritmo. UN archivo para los dos entornos: cada uno con su .env (ver despliegue/LEEME.md)
+#
+#   prod   (rama main)    → login 16101 · juego 16102 · canje 16103 (solo 127.0.0.1)
+#   prueba (rama develop) → login 17101 · juego 17102 · canje 17103 (solo 127.0.0.1)
+#
+#   docker compose -p loveritmo-prod   --env-file /opt/loveritmo/prod.env   -f despliegue/docker-compose.yml up -d --build
+#   docker compose -p loveritmo-prueba --env-file /opt/loveritmo/prueba.env -f despliegue/docker-compose.yml up -d --build
+services:
+  loveritmo:
+    build:
+      context: ..
+      dockerfile: despliegue/Dockerfile
+    image: ${LR_IMAGEN:-loveritmo-server:local}
+    container_name: loveritmo-${LR_ENTORNO:-local}
+    restart: unless-stopped
+    # SIGTERM: cierra las conexiones y hace el respaldo «cierre» antes de salir
+    stop_grace_period: 30s
+    environment:
+      LR_ENTORNO: ${LR_ENTORNO:-}
+      LR_IP_PUBLICA: ${LR_IP_PUBLICA:?falta LR_IP_PUBLICA (la IPv4 pública que el juego usa para el game server)}
+      LR_PUERTO_LOGIN: ${LR_PUERTO_LOGIN:-16101}
+      LR_PUERTO_JUEGO: ${LR_PUERTO_JUEGO:-16102}
+      LR_PUERTO_CANJE: ${LR_PUERTO_CANJE:-16103}
+      LR_AUTH: ${LR_AUTH:-enenos}
+      LR_PASE_JUEGO: ${LR_PASE_JUEGO:-}
+      LR_PORTERO_URL: ${LR_PORTERO_URL:-}
+      LR_CLAVE_PUBLICA: ${LR_CLAVE_PUBLICA:-}
+      R2_CUENTAS_CLAVE_PUBLICA: ${R2_CUENTAS_CLAVE_PUBLICA:-}
+      LR_PROXIES: ${LR_PROXIES:-}
+    ports:
+      # login y juego: abiertos (el juego anuncia LR_IP_PUBLICA con estos mismos números)
+      - "${LR_PUERTO_LOGIN:-16101}:${LR_PUERTO_LOGIN:-16101}"
+      - "${LR_PUERTO_JUEGO:-16102}:${LR_PUERTO_JUEGO:-16102}"
+      # canje: solo dentro de la máquina; afuera va detrás de HTTPS (el ticket es un secreto)
+      - "127.0.0.1:${LR_PUERTO_CANJE:-16103}:${LR_PUERTO_CANJE:-16103}"
+    volumes:
+      # los jugadores: AFUERA del contenedor y de la copia del repo, para que sobrevivan a cada actualización
+      - ${LR_ESTADO_DIR:-./estado}:/estado
+      # las tablas generadas del cliente (sin contenido del juego en la imagen): solo lectura
+      - ${LR_TABLAS_DIR:-./tablas}:/tablas:ro
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}

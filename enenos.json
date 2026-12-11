@@ -1,0 +1,29 @@
+{
+  "id": "loveritmo",
+  "nombre": "Love Ritmo",
+  "coordinador": "r2beatlatino/coordinador",
+  "imagen": "loveritmo-server",
+  "pase": {
+    "live": "loveritmo",
+    "test": "loveritmo-prueba"
+  },
+  "puertos": {
+    "login": 16101,
+    "juego": 16102,
+    "canje": 16103
+  },
+  "puertos_prueba": {
+    "login": 17101,
+    "juego": 17102,
+    "canje": 17103
+  },
+  "capacidades": {
+    "estado": "GET /salud",
+    "conectados": "GET /salud (en_linea)",
+    "aviso": null,
+    "buscar": null,
+    "sancionar": null,
+    "echar": null
+  },
+  "nota": "capacidades null = todavía no lo soporta; lo lee el Coordinador para armar su panel. El canje (16103/17103) solo escucha en 127.0.0.1: afuera va detrás de HTTPS en /<aud>/canje"
+}
