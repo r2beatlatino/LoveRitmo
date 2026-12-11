@@ -1,6 +1,6 @@
 # Love Ritmo: mapa del sistema de render y diseño de pantalla genérico en tiempo de ejecución
 
-Análisis estático de `C:\Game\SoftnyxGame\LoveRitmoLS\LoveRitmo.exe` (base 0x400000, sin ASLR, sha256 c9d6f39b...). No se ejecutó nada.
+Análisis estático del `LoveRitmo.exe` de la instalación original (base 0x400000, sin ASLR, sha256 c9d6f39b...). No se ejecutó nada.
 Herramientas: desensamblado lineal completo de .text (capstone), búsqueda de referencias en .rdata/.data y RTTI de MSVC.
 Los bytes originales que aparecen acá se leyeron del archivo.
 

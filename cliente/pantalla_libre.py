@@ -1,7 +1,7 @@
 """Pantalla libre: el cliente de 1024x768 funciona con cualquier tamano de backbuffer y proporcion.
 
 En vez de corregir pantalla por pantalla, se engancha el sistema de render en pocos puntos (mapa completo en
-side-session-notes/.../loveritmo_mapa_render.md) y todo se calcula EN EJECUCION a partir del backbuffer real,
+analisis/pantalla/mapa_render.md) y todo se calcula EN EJECUCION a partir del backbuffer real,
 cada vez que se crea o se reinicia el dispositivo. No hay ninguna constante por resolucion.
 
   C1  al crear/reiniciar: bloque de datos (escala, ancho logico, corrimientos) y la app pasa a informar 1024x768
