@@ -25,6 +25,7 @@ Ambos servidores corren en el mismo proceso por defecto (`--role both`). Tambié
 | `cliente/` | Lanzador, preparación y parches de la copia del juego, alerta de XIGNCODE y scripts `.ps1` |
 | `herramientas/` | Consola en vivo, informes, auditoría del paquete, firewall y `otro_cliente_sandboxie.ps1` (más copias del juego con Sandboxie) |
 | `pruebas/` | Pruebas automáticas |
+| `despliegue/` | Imagen de Docker y compose de la plataforma Eñeños (`LEEME.md`, `ejemplo.env`) |
 | `data/` | Tablas del juego y bases de datos locales (cuentas, personajes, perfiles); las bases no se suben |
 | `evidence/` | Registros y diagnósticos locales; no se sube |
 
@@ -87,7 +88,7 @@ juego    ── login directo con el ticket como ID (lo escribe el lanzador) ─
 
 **Lo que tiene que hacer el equipo de Eñeños** (es su servicio, no se puede hacer desde aquí):
 1. Añadir el juego `loveritmo` a `JUEGOS_DUENA` en `servidor/portero.py` (su `social.py` ya conoce el nombre «Love Ritmo»), abierto o con aprobación por cuenta.
-2. Pasar la clave pública: `GET <portero>/clave-publica` (o `python -m servidor.portero clave`). Ese JSON se guarda como `data/enenos-jwks.json`.
+2. Pasar la clave pública: `GET <portero>/clave-publica` (o `python -m servidor.portero clave`). Ese JSON se guarda como `data/enenos-jwks.json`, o se escribe entero en `enenos_public_key` (también vale la clave en base64url o en hex).
 
 **En `server.json`:**
 ```json
@@ -99,6 +100,28 @@ juego    ── login directo con el ticket como ID (lo escribe el lanzador) ─
 **Jugadores:** `Conectar_con_Cuenta_Enenos.bat` → IP del servidor → usuario y clave de Eñeños. El lanzador canjea el pase y abre el juego con el ticket.
 
 Límite conocido: el canje va por HTTP simple. Quien pueda espiar la red podría adelantarse y canjear tu pase. En Internet abierto conviene poner `canje_port` detrás de HTTPS (Caddy, por ejemplo) o usar VPN.
+
+## Docker y la plataforma Eñeños
+
+En la plataforma, el servidor corre en un contenedor Linux armado con `despliegue/Dockerfile` (las pruebas corren dentro del armado). `main` es prod y `develop` es prueba. Detalles, puertos y compose en [despliegue/LEEME.md](despliegue/LEEME.md).
+
+- **Variables `LR_*`**: pisan `server.json` y, sin `--config`, bastan solas (`servidor\main.py` sin argumentos). Sin ninguna, todo sigue igual que siempre.
+
+  | Variable | Opción de `server.json` |
+  |---|---|
+  | `LR_MODO`, `LR_ESCUCHA`, `LR_IP_PUBLICA` | `mode`, `bind_address`, `public_address` |
+  | `LR_PUERTO_LOGIN`, `LR_PUERTO_JUEGO`, `LR_PUERTO_CANJE` | `login_port`, `game_port`, `canje_port` |
+  | `LR_AUTH`, `LR_PASE_JUEGO`, `LR_PORTERO_URL` | `auth`, `enenos_game`, `enenos_portero_url` |
+  | `LR_CLAVE_PUBLICA` o `R2_CUENTAS_CLAVE_PUBLICA` | `enenos_public_key` (base64url, hex o JWKS) |
+  | `LR_ENTORNO` (`prod` o `prueba`) | `environment` |
+  | `LR_PROXIES` (IPs o CIDR, separados por coma) | `trusted_proxies` |
+
+- **Entorno**: con `prueba`, el pase que se acepta es el de `aud` `loveritmo-prueba` (salvo que `LR_PASE_JUEGO` diga otro). El canje acepta `/canje` y `/<aud>/canje` (lo mismo con `/info` y `/entrar`).
+- **Raíces**: `LR_TABLAS` es la carpeta (de solo lectura) con `levels.json`, `avatar-items.json`, `shop-items.json` y `.version`, `bots.json`, `music-catalog.json` y `songs.json`. `LR_ESTADO` es la carpeta de las bases (`accounts.sqlite`, `characters.sqlite`), sus copias (`backups/`) y la captura `login-layout.ndjson`; las rutas relativas de `server.json` (`data/...`) quedan dentro de ella.
+- **Salud**: `GET /salud` en el puerto del canje, solo sin prefijo: `{"ok": true, "juego": "loveritmo", "entorno": "prod", "en_linea": 3}`.
+- **IP real**: el ticket queda atado a la IP de quien canjea. Detrás de un proxy, la IP sale de `CF-Connecting-IP` o de la primera de `X-Forwarded-For`, pero solo si la conexión viene de una IP de `trusted_proxies`; si no, esas cabeceras se ignoran. Con esa IP se cuentan también el freno de 10 peticiones por minuto y los bloqueos.
+- **Música**: en `mode public` o con `LR_ENTORNO` el servidor no abre el 16180 aunque haya `MediaPath`; cada jugador usa el de su PC.
+- **Apagado**: en Linux, SIGTERM o SIGINT cierran las conexiones, guardan y hacen la copia «cierre». En Windows, Ctrl+C hace lo mismo.
 
 ## Seguridad: leer antes de abrir a Internet
 

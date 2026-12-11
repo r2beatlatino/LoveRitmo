@@ -68,16 +68,28 @@ Para abrir el servidor a Internet tienes que abrir los puertos 16101, 16102 y 16
 ├─ cliente/            lanzador, preparación y parches de la copia del juego
 ├─ herramientas/       consola en vivo, informes, auditoría, firewall
 ├─ pruebas/            pruebas automáticas
+├─ despliegue/         imagen de Docker y compose de la plataforma Eñeños
 ├─ data/               tablas generadas y bases de datos locales (no se suben)
 └─ evidence/           registros y diagnósticos locales (no se suben)
 ```
 
 ## Desarrollo
 
-- **Pruebas** (no necesitan el juego): `py -3 -m unittest pruebas.test_private_server pruebas.test_distribution`.
+- **Pruebas** (no necesitan el juego): `py -3 -m unittest discover -s pruebas`. Incluyen el chequeo de datos personales (`pruebas/test_datos_personales.py`).
 - **Consola en vivo**: `.venv\Scripts\python.exe herramientas\live_console.py` muestra cada paquete mientras juegas. Las peticiones que el servidor aún no conoce aparecen como `!!`, y son el punto de partida para implementarlas.
 - **Formatos de los paquetes**: están documentados en el código de cada módulo, con la dirección del ejecutable donde se leyó cada campo.
-- **GitHub Actions**: valida cada push, con la auditoría del paquete, las pruebas y la compilación.
+- **GitHub Actions**: valida cada push en Windows, con la auditoría del paquete, las pruebas y la compilación; en `main` y `develop` también corre las pruebas en Linux y arma la imagen de Docker.
+
+## Despliegue (Docker)
+
+En la plataforma Eñeños el servidor corre en Linux con Docker: `despliegue/Dockerfile` arma la imagen (con las pruebas adentro) y `despliegue/docker-compose.yml` la levanta. `main` es prod (16101-16103) y `develop` es prueba (17101-17103); el canje solo escucha en 127.0.0.1 y va detrás de HTTPS. Se configura con variables `LR_*`, que pisan `server.json`:
+
+- `LR_ENTORNO` (`prod` o `prueba`), `LR_MODO`, `LR_ESCUCHA`, `LR_IP_PUBLICA` y los puertos `LR_PUERTO_LOGIN`, `LR_PUERTO_JUEGO` y `LR_PUERTO_CANJE`.
+- `LR_AUTH`, `LR_PASE_JUEGO` (`loveritmo` o `loveritmo-prueba`), `LR_PORTERO_URL` y `LR_CLAVE_PUBLICA` (o `R2_CUENTAS_CLAVE_PUBLICA`).
+- `LR_PROXIES`: proxies de confianza para tomar la IP real del jugador.
+- `LR_TABLAS` (tablas del juego, solo lectura) y `LR_ESTADO` (bases y copias).
+
+`GET /salud` en el puerto del canje dice si anda y cuántos jugadores hay en línea. Los pasos y el detalle están en [despliegue/LEEME.md](despliegue/LEEME.md) y [SERVIDOR.md](SERVIDOR.md#docker-y-la-plataforma-eñeños).
 
 ## Límites conocidos
 
