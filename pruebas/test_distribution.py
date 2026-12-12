@@ -821,4 +821,87 @@ class ClothingPorterTests(unittest.TestCase):
                 self.assertTrue(gap_res[0]["reassigned"])
 
 
+class ChartCreatorTests(unittest.TestCase):
+    """Calculo de MissionID, autogeneracion de compases, guardado y exportacion ZIP de charts."""
+
+    def test_mission_id_bijection_and_autogen_bars(self):
+        from herramientas import chart_creator as cc
+        seen = set()
+        for b1 in range(5):
+            for b2 in range(5):
+                for b3 in range(5):
+                    for b4 in range(5):
+                        mid = cc.mission_id_from_beats(b1, b2, b3, b4)
+                        self.assertEqual(cc.beats_from_mission_id(mid), (b1, b2, b3, b4))
+                        seen.add(mid)
+        self.assertEqual(len(seen), 625)
+        self.assertEqual(min(seen), 1)
+        self.assertEqual(max(seen), 625)
+
+        bars = cc.auto_generate_chart(60.0, 120.0, 4.0, difficulty=7, peaks=[0.2] * 400 + [0.9] * 800, peak_dt=0.05)
+        self.assertGreaterEqual(len(bars), 5)
+        times = cc.compute_bar_times(bars, 120.0, 4.0)
+        self.assertAlmostEqual(times[0][0], 4.0)
+        self.assertLessEqual(times[-1][1], 59.0)
+        cols = cc.serialize_bars_to_columns(bars)
+        reparsed = cc.parse_bars_from_record(cols)
+        self.assertEqual(len(reparsed), len(bars))
+        self.assertEqual([b["m1"] for b in reparsed], [b["m1"] for b in bars])
+
+    def test_save_update_and_export_zip_roundtrip(self):
+        from herramientas import chart_creator as cc, music_porter as mp
+        cols = (
+            "ID", "Title", "Singer", "Difficulty", "BPM", "Filename", "SoundSourceSN",
+            "Genre", "Popularity", "Newsong", "Second", "StartDelayTime",
+            "Length", "KeyPatternID", "KeySoundID", "MissionID1", "MissionID2",
+            "MissionDanceID", "MissionSuccessDanceID", "MissionFailDanceID",
+            "MissionCameraID", "DanceCameraID", "CutOff",
+        )
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            overlay = root / "overlay"
+            (overlay / "PARAM").mkdir(parents=True)
+            (overlay / "Sound/BKG").mkdir(parents=True)
+            (root / "data").mkdir()
+            (root / "evidence/tables").mkdir(parents=True)
+            (root / "client").mkdir()
+            (root / "client/LoveRitmo.exe").write_bytes(b"exe")
+            (root / "local_settings.json").write_text(json.dumps({"game_root": str(root / "client"), "playable_songs": 0}), encoding="utf-8")
+            (root / "data/music-catalog.json").write_text(json.dumps({"schema": 1, "media_root": str(overlay), "entries": {}}), encoding="utf-8")
+            (root / "evidence/songs.json").write_text("[]", encoding="utf-8")
+
+            mt_lines = ["ID;PWXL;N;E", "B;Y1;X23;D0 0 0 22"] + [
+                (f"C;Y1;X{i};" if i == 1 else f"C;X{i};") + f'K"{c}"' for i, c in enumerate(cols, 1)
+            ] + ["E"]
+            sh_lines = ["ID;PWXL;N;E", 'C;Y1;X1;K"Filename"', 'C;X2;K"MD5"', "E"]
+            (overlay / "PARAM/musictable.slk.spak").write_text("\r\n".join(mt_lines) + "\r\n", encoding="utf-8")
+            (overlay / "PARAM/soundhashtable.slk.spak").write_text("\r\n".join(sh_lines) + "\r\n", encoding="utf-8")
+
+            bars = [cc.default_bar(bar_index=0, m1_beats=(1, 1, 1, 1)), cc.default_bar(bar_index=1, m1_beats=(2, 2, 2, 2), is_last=True)]
+            meta = {"id": 5001, "title": "Tema Custom", "singer": "Tester", "difficulty": 6, "bpm": 128, "start_delay": 1.5, "second": 90, "filename": "custom_test", "sound_source_sn": 5001}
+            ogg_fake = b"OggS" + b"\x00" * 1200
+
+            with patch.object(mp, "decode_spak_table", lambda p, e: (bytearray(), Path(p).read_text(encoding="utf-8"), "utf-8")), \
+                 patch.object(mp, "encode_spak_table", lambda pfx, txt, e, enc="utf-8": txt.encode("utf-8")), \
+                 patch.object(mp, "encrypt_ogg_to_snb", lambda ogg, e: (b"SNB" + ogg, "aa" * 16, "bb" * 16)):
+                created = cc.save_chart_to_overlay(root, meta, bars, ogg_fake)
+                self.assertEqual(created["mode"], "created")
+                self.assertTrue((overlay / "Sound/BKG/custom_test.snb").is_file())
+
+                # Editar chart existente en musictable
+                bars[0]["m1"] = cc.mission_id_from_beats(3, 3, 3, 3)
+                updated = cc.save_chart_to_overlay(root, {**meta, "bpm": 140}, bars)
+                self.assertEqual(updated["mode"], "updated")
+                songs = json.loads((root / "evidence/songs.json").read_text(encoding="utf-8"))
+                self.assertEqual(len(songs), 1)
+                self.assertEqual(songs[0]["BPM"], 140.0)
+                self.assertTrue(songs[0]["MissionID1"].startswith(f"{cc.mission_id_from_beats(3, 3, 3, 3)},"))
+
+                pkg = root / "chart.zip"
+                cc.export_chart_zip(pkg, root, meta, bars, ogg_fake)
+                insp = mp.inspect_song_package(pkg)
+                self.assertEqual(len(insp["songs"]), 1)
+                self.assertEqual(insp["songs"][0]["row"]["2"], "Tema Custom")
+
+
 if __name__ == "__main__": unittest.main()
