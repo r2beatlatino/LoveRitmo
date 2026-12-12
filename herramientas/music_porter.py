@@ -532,10 +532,11 @@ def find_source_executable(source_root: Path, explicit: Path | None = None) -> P
     raise FileNotFoundError(f"No se encontro LoveSpace.exe ni LoveRitmo.exe en {source_root}")
 
 
-def load_server_context(server_root: Path) -> dict:
+def load_server_context(server_root: Path, catalog_path: Path | None = None) -> dict:
+    """catalog_path: otro catalogo (por ejemplo data/music-catalog.plana.json, MUSICA_SIN_LLAVES.md)."""
     server_root = server_root.resolve(strict=True)
     settings_path = server_root / "local_settings.json"
-    catalog_path = server_root / "data" / "music-catalog.json"
+    catalog_path = Path(catalog_path).resolve() if catalog_path else server_root / "data" / "music-catalog.json"
     songs_path = server_root / "evidence" / "songs.json"
     if not settings_path.is_file() or not catalog_path.is_file():
         raise FileNotFoundError(
@@ -556,6 +557,8 @@ def load_server_context(server_root: Path) -> dict:
         "catalog": catalog,
         "target_exe": target_exe,
         "overlay": overlay,
+        # Modo plano: el .snb es el Ogg completo, sin llave ni encabezado (cliente con --musica plana).
+        "plana": catalog.get("mode") == "plana",
     }
 
 
@@ -724,7 +727,7 @@ def _apply_ogg_songs_to_overlay(
     repair_files: set[str] = set()
     catalog_dirty = False
     songs_dirty = False
-    audio_info: dict[str, tuple[str, str, str]] = {}  # clave -> (header_hex, key_hex, md5)
+    audio_info: dict[str, tuple[str | None, str | None, str]] = {}  # clave -> (header_hex, key_hex, md5); None en modo plano
     renamed: dict[tuple[tuple[str, str], str], str] = {}  # (cancion, archivo original) -> archivo final
     sn_map: dict[tuple[tuple[str, str], str], int] = {}  # (cancion, archivo final) -> SoundSourceSN
     results: list[dict] = []
@@ -815,7 +818,14 @@ def _apply_ogg_songs_to_overlay(
             header_hex, key_hex, digest = audio_info[snb_key]
         elif reusable(snb_key):
             cached = existing_catalog_by_file[snb_key]
-            header_hex, key_hex, digest = cached["header_hex"], cached["key_hex"], existing_hashes[snb_key]
+            header_hex, key_hex, digest = cached.get("header_hex"), cached.get("key_hex"), existing_hashes[snb_key]
+        elif ctx.get("plana"):
+            # Musica sin llaves: el archivo del disco ES el Ogg completo.
+            if not ogg_bytes.startswith(b"OggS") or len(ogg_bytes) < 1024:
+                raise ValueError("El archivo Ogg de entrada es invalido o demasiado pequeno")
+            snb_bytes, header_hex, key_hex = ogg_bytes, None, None
+            digest = client_md5(snb_bytes)
+            planned_files[snb_key] = (snb_filename, snb_bytes)
         else:
             snb_bytes, header_hex, key_hex = encrypt_ogg_to_snb(ogg_bytes, target_exe)
             digest = client_md5(snb_bytes)
@@ -845,7 +855,7 @@ def _apply_ogg_songs_to_overlay(
             "header_hex": header_hex,
             "filename": snb_filename,
             "reconstruction": reconstruction,
-        }
+        } if key_hex else {"filename": snb_filename, "reconstruction": reconstruction, "md5": digest}
         catalog["entries"][f"0:{sid}"] = entry_data
         existing_catalog_by_file[snb_key] = entry_data
         catalog_dirty = True
@@ -885,11 +895,15 @@ def _apply_ogg_songs_to_overlay(
     tables_dir = server_root / "evidence" / "tables"
     if sh_spak is not None and sh_plain is not None:
         write_atomic(overlay / "PARAM" / "soundhashtable.slk.spak", sh_spak)
-        tables_dir.mkdir(parents=True, exist_ok=True)
-        write_atomic(tables_dir / "soundhashtable.slk", sh_plain)
-        reconstructed_copy = overlay / "soundhashtable.reconstructed.slk"
-        if reconstructed_copy.is_file():
-            write_atomic(reconstructed_copy, sh_plain)
+        if ctx.get("plana"):
+            # La tabla de evidence/ describe el overlay recifrado: la plana queda solo en su carpeta.
+            write_atomic(overlay / "soundhashtable.plana.slk", sh_plain)
+        else:
+            tables_dir.mkdir(parents=True, exist_ok=True)
+            write_atomic(tables_dir / "soundhashtable.slk", sh_plain)
+            reconstructed_copy = overlay / "soundhashtable.reconstructed.slk"
+            if reconstructed_copy.is_file():
+                write_atomic(reconstructed_copy, sh_plain)
 
     if catalog_dirty:
         write_atomic(ctx["catalog_path"], json.dumps(catalog, indent=2))
@@ -916,9 +930,10 @@ def import_from_client(
     ffmpeg_path: Path | None = None,
     source_exe: Path | None = None,
     log=lambda msg: None,
+    catalog_path: Path | None = None,
 ) -> list[dict]:
     """Reconstruye e importa canciones seleccionadas desde un cliente origen hacia LoveRitmo-Server."""
-    ctx = load_server_context(server_root)
+    ctx = load_server_context(server_root, catalog_path)
     source_root = source_root.resolve(strict=True)
     src_exe = find_source_executable(source_root, source_exe)
     ffmpeg = ffmpeg_path.resolve(strict=True) if ffmpeg_path else default_ffmpeg()
@@ -967,6 +982,7 @@ def export_song_package(
     ffmpeg_path: Path | None = None,
     source_exe: Path | None = None,
     log=lambda msg: None,
+    catalog_path: Path | None = None,
 ) -> dict:
     """Empaqueta canciones con sus filas de tabla y audios .ogg validados en un .zip portable."""
     destination_zip = Path(destination_zip).resolve()
@@ -1010,7 +1026,7 @@ def export_song_package(
     elif source_mode == "overlay":
         if server_root is None:
             raise ValueError("Indica la carpeta de LoveRitmo-Server.")
-        ctx = load_server_context(server_root)
+        ctx = load_server_context(server_root, catalog_path)
         _, txt, _ = decode_spak_table(ctx["overlay"] / "PARAM" / "musictable.slk.spak", ctx["target_exe"])
         all_rows = sylk_rows(txt)
         hdr = all_rows[0]
@@ -1028,8 +1044,11 @@ def export_song_package(
             if ogg_rel not in ogg_files:
                 snb_path = ctx["overlay"] / "Sound" / "BKG" / entry["filename"]
                 snb_bytes = snb_path.read_bytes()
-                cipher = Blowfish(ctx["target_exe"], bytes.fromhex(entry["key_hex"]))
-                ogg_bytes = cipher.decrypt(bytes.fromhex(entry["header_hex"])) + cipher.decrypt(snb_bytes[:768]) + snb_bytes[768:]
+                if "key_hex" not in entry:
+                    ogg_bytes = snb_bytes  # catalogo plano: el .snb ya es el Ogg completo
+                else:
+                    cipher = Blowfish(ctx["target_exe"], bytes.fromhex(entry["key_hex"]))
+                    ogg_bytes = cipher.decrypt(bytes.fromhex(entry["header_hex"])) + cipher.decrypt(snb_bytes[:768]) + snb_bytes[768:]
                 if not ogg_bytes.startswith(b"OggS"):
                     raise ValueError(f"No se pudo reconstruir Ogg desde {snb_path.name}")
                 if ffmpeg_path is not None:
@@ -1090,9 +1109,9 @@ def inspect_song_package(package_zip: Path, server_root: Path | None = None) -> 
     return manifest
 
 
-def import_song_package(package_zip: Path, server_root: Path, log=lambda msg: None) -> list[dict]:
+def import_song_package(package_zip: Path, server_root: Path, log=lambda msg: None, catalog_path: Path | None = None) -> list[dict]:
     """Instala todas las canciones de un paquete .zip dentro del overlay de otra PC."""
-    ctx = load_server_context(server_root)
+    ctx = load_server_context(server_root, catalog_path)
     package_zip = Path(package_zip).resolve(strict=True)
     with zipfile.ZipFile(package_zip, "r") as archive:
         manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
@@ -1567,6 +1586,7 @@ def main() -> int:
     imp_p.add_argument("--source", type=Path, required=True)
     imp_p.add_argument("--ffmpeg", type=Path)
     imp_p.add_argument("--id", type=int, action="append", dest="ids", required=True)
+    imp_p.add_argument("--catalogo", type=Path, help="otro catalogo; con uno plano (mode: plana) el audio va sin cifrar (MUSICA_SIN_LLAVES.md)")
 
     pack_p = subparsers.add_parser("pack", help="Empaqueta canciones a un .zip portable")
     pack_p.add_argument("--mode", choices=("client", "overlay"), required=True)
@@ -1575,10 +1595,12 @@ def main() -> int:
     pack_p.add_argument("--source", type=Path)
     pack_p.add_argument("--ffmpeg", type=Path)
     pack_p.add_argument("--id", type=int, action="append", dest="ids", required=True)
+    pack_p.add_argument("--catalogo", type=Path, help="otro catalogo; con uno plano (mode: plana) el audio va sin cifrar (MUSICA_SIN_LLAVES.md)")
 
     inst_p = subparsers.add_parser("import-pack", help="Importa un paquete .zip portable en LoveRitmo-Server")
     inst_p.add_argument("--package", type=Path, required=True)
     inst_p.add_argument("--server", type=Path, default=default_server_root())
+    inst_p.add_argument("--catalogo", type=Path, help="otro catalogo; con uno plano (mode: plana) el audio va sin cifrar (MUSICA_SIN_LLAVES.md)")
 
     args = parser.parse_args()
     log_stderr = lambda msg: print(msg, file=sys.stderr)
@@ -1587,7 +1609,7 @@ def main() -> int:
     if args.command == "import-client":
         if args.server is None:
             raise ValueError("Indica --server con la ruta a LoveRitmo-Server")
-        res = import_from_client(args.server, args.source, args.ids, ffmpeg_path=args.ffmpeg, log=log_stderr)
+        res = import_from_client(args.server, args.source, args.ids, ffmpeg_path=args.ffmpeg, log=log_stderr, catalog_path=args.catalogo)
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0
     if args.command == "pack":
@@ -1599,13 +1621,14 @@ def main() -> int:
             source_root=args.source,
             ffmpeg_path=args.ffmpeg,
             log=log_stderr,
+            catalog_path=args.catalogo,
         )
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0
     if args.command == "import-pack":
         if args.server is None:
             raise ValueError("Indica --server con la ruta a LoveRitmo-Server")
-        res = import_song_package(args.package, args.server, log=log_stderr)
+        res = import_song_package(args.package, args.server, log=log_stderr, catalog_path=args.catalogo)
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0
     return 1

@@ -32,7 +32,10 @@ CLIENT_FIXES = (
 )
 
 
-def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=None, hud_section_rva=None, interface='wide', window=None):
+MUSICA = ("cifrada", "plana")   # plana: cliente/musica_plana.py (MUSICA_SIN_LLAVES.md)
+
+
+def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=None, hud_section_rva=None, interface='wide', window=None, musica="cifrada"):
     import ipaddress
     server_ip = str(ipaddress.IPv4Address(server_ip))
     original = original.resolve(strict=True)
@@ -59,6 +62,14 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
             raise ValueError("Client fix bytes do not match at " + hex(fix_address))
         output[fix_offset:fix_offset + len(after)] = after
         changes.append({"address": hex(fix_address), "file_offset": fix_offset, "before": before.hex(), "after": after.hex(), "meaning": meaning})
+    if musica not in MUSICA:
+        raise ValueError("Modo de musica no admitido")
+    if musica == "plana":
+        # Musica sin llaves: 10 ediciones en el lugar (sin seccion nueva), compatibles con todos los modos de pantalla.
+        from cliente.musica_plana import install as install_musica
+        plain, music_changes = install_musica(bytes(output))
+        output = bytearray(plain)
+        changes += music_changes
     for server in ("216.177.209.145", "216.177.209.20", "211.54.74.42"):
         pattern = server.encode("utf-16le") + b"\0\0"
         if data.count(pattern) != 1:
@@ -134,6 +145,7 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
     manifest['display'] = display
     manifest['fps'] = fps
     manifest['server_ip'] = server_ip
+    manifest['musica'] = musica
     manifest['limits'][1] = 'Local login/endpoints plus selected, reversible display profile.'
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest
@@ -145,8 +157,9 @@ def main():
     parser.add_argument("copy", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--server-ip", default="127.0.0.1", help="IPv4 del servidor privado (por defecto, este PC)")
+    parser.add_argument("--musica", choices=MUSICA, default="cifrada", help="plana: el .snb es un Ogg completo, sin llaves ni 158 (MUSICA_SIN_LLAVES.md)")
     args = parser.parse_args()
-    manifest = patch(args.original, args.copy, server_ip=args.server_ip)
+    manifest = patch(args.original, args.copy, server_ip=args.server_ip, musica=args.musica)
     if args.manifest:
         args.manifest.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(json.dumps({"patched_sha256": manifest["patched_sha256"], "changes": len(manifest["changes"]), "original_modified": False}))

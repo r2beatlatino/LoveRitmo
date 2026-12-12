@@ -406,6 +406,27 @@ class LobbyTests(ServerTestCase):
         self.assertEqual((await game.receive())[0], 12)
         return game
 
+    async def test_musicdata_ciphered_and_plain_entries(self):
+        """157 -> 158 solo para canciones con llave; las planas (MUSICA_SIN_LLAVES.md) no se responden."""
+        from servidor.juego.musicdata import MusicCatalog
+        key, header = b"LoveRitmoLab2026", bytes(range(256))
+        path = Path(self.directory.name) / "catalogo.json"
+        path.write_text(json.dumps({"schema": 1, "entries": {
+            "0:100": {"key_hex": key.hex(), "header_hex": header.hex(), "filename": "bkg1.snb"},
+            "0:200": {"filename": "bkg2.snb", "md5": "0"}}}), encoding="utf-8")
+        self.server.music_catalog = MusicCatalog(path)
+        game = await self.enter("alice", "secret1", "Alicia")
+        await drain(game)
+        self.events = []
+        self.server.event = lambda *event, **fields: self.events.append({**fields, "event": event[0]})
+        await game.send(157, struct.pack("<II", 0, 100))
+        self.assertEqual(await game.receive(), (158, struct.pack("<II16s256s", 0, 100, key, header)))
+        await game.send(157, struct.pack("<II", 0, 200))
+        await game.send(157, struct.pack("<II", 0, 300))
+        self.assertEqual(await drain(game), [])
+        kinds = [(e["event"], e["music_id"]) for e in self.events if e["event"].startswith("musicdata_") and e["event"] != "musicdata_request"]
+        self.assertEqual(kinds, [("musicdata_plain", 200), ("musicdata_unavailable", 300)])
+
     async def test_lobby_requests_captured_from_real_client(self):
         client, _ = await self.login_as("alice", "secret1")
         client.close()
