@@ -413,6 +413,42 @@ def collect_donors(media_root: Path) -> list[tuple[Path, list[bytes]]]:
     return donors
 
 
+# Donadores fabricados (herramientas/vorbis_cabeceras/LEEME.md): los tres encabezados que produce una libvorbis
+# oficial para una configuracion (canales, frecuencia, calidad), sin audio. No son contenido del juego: son salida
+# de libvorbis (BSD, Xiph.Org). Sirven cuando ningun Ogg del cliente tiene el mismo setup (caso del tutorial).
+FABRICATED_HEADERS_DIR = Path(__file__).resolve().parent / "vorbis_cabeceras"
+FABRICATED_METHOD = "fabricated_libvorbis_setup"
+_FABRICATED_PARTS = (("identificacion", b"\x01vorbis"), ("comentario", b"\x03vorbis"), ("setup", b"\x05vorbis"))
+
+
+def fabricated_donors(folder: Path | None = None) -> list[tuple[Path, list[bytes]]]:
+    """Donadores fabricados de `indice.json`, cada paquete comprobado contra su sha256 y su tamano.
+
+    Una carpeta sin `indice.json` no tiene donadores. Un archivo que no coincide con el indice es un error
+    (ValueError): mejor no reconstruir que pegar un setup alterado."""
+    folder = Path(folder) if folder is not None else FABRICATED_HEADERS_DIR
+    index = folder / "indice.json"
+    if not index.is_file():
+        return []
+    document = json.loads(index.read_text(encoding="utf-8"))
+    donors: list[tuple[Path, list[bytes]]] = []
+    for item in document.get("cabeceras", []):
+        packets: list[bytes] = []
+        for part, magic in _FABRICATED_PARTS:
+            info = item[part]
+            relative = Path(info["archivo"])
+            if relative.is_absolute() or ".." in relative.parts:
+                raise ValueError(f"Ruta no permitida en {index}: {info['archivo']}")
+            data = (folder / relative).read_bytes()
+            if len(data) != info["bytes"] or hashlib.sha256(data).hexdigest() != info["sha256"]:
+                raise ValueError(f"{info['archivo']} no coincide con su sha256 de {index.name}")
+            if not data.startswith(magic):
+                raise ValueError(f"{info['archivo']} no es un paquete Vorbis de {part}")
+            packets.append(data)
+        donors.append((folder / item["setup"]["archivo"], packets))
+    return donors
+
+
 def validate_ogg_with_ffmpeg(ogg_bytes: bytes, ffmpeg_path: Path, name: str) -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         candidate = Path(tmpdir) / f"{Path(name).stem}.ogg"
@@ -430,11 +466,18 @@ def validate_ogg_with_ffmpeg(ogg_bytes: bytes, ffmpeg_path: Path, name: str) -> 
 def find_compatible_packets(
     donors: list[tuple[Path, list[bytes]]],
     suffix: bytes,
+    fabricated: list[tuple[Path, list[bytes]]] = (),
 ) -> list[tuple[Path, list[bytes], str]]:
-    """Busca un donador con sufijo exacto o empalme de codebook por ancla de 64 bytes."""
+    """Busca un donador con sufijo exacto o empalme de codebook por ancla de 64 bytes.
+
+    Orden: sufijo exacto en un Ogg donador; sufijo exacto en un donador fabricado con libvorbis (`fabricated`,
+    ver fabricated_donors); y recien despues el empalme de codebook, que solo vale validado por FFmpeg."""
     exact = [(donor, pk, "matching_setup_suffix") for donor, pk in donors if pk[2].endswith(suffix)]
     if exact:
         return exact
+    made = [(donor, pk, FABRICATED_METHOD) for donor, pk in fabricated if pk[2].endswith(suffix)]
+    if made:
+        return made
     if len(suffix) >= 64:
         anchor = suffix[:64]
         spliced: list[tuple[Path, list[bytes], str]] = []
@@ -447,23 +490,38 @@ def find_compatible_packets(
     return []
 
 
+def clear_setup_suffix(data: bytes) -> bytes:
+    """La parte del setup Vorbis que un .snb original deja en claro: de 0x300 hasta la primera pagina OggS,
+    mas el cuerpo de esa pagina si todavia es de encabezado (granule 0 y continuacion)."""
+    start = data.find(b"OggS")
+    if start < 0:
+        raise ValueError("no contiene paginas OggS")
+    pages = ogg_pages(data, start)
+    if not pages:
+        raise ValueError("no tiene paginas Ogg intactas")
+    suffix = data[768:start]
+    if pages[0][5] & 1 and int.from_bytes(pages[0][6:14], "little") == 0:
+        suffix += page_body(pages[0])
+    return suffix
+
+
 def reconstruct_ogg_from_snb(
     snb_path: Path,
     donors: list[tuple[Path, list[bytes]]],
     ffmpeg_path: Path | None = None,
+    fabricated: list[tuple[Path, list[bytes]]] | None = None,
 ) -> tuple[bytes, str, str]:
-    """Devuelve (ogg, nombre del donador, metodo). Un empalme de codebook solo se acepta validado por FFmpeg."""
+    """Devuelve (ogg, nombre del donador, metodo). Un empalme de codebook solo se acepta validado por FFmpeg.
+
+    `fabricated`: donadores fabricados con libvorbis; por defecto, los versionados (fabricated_donors())."""
     data = snb_path.read_bytes()
-    start = data.find(b"OggS")
-    if start < 0:
-        raise ValueError(f"{snb_path.name} no contiene paginas OggS")
-    pages = ogg_pages(data, start)
-    if not pages:
-        raise ValueError(f"{snb_path.name} no tiene paginas Ogg intactas")
-    suffix = data[768:start]
-    if pages[0][5] & 1 and int.from_bytes(pages[0][6:14], "little") == 0:
-        suffix += page_body(pages[0])
-    choices = find_compatible_packets(donors, suffix)
+    try:
+        suffix = clear_setup_suffix(data)
+    except ValueError as err:
+        raise ValueError(f"{snb_path.name} {err}") from None
+    if fabricated is None:
+        fabricated = fabricated_donors()
+    choices = find_compatible_packets(donors, suffix, fabricated)
     if not choices:
         raise ValueError(f"No hay cabecera donadora compatible para {snb_path.name}")
     errors: list[str] = []

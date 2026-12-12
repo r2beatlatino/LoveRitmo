@@ -37,11 +37,20 @@ def collect_donors(media):
     return donors
 
 
-def setup_choices(donors, suffix):
-    """Cabeceras candidatas: primero las que acaban exactamente en el sufijo del .snb; si no hay, el
-    empalme de codebook por ancla de 64 bytes (como herramientas/music_porter.py). El empalme solo se
-    acepta si FFmpeg decodifica la cancion entera sin errores."""
+def fabricated_donors():
+    """Donadores fabricados con libvorbis y versionados (herramientas/vorbis_cabeceras/LEEME.md)."""
+    from herramientas.music_porter import fabricated_donors as versioned
+    return versioned()
+
+
+def setup_choices(donors, suffix, fabricated=()):
+    """Cabeceras candidatas: primero las que acaban exactamente en el sufijo del .snb; si no hay, un
+    donador fabricado con libvorbis que acabe exactamente igual (el tutorial); si tampoco, el empalme de
+    codebook por ancla de 64 bytes (como herramientas/music_porter.py). El empalme solo se acepta si
+    FFmpeg decodifica la cancion entera sin errores."""
     exact = [(donor,pk,'matching_setup_suffix') for donor,pk in donors if pk[2].endswith(suffix)]
+    if not exact:
+        exact = [(donor,pk,'fabricated_libvorbis_setup') for donor,pk in fabricated if pk[2].endswith(suffix)]
     if exact or len(suffix) < 64:
         return exact[:1]
     spliced = []
@@ -52,7 +61,7 @@ def setup_choices(donors, suffix):
     return spliced
 
 
-def reconstruct_snb(path, donors, ffmpeg, temporary):
+def reconstruct_snb(path, donors, ffmpeg, temporary, fabricated=()):
     """(nombre, ogg o None, prueba) para un .snb del juego."""
     data = path.read_bytes()
     start = data.find(b'OggS')
@@ -61,7 +70,7 @@ def reconstruct_snb(path, donors, ffmpeg, temporary):
     suffix = data[768:start]
     if pages[0][5]&1 and int.from_bytes(pages[0][6:14],'little')==0:
         suffix += page_body(pages[0])
-    choices = setup_choices(donors,suffix)
+    choices = setup_choices(donors,suffix,fabricated)
     if not choices:
         return path.name,None,{'status':'missing_compatible_setup','source_sha256':hashlib.sha256(data).hexdigest()}
     failure = None
@@ -138,10 +147,12 @@ def repair(catalog, ffmpeg):
     output, media = Path(document['media_root']), Path(document['source_media_root'])
     pending = list(document.get('unrecovered_files', []))
     document['splice_checked'] = True
+    document['fabricated_checked'] = True
     repaired = []
     if pending:
         game = media.parent
         donors = collect_donors(media)
+        fabricated = fabricated_donors()
         temporary = HERE/'evidence'/'audio-audit'/'validated-ogg'
         temporary.mkdir(parents=True,exist_ok=True)
         key = b'LoveRitmoLab2026'
@@ -149,7 +160,7 @@ def repair(catalog, ffmpeg):
         successful = {entry['filename']:entry for entry in document['entries'].values()}
         ready = {}
         for name in pending:
-            _, ogg, proof = reconstruct_snb(media/'Sound'/'BKG'/name,donors,ffmpeg,temporary)
+            _, ogg, proof = reconstruct_snb(media/'Sound'/'BKG'/name,donors,ffmpeg,temporary,fabricated)
             print(f'Audio {name} - {proof["status"]}', flush=True)
             if ogg is None:
                 continue
@@ -194,6 +205,7 @@ def prepare(game, output, ffmpeg, catalog):
         else:
             shutil.copy2(child,output/'Sound'/child.name)
     donors = collect_donors(media)
+    fabricated = fabricated_donors()
     temporary = HERE/'evidence'/'audio-audit'/'validated-ogg'
     temporary.mkdir(parents=True,exist_ok=True)
     key = b'LoveRitmoLab2026'
@@ -201,7 +213,7 @@ def prepare(game, output, ffmpeg, catalog):
     successful, failures, results = {}, {}, []
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        for name, ogg, proof in pool.map(lambda path: reconstruct_snb(path,donors,ffmpeg,temporary),sorted((media/'Sound'/'BKG').glob('*.snb'))):
+        for name, ogg, proof in pool.map(lambda path: reconstruct_snb(path,donors,ffmpeg,temporary,fabricated),sorted((media/'Sound'/'BKG').glob('*.snb'))):
             proof['filename'] = name
             results.append(proof)
             print(f'Audio {len(results)}: {name} - {proof["status"]}', flush=True)
@@ -214,7 +226,7 @@ def prepare(game, output, ffmpeg, catalog):
             successful[name] = dict(entry,reconstruction=proof['mode'])
     write_sound_hashes(game,output)
     entries = catalog_entries(successful)
-    manifest = {'schema':1,'media_root':str(output),'source_media_root':str(media),'entries':entries,'recovered_files':len(successful),'unrecovered_files':list(failures),'originals_modified':False,'splice_checked':True}
+    manifest = {'schema':1,'media_root':str(output),'source_media_root':str(media),'entries':entries,'recovered_files':len(successful),'unrecovered_files':list(failures),'originals_modified':False,'splice_checked':True,'fabricated_checked':True}
     catalog.parent.mkdir(parents=True,exist_ok=True)
     catalog.write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     (HERE/'evidence'/'audio-audit'/'overlay-report.json').write_text(json.dumps({'catalog':str(catalog.resolve()),'media_root':str(output),'files':results},indent=2),encoding='utf-8')

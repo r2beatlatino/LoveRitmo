@@ -206,3 +206,38 @@ Procedimiento usado (12-dic-2026):
    `music_porter.rebuild_ogg` arma el Ogg y FFmpeg lo decodifica entero sin errores: 19,195 s, mono, 44,1 kHz.
 
 Ninguna llave hace falta para esto: lo que se reconstruye es el principio del Ogg, no el cifrado.
+
+### Lo que quedó en el repositorio
+
+- **Los encabezados del tutorial están versionados** como donador fabricado:
+  `herramientas/vorbis_cabeceras/libvorbis-1.0.1/c1_44100_q40.{id,cm,setup}.bin`, con su sha256 en `indice.json` y
+  en el [LEEME](../herramientas/vorbis_cabeceras/LEEME.md). Son salida de libvorbis (BSD, Xiph.Org), no del juego.
+  La 1.0 da el mismo *setup* y la misma identificación; sólo cambia el *vendor* del comentario.
+- **Las herramientas los usan solas** (`music_porter.fabricated_donors`): `music_porter.find_compatible_packets` prueba
+  primero los Ogg del cliente, después los fabricados y por último el empalme de codebook. Lo mismo
+  `prepare_audio_overlay` (y `--reparar`) y `musica_plana generar`. Así el tutorial sale recuperado en los dos modos:
+  - **cifrado:** `prepare_audio_overlay.py --reparar` lo escribe en el overlay de `local-media\` con la llave de
+    laboratorio, agrega `1:1` a `data/music-catalog.json` y actualiza su fila de SoundHashTable;
+  - **plano:** `musica_plana.py generar` deja el Ogg completo, su fila de SoundHashTable y `1:1` en el catálogo plano.
+- **El generador:** `herramientas/vorbis_cabeceras/setup_dump.c` y `compilar_setup_dump.bat` (MSVC). Compilan contra
+  las fuentes oficiales de libvorbis y libogg, que no se versionan. Con los tres últimos argumentos genera una sola
+  configuración; sin ellos, el barrido del paso 2. Regenerado el 11-dic-2026: los 368 *setups* de la 1.0 y de la
+  1.0.1 dieron idénticos byte a byte al primer barrido.
+
+### Otra canción sin donador: `herramientas/fabricar_setup.py`
+
+```
+herramientas\vorbis_cabeceras\compilar_setup_dump.bat <fuentes>\libvorbis-1.0.1 <fuentes>\libogg-1.1.3 vorbis-generado\1.0.1
+python -X utf8 herramientas/fabricar_setup.py buscar <instalación>\MediaPath\Sound\BKG\<canción>.snb --setups vorbis-generado --guardar --ffmpeg ffmpeg
+```
+
+- `buscar` saca la parte en claro del `.snb` (`music_porter.clear_setup_suffix`: de `0x300` hasta la primera página
+  `OggS`, más esa página si todavía es de encabezado) y compara **bytes**: un *setup* generado sirve si termina
+  exactamente en ella. Acepta los nombres de `setup_dump.c` (`c1_44100_q40.setup.bin` + `.id.bin` + `.cm.bin`) y los
+  del primer barrido (`c1_44100_q40.bin` + `.id` + `.cm`). La versión de libvorbis sale del nombre de la carpeta.
+- `--guardar` rearma el Ogg, lo decodifica con FFmpeg (si se indica) y deja los tres encabezados en
+  `herramientas/vorbis_cabeceras/libvorbis-<versión>/` y en `indice.json`. Si coinciden varios (1.0 y 1.0.1 dan el
+  mismo *setup*), `--elegir libvorbis-1.0.1/c1_44100_q40`. Después: la fila en el LEEME y `release-manifest.json`.
+- `diagnostico` es el método bit a bit del paso 1: alinea en el bit de *framing* y cuenta los bits finales iguales,
+  aunque el *setup* tenga otro largo. Ordena los candidatos de más a menos parecido; no decide nada.
+- `reconstruir <snb> --salida <ogg>` arma el Ogg completo con los donadores versionados, y `verificar` comprueba sus sha256.

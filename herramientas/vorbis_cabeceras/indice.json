@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "cabeceras": [
+    {
+      "nombre": "libvorbis-1.0.1/c1_44100_q40",
+      "libvorbis": "1.0.1",
+      "canales": 1,
+      "frecuencia": 44100,
+      "calidad": 0.4,
+      "identificacion": {
+        "archivo": "libvorbis-1.0.1/c1_44100_q40.id.bin",
+        "bytes": 30,
+        "sha256": "5e483f420175964261d842f280742f73ef62737072036a77e60b5571157add9e"
+      },
+      "comentario": {
+        "archivo": "libvorbis-1.0.1/c1_44100_q40.cm.bin",
+        "bytes": 45,
+        "sha256": "86e64b1ec6c8bc2ceeedf0ce6881930e5936fc9052a837a8f3e2b001f449f830"
+      },
+      "setup": {
+        "archivo": "libvorbis-1.0.1/c1_44100_q40.setup.bin",
+        "bytes": 3466,
+        "sha256": "19dd62861dc39bd0a9f47b10f3fdd849056030fc033c997d3d571c312eeb933c"
+      },
+      "usada_por": [
+        "tutorial_mission.snb"
+      ]
+    }
+  ]
+}

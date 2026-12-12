@@ -3,7 +3,8 @@
 Va con el parche del cliente cliente/musica_plana.py (`lanzar_firmado.py --musica plana`). Detalle en
 documentacion/MUSICA_SIN_LLAVES.md; el sistema de llaves que reemplaza, en documentacion/LLAVES_MUSICA.md.
 
-  generar   overlay recifrado (data/music-catalog.json) -> carpeta plana + SoundHashTable + catalogo sin llaves
+  generar   overlay recifrado (data/music-catalog.json) -> carpeta plana + SoundHashTable + catalogo sin llaves;
+            un .snb sin llave (el tutorial) se reconstruye con los donadores fabricados (herramientas/vorbis_cabeceras)
   desarmar  .snb + llave + encabezado -> Ogg (lo que hace el cliente sin parche)
   armar     Ogg -> .snb + encabezado + cuerpo del 158 (lo que hacia el servidor de Softnyx)
   ejemplo   el ejemplo resuelto de documentacion/LLAVES_MUSICA.md, con la llave de laboratorio y un Ogg de muestra
@@ -68,6 +69,23 @@ def plain_from_overlay(snb, entry, executable=None):
 
 # --- Carpeta plana --------------------------------------------------------------------------------
 
+# Archivos sin fila en las tablas de musica cuya entrada del catalogo se conoce (tipo:id del 157).
+KNOWN_ENTRIES = {"tutorial_mission.snb": "1:1"}
+
+
+def recover_without_key(path, data, ffmpeg=None):
+    """(Ogg, metodo, detalle) de un .snb ORIGINAL de Softnyx sin donador en el juego, con los donadores
+    fabricados versionados; (None, None, motivo) si ninguno termina en la parte en claro."""
+    from herramientas.music_porter import fabricated_donors, reconstruct_ogg_from_snb
+    if data.startswith(b"OggS"):
+        return data, "plain_ogg", "ya era un Ogg plano"
+    try:
+        ogg, donor, method = reconstruct_ogg_from_snb(path, [], ffmpeg, fabricated_donors())
+    except ValueError as err:
+        return None, None, f"copiado tal cual (sin llave ni donador: {err})"
+    return ogg, method, f"Ogg plano recuperado con un donador fabricado ({donor})"
+
+
 def _link_or_copy(destination, source, enlazar):
     if source.is_dir():
         if enlazar:
@@ -127,17 +145,29 @@ def generate(catalog_path, output, catalog_output, validated=None, ffmpeg=None, 
         if child.name != "BKG":
             _link_or_copy(output / "Sound" / child.name, child, enlazar)
 
-    report = {"planos": 0, "copiados_sin_llave": [], "iguales_a_validados": 0, "distintos_de_validados": [],
-              "ffmpeg_fallo": [], "bytes": 0}
-    digests = {}
+    report = {"planos": 0, "recuperados_con_cabecera_fabricada": [], "copiados_sin_llave": [], "iguales_a_validados": 0,
+              "distintos_de_validados": [], "ffmpeg_fallo": [], "bytes": 0}
+    digests, recovered = {}, {}
     for source in sorted((overlay / "Sound" / "BKG").glob("*.snb")):
         key = source.name.casefold()
         data = source.read_bytes()
         entries = by_file.get(key)
+        how = "Ogg plano"
         if not entries:
-            # Sin llave en el catalogo (p. ej. tutorial_mission.snb, que no se pudo reconstruir): se copia igual.
-            report["copiados_sin_llave"].append(source.name)
-            plain = data
+            # Sin llave en el catalogo: el overlay dejo el .snb original (p. ej. tutorial_mission.snb, sin donador
+            # en el juego). Se reconstruye con los donadores fabricados con libvorbis (herramientas/vorbis_cabeceras).
+            plain, method, how = recover_without_key(source, data, ffmpeg)
+            if plain is None:
+                report["copiados_sin_llave"].append(source.name)
+                plain = data
+            else:
+                check_ogg(plain)
+                if ffmpeg and not ffmpeg_ok(ffmpeg, plain, source.stem, output):
+                    report["ffmpeg_fallo"].append(source.name)
+                if method != "plain_ogg":
+                    report["recuperados_con_cabecera_fabricada"].append(source.name)
+                recovered[key] = method
+                report["planos"] += 1
         else:
             plain = plain_from_overlay(data, entries[0][1], executable)
             for _, other in entries[1:]:
@@ -156,7 +186,7 @@ def generate(catalog_path, output, catalog_output, validated=None, ffmpeg=None, 
         (bkg / source.name).write_bytes(plain)
         digests[key] = client_md5(plain)
         report["bytes"] += len(plain)
-        log(f"{source.name}: {'Ogg plano' if entries else 'copiado tal cual (sin llave)'}")
+        log(f"{source.name}: {how}")
 
     text, updated, missing = rewrite_sound_hashes(output / "PARAM", executable, digests)
     (output / "soundhashtable.plana.slk").write_text(text, encoding="ascii", errors="replace", newline="")
@@ -168,6 +198,10 @@ def generate(catalog_path, output, catalog_output, validated=None, ffmpeg=None, 
         plain_entry = {k: v for k, v in entry.items() if k not in ("key_hex", "header_hex")}
         plain_entry["md5"] = digests.get(entry["filename"].casefold())
         entries[identity] = plain_entry
+    for name, method in recovered.items():
+        identity = KNOWN_ENTRIES.get(name)
+        if identity and identity not in entries:
+            entries[identity] = {"filename": name, "reconstruction": method, "md5": digests[name]}
     plain_catalog = {"schema": 1, "mode": "plana", "media_root": str(output), "source_media_root": str(original_media),
                      "source_catalog": str(catalog_path), "entries": entries,
                      "recovered_files": report["planos"], "unrecovered_files": report["copiados_sin_llave"],
