@@ -32,7 +32,7 @@ CLIENT_FIXES = (
 )
 
 
-def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=None, hud_section_rva=None, interface='wide', window=None):
+def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=None, hud_section_rva=None, interface='wide', window=None, teclas=None):
     import ipaddress
     server_ip = str(ipaddress.IPv4Address(server_ip))
     original = original.resolve(strict=True)
@@ -103,6 +103,12 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
         details['resolution_key']=key
         variants[key]=(wide,details)
     output, display = variants[resolution]
+    if teclas is not None:
+        # Teclas de juego elegidas (cliente/teclas.py, TECLAS.md). Con las flechas por defecto no cambia nada.
+        from cliente.teclas import install as install_teclas, seccion_siguiente
+        rva_teclas = seccion_siguiente(output) if hud_section_rva is not None else None   # en memoria: 64 KB
+        output, key_changes = install_teclas(output, teclas, section_rva=rva_teclas)
+        changes += key_changes
     fingerprint = hashlib.sha256(output).hexdigest()
     existing = hashlib.sha256(destination.read_bytes()).hexdigest()
     recognized = {ORIGINAL_SHA256,
@@ -119,6 +125,7 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
         'eac095f7303c2dbf032b547b87ff427d2ff1b49e25a26dd0d8a5f883e27ae755',
         '06da8b16252474f9b8d0fcc12623cedb73e051b2aabe2861e57c7a5c222353e3',
         '9035e10d51693611edb70e9aa2fb647793517de41e9103a6a0400e58fe40ee18'} | {hashlib.sha256(value[0]).hexdigest() for value in variants.values()}
+    recognized.add(fingerprint)   # la misma salida (por ejemplo, con teclas elegidas)
     manifest_path = destination.with_suffix(".lab-patch.json")
     if manifest_path.is_file():
         # Copia ya parcheada por este proyecto (por ejemplo, con otra IP de servidor).
@@ -134,6 +141,7 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
     manifest['display'] = display
     manifest['fps'] = fps
     manifest['server_ip'] = server_ip
+    manifest['teclas'] = teclas
     manifest['limits'][1] = 'Local login/endpoints plus selected, reversible display profile.'
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest

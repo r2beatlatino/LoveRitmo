@@ -6,6 +6,7 @@ arreglo de la pareja, XIGNCODE apagado y, si se pide, vsync) se escriben en el p
 corra su primera instruccion.
 
   python cliente/lanzar_firmado.py --cliente client-firmado --server-ip 127.0.0.1 [--fps vsync] [-- -windowed]
+  python cliente/lanzar_firmado.py --cliente client-firmado --teclas izq=A,arr=W,der=D,aba=S,esp=Espacio -- -windowed   (TECLAS.md)
 """
 if __package__ in (None, ""):
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
@@ -40,7 +41,7 @@ class PROCESS_INFORMATION(ctypes.Structure):
     _fields_ = [("hProcess", w.HANDLE), ("hThread", w.HANDLE), ("dwProcessId", w.DWORD), ("dwThreadId", w.DWORD)]
 
 
-def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz="wide", ventana=None):
+def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz="wide", ventana=None, teclas=None):
     """Lista [(VA, bytes)] = diferencia entre el original y lo que produce apply_lab_patch.py."""
     data = original.read_bytes()
     with tempfile.TemporaryDirectory() as carpeta:
@@ -48,7 +49,8 @@ def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz
         shutil.copyfile(original, copia)
         fin = pefile.PE(data=data, fast_load=True).OPTIONAL_HEADER.SizeOfImage
         rva_64k = (fin + 0xFFFF) & ~0xFFFF  # VirtualAllocEx reserva en bloques de 64 KB
-        manifest = patch(original, copia, resolution=resolucion, server_ip=server_ip, fps=fps, hud_section_rva=rva_64k, interface=interfaz, window=ventana)
+        manifest = patch(original, copia, resolution=resolucion, server_ip=server_ip, fps=fps, hud_section_rva=rva_64k, interface=interfaz, window=ventana,
+                         teclas=teclas)
         parcheado = copia.read_bytes()
     pe = pefile.PE(data=data, fast_load=True)
     base = pe.OPTIONAL_HEADER.ImageBase
@@ -230,6 +232,8 @@ def main():
     parser.add_argument("--escala", metavar="ANCHOxALTO",
                         help="el juego dibuja en 1024x768 de fabrica y lrescala.dll escala la imagen a una ventana de este tamano")
     parser.add_argument("--relleno-negro", action="store_true", help="con --escala: costados negros en vez de la imagen desenfocada")
+    parser.add_argument("--teclas", metavar="izq=A,arr=W,der=D,aba=S,esp=Espacio",
+                        help="teclas de juego (A-Z, 0-9, flechas o Espacio); las flechas siguen andando (TECLAS.md)")
     parser.add_argument("argumentos", nargs="*", help="argumentos del juego (por ejemplo -windowed)")
     args = parser.parse_args()
     exe = (args.cliente / "LoveRitmo.exe").resolve(strict=True)
@@ -255,7 +259,15 @@ def main():
     if args.sin_bordes and not dll:
         # El "marco de adentro" (como R2Beat 2013): franja de arriba para mover la ventana y el titulo al pasar.
         dll = (Path(__file__).resolve().parent / "lrmarco" / "lrmarco.dll").resolve(strict=True)
-    tramos, nuevas, manifest = parches_en_memoria(exe, args.server_ip, args.fps, args.resolucion, args.interfaz, inicial)
+    teclas = None
+    if args.teclas:
+        from cliente.teclas import leer_teclas
+        try:
+            teclas = leer_teclas(args.teclas)
+        except ValueError as error:
+            raise SystemExit(f"--teclas: {error}")
+    tramos, nuevas, manifest = parches_en_memoria(exe, args.server_ip, args.fps, args.resolucion, args.interfaz, inicial,
+                                                  teclas=teclas)
 
     linea = subprocess.list2cmdline([str(exe)] + args.argumentos)
     si = STARTUPINFO(); si.cb = ctypes.sizeof(si)
@@ -279,7 +291,7 @@ def main():
                       "parches_en_memoria": len(tramos), "bytes_parcheados": sum(len(c) for _, c in tramos),
                       "secciones_nuevas": [{"va": hex(va), "tamano": tamano} for va, tamano, _ in nuevas],
                       "fps": args.fps, "resolucion": args.resolucion, "server_ip": args.server_ip,
-                      "escala": args.escala}, indent=1), flush=True)
+                      "escala": args.escala, "teclas": teclas}, indent=1), flush=True)
     if args.sin_bordes:
         from cliente.display_adapter import SIZES
         if args.interfaz == "libre":
