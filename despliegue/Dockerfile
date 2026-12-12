@@ -12,6 +12,8 @@
 #   · las variables LR_*                   ver despliegue/ejemplo.env
 #   · los puertos                          LR_PUERTO_LOGIN y LR_PUERTO_JUEGO (TCP, abiertos) · LR_PUERTO_CANJE
 #                                          (HTTP del canje: solo 127.0.0.1, afuera va detrás de HTTPS)
+#                                          · LR_PUERTO_PANEL (panel del Coordinador, PANEL.md): solo la red
+#                                          de Docker, nunca publicado; se abre con R2_CUENTAS_FICHA_INTERNA
 #   · ¿anda?                               GET http://127.0.0.1:$LR_PUERTO_CANJE/salud
 FROM python:3.13-slim
 

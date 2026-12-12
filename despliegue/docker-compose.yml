@@ -27,12 +27,22 @@ services:
       LR_CLAVE_PUBLICA: ${LR_CLAVE_PUBLICA:-}
       R2_CUENTAS_CLAVE_PUBLICA: ${R2_CUENTAS_CLAVE_PUBLICA:-}
       LR_PROXIES: ${LR_PROXIES:-}
+      # panel del Coordinador (PANEL.md): la puerta interna solo se abre con el puerto Y la ficha (secreta)
+      LR_PUERTO_PANEL: ${LR_PUERTO_PANEL:-}
+      LR_PANEL_ESCUCHA: ${LR_PANEL_ESCUCHA:-}
+      R2_CUENTAS_FICHA_INTERNA: ${R2_CUENTAS_FICHA_INTERNA:-}
+      # Eñeños ID de los GM (comando /bots del chat), separados por coma. Vacío = nadie
+      LR_GM_ENENOS: ${LR_GM_ENENOS:-}
     ports:
       # login y juego: abiertos (el juego anuncia LR_IP_PUBLICA con estos mismos números)
       - "${LR_PUERTO_LOGIN:-16101}:${LR_PUERTO_LOGIN:-16101}"
       - "${LR_PUERTO_JUEGO:-16102}:${LR_PUERTO_JUEGO:-16102}"
       # canje: solo dentro de la máquina; afuera va detrás de HTTPS (el ticket es un secreto)
       - "127.0.0.1:${LR_PUERTO_CANJE:-16103}:${LR_PUERTO_CANJE:-16103}"
+      # panel del Coordinador (LR_PUERTO_PANEL, 16104 / 17104): NUNCA se publica a internet. El Coordinador
+      # entra por la red de Docker (http://loveritmo-prod:16104/interno/panel, ver despliegue/LEEME.md). Si no
+      # comparte red con este contenedor, publicarlo SOLO en el puente de Docker, nunca en 0.0.0.0:
+      # - "172.17.0.1:${LR_PUERTO_PANEL}:${LR_PUERTO_PANEL}"
     volumes:
       # los jugadores: AFUERA del contenedor y de la copia del repo, para que sobrevivan a cada actualización
       - ${LR_ESTADO_DIR:-./estado}:/estado
