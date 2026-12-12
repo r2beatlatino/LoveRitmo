@@ -283,7 +283,7 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             self.assertEqual((pid, s1), (187, struct.pack("<HBB", 13, 1, 3)))
             pkt_13 = bytes.fromhex("0d000280100000000029000000040000403f0000")
             beat_times = []
-            with mock.patch.object(room_runtime, "BPP_BEAT_WOWS", 2), mock.patch.object(room_runtime, "BPP_BEAT_NOTES", 2):
+            with mock.patch.object(room_runtime, "BPP_BEAT_WOWS", 2):
                 for _ in range(3):
                     [(pid, r)] = bpp.handle(186, pkt_13, slot=0)
                     self.assertEqual((pid, len(r)), (187, 22))
@@ -353,6 +353,55 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             self.assertTrue(all(p == 187 and len(b) == 22 and b[:3] == b"\x0e\x00\x02" for p, b in t_bots))
             title.finish()
             self.assertEqual(title.result_extras, [])
+
+    def test_mucho_beat_hora_beat_and_rewards(self):
+        import json, struct
+        from types import SimpleNamespace
+        from unittest import mock
+        from servidor.juego import room_runtime
+        from servidor.juego.rewards import song_rewards
+
+        with tempfile.TemporaryDirectory() as d:
+            songs_path = Path(d) / "songs.json"
+            songs_path.write_text(json.dumps([{"ID": 2124, "BPM": 120, "Second": 180, "StartDelayTime": 0}]), encoding="utf-8")
+            catalog = SimpleNamespace(entries={"0:2124": {}})
+            session = room_runtime.RoomSession(catalog, mode=13, songs_path=songs_path, bot_count=1)
+            session.start()
+
+            def send_phrase(judge, client_beat=0, slot=0):
+                pkt = bytearray(bytes.fromhex("0d000280100000000029000000040000403f0000"))
+                pkt[13] = judge
+                struct.pack_into("<H", pkt, 18, client_beat)
+                [(pid, resp)] = session.handle(186, bytes(pkt), slot=slot)
+                self.assertEqual((pid, len(resp)), (187, 22))
+                return resp[19], struct.unpack_from("<H", resp, 20)[0]
+
+            # 3 WOW seguidos activan Hora Beat de inmediato y empiezan a sumar Beats en HUD incluso jugando solo
+            self.assertEqual(send_phrase(4), (0, 0))
+            self.assertEqual(send_phrase(4), (0, 0))
+            self.assertEqual(send_phrase(4), (1, 1))
+            self.assertEqual(send_phrase(4), (1, 2))
+            self.assertEqual(send_phrase(255), (1, 2))  # progreso/heartbeat no rompe ni suma
+
+            # Un juicio del bot en tick_bots (slot!=0) no debe romper la Hora Beat del jugador humano
+            session.bot_clock = 0.0
+            with mock.patch.object(session.rng, "choices", return_value=[3]):
+                bot_pkts = session.tick_bots(now=4.5)
+            self.assertTrue(bot_pkts)
+            self.assertEqual(send_phrase(4, slot=0), (1, 3))
+
+            # Cualquier juicio distinto de WOW (Bien=3) corta Hora Beat al instante y exige otros 3 WOW seguidos
+            self.assertEqual(send_phrase(3), (0, 3))
+            self.assertEqual(send_phrase(4), (0, 3))
+            self.assertEqual(send_phrase(4), (0, 3))
+            self.assertEqual(send_phrase(4), (1, 4))
+
+            # Al terminar la partida (>=30s), el paquete 81 y self.rewards[0] suman los Beat juntados en Hora Beat
+            session.started_at -= 45.0
+            res = session.finish()
+            base_exp, base_beat = song_rewards(session.scores[0], 1, 1)
+            self.assertEqual(session.rewards[0], (base_exp, base_beat + 4))
+            self.assertEqual(struct.unpack_from("<hh", res, 27 + 5), session.rewards[0])
 
     def test_battle_tournament_18b_packets_and_bots(self):
         import json, struct

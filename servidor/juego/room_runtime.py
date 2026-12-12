@@ -31,8 +31,7 @@ BOMB_PENALTY = 0.2       # la explosion quita el 20 % de la puntuacion
 SURVIVAL_MISSES = 10     # Sobrevivencia (8): Miss seguidos para quedar eliminado
 # Tercera tanda (reglas propias):
 DUEL_NOTES = 4           # Batalla de puntaje (12): frases/compases de los duelistas por cruce (~5-6 s)
-BPP_BEAT_WOWS = 5        # Mucho Beat (13): WOW acumulados para activar el tiempo de Beat
-BPP_BEAT_NOTES = 12      # Mucho Beat (13): notas que dura el tiempo de Beat
+BPP_BEAT_WOWS = 3        # Mucho Beat (13): WOW seguidos para activar Hora Beat; cualquier otro juicio la corta
 FIGHT_NOTES = 30         # Baile 1:1 (16): notas del luchador que dura cada pelea
 ROUND_WOW_RATIO = 0.5    # Rodolfo (20): la ronda se supera si al menos la mitad de las notas son WOW
 MONSTER_HP = 250000      # Monstruo (30): vida por jugador y nivel (ninguna tabla del cliente la trae)
@@ -596,9 +595,9 @@ class RoomSession:
             if sub == 2 and len(body) == 20 and body[13] in (0, 1, 2, 3, 4, 255):
                 # 0x00876af3 (22 bytes): ... | u8 tiempo de Beat (1 activo, 0 inactivo) | u16 Beat acumulado.
                 beat, = struct.unpack_from("<H", body, 18)
-                self.pair_beat[slot] = min(BONUS_BEAT_MAX, self.pair_beat.get(slot, 0) + min(beat, BEAT_PER_PACKET_MAX))
-                beat_time = self.bpp_step(body[13])
-                return [(187, relay(18, bytes((beat_time,)) + struct.pack("<H", self.pair_beat[slot])))]
+                beat_time = self.bpp_step(body[13], slot)
+                self.bpp_add_beat(slot, body[13], beat_time, beat)
+                return [(187, relay(18, bytes((beat_time,)) + struct.pack("<H", self.pair_beat.get(slot, 0))))]
         elif mode == 20:
             if sub == 1 and len(body) == 18:
                 self.round_state["notes"] = self.round_state.get("notes", 0) + 1
@@ -720,20 +719,31 @@ class RoomSession:
         self.only_sender = [(187, state["result"])]
         return []
 
-    def bpp_step(self, judge):
-        """Ciclo de tiempo de Beat en Mucho Beat (13): tras BPP_BEAT_WOWS WOW se activa BPP_BEAT_NOTES notas."""
+    def bpp_step(self, judge, slot=0):
+        """Hora Beat en Mucho Beat (13): entra con BPP_BEAT_WOWS WOW seguidos y sale ante cualquier no-WOW."""
         state = self.mode_state
         if not state:
             return 0
-        if state["beat_time"]:
-            state["left"] -= 1
-            if state["left"] <= 0:
-                state["beat_time"] = 0
-        elif judge == 4:
-            state["wows"] += 1
-            if state["wows"] >= BPP_BEAT_WOWS:
-                state.update(beat_time=1, wows=0, left=BPP_BEAT_NOTES)
-        return state["beat_time"]
+        if judge == 255:
+            return state["beat_time"].get(slot, 0)
+        if judge == 4:
+            wows = state["wows"].get(slot, 0) + 1
+            state["wows"][slot] = wows
+            beat_time = 1 if wows >= BPP_BEAT_WOWS else 0
+        else:
+            state["wows"][slot] = 0
+            beat_time = 0
+        state["beat_time"][slot] = beat_time
+        return beat_time
+
+    def bpp_add_beat(self, slot, judge, beat_time, client_beat=0):
+        """Suma el Beat de Hora Beat por puesto (el cliente manda 0 si juega solo o trunca a entero)."""
+        gained = min(client_beat, BEAT_PER_PACKET_MAX) if client_beat > 0 else 0
+        if beat_time and judge == 4:
+            gained = max(1, gained)
+        if gained:
+            self.pair_beat[slot] = min(BONUS_BEAT_MAX, self.pair_beat.get(slot, 0) + gained)
+        return gained
 
     def team_lists(self):
         """Puestos de rojo (1) y azul (2) por orden, como los ordena el cliente; como mucho 4 por equipo."""
@@ -750,7 +760,7 @@ class RoomSession:
             return {"places": places, "boxes": boxes, "rungs": [False] * LADDER_RUNGS, "wows": {},
                     "intro": set(), "shown": set(), "result": None}
         if self.mode == 13:
-            return {"beat_time": 0, "wows": 0, "left": 0}
+            return {"beat_time": {}, "wows": {}}
         if self.mode == 12:
             red, blue = self.team_lists()
             return {"red": red, "blue": blue, "duel": 0, "notes": 0, "points": {1: 0, 2: 0}, "wins": {1: 0, 2: 0},
@@ -1334,9 +1344,8 @@ class RoomSession:
                     packets.append((187, struct.pack("<HBBIHHHBfBH", 14, 2, slot, self.bot_scores[slot],
                         0, 1, 0, judge, moment, marca, title_pts)))
                 elif self.mode == 13:
-                    beat_time = self.bpp_step(judge)
-                    if beat_time and judge in (3, 4):
-                        self.pair_beat[slot] = min(BONUS_BEAT_MAX, self.pair_beat.get(slot, 0) + 1)
+                    beat_time = self.bpp_step(judge, slot)
+                    self.bpp_add_beat(slot, judge, beat_time)
                     packets.append((187, struct.pack("<HBBIHHHBfBH", 13, 2, slot, self.bot_scores[slot],
                         0, 1, 0, judge, moment, beat_time, self.pair_beat.get(slot, 0))))
                 elif self.mode == 12:
