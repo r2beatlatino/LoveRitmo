@@ -92,8 +92,9 @@ def ready():
     if not (Path(music["media_root"]) / "Sound/BKG").is_dir():
         raise ValueError("Los recursos preparados se movieron. Conserva la carpeta del proyecto y la instalación en sus ubicaciones originales.")
     ffmpeg = shutil.which("ffmpeg")
-    if music.get("unrecovered_files") and not music.get("splice_checked") and ffmpeg:
-        # Preparación de una versión anterior: se reintentan una vez las canciones no recuperadas.
+    if music.get("unrecovered_files") and not (music.get("splice_checked") and music.get("fabricated_checked")) and ffmpeg:
+        # Preparación de una versión anterior: se reintentan una vez las canciones no recuperadas
+        # (empalme de codebook y, desde dic-2026, donadores fabricados con libvorbis: el tutorial).
         print("Reintentando las canciones que no se recuperaron...", flush=True)
         from cliente.prepare_audio_overlay import repair
         try:

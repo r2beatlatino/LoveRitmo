@@ -19,7 +19,8 @@ El sistema de llaves que reemplaza está documentado aparte, para preservarlo: [
    - Comprueba cada Ogg: estructura de punta a punta y CRC de las páginas de encabezado.
      - Si existe `evidence/audio-audit/validated-ogg`, lo compara byte a byte con los Ogg validados.
      - Con `--ffmpeg`, además decodifica cada canción entera.
-   - Escribe `music-catalog.plana.json`: las mismas entradas, sin `key_hex` ni `header_hex`, con el `md5` del archivo plano.
+   - Un `.snb` sin llave en el catálogo (el tutorial, que el overlay dejó como el original de Softnyx) se reconstruye con los **donadores fabricados** de `herramientas/vorbis_cabeceras/`. Si ninguno sirve, se copia tal cual y queda en `copiados_sin_llave`: esa canción no sonaría.
+   - Escribe `music-catalog.plana.json`: las mismas entradas, sin `key_hex` ni `header_hex`, con el `md5` del archivo plano. El tutorial recuperado suma su entrada `1:1`.
    - En el repo los archivos de origen están en `data/music-catalog.json` (que apunta al overlay) y `evidence/audio-audit/validated-ogg`.
 
 2. **Apuntar el `MediaPath` del cliente a esa carpeta.** Conviene usar una copia del cliente, por ejemplo `client-plana\`, con `MediaPath` como junction a `local-media-plana` y el resto igual que `client-firmado\`.
@@ -33,7 +34,7 @@ El sistema de llaves que reemplaza está documentado aparte, para preservarlo: [
    - Se combina con todo lo demás: `--interfaz libre`, `--sin-bordes`, `--fps`, `--server-ip`.
    - Antes de lanzar revisa que los `.snb` de `MediaPath\Sound\BKG` sean Ogg (empiezan con `OggS`).
      - Si ninguno lo es, no lanza: con la carpeta cifrada no sonaría nada.
-     - Si alguno no lo es, avisa (hoy, `tutorial_mission.snb`).
+     - Si alguno no lo es, avisa. Con la carpeta que arma hoy `generar` son todos Ogg, también el tutorial.
    - `apply_lab_patch.py` también acepta `--musica plana`, para generar la lista de cambios que aplica el lanzador de la plataforma.
 
 **El servidor no necesita cambios.** El cliente con el parche nunca envía el 157, así que da igual qué catálogo use el servidor. Para no guardar llaves, se puede arrancar con `--music-catalog data/music-catalog.plana.json`:
@@ -109,11 +110,11 @@ Se descartó parchear `0x817a10` para que devuelva una entrada falsa. Habría qu
 
 | Dato | Valor |
 |---|---|
-| Archivos en `Sound\BKG` | 117 (415 980 871 bytes, unos 397 MiB) |
-| Ogg planos | 116, los 116 **idénticos byte a byte** a los de `validated-ogg` |
-| Recuperado (12-dic) | `tutorial_mission.snb`: su encabezado se fabricó con libvorbis 1.0 (mono, 44,1 kHz, calidad 0,40); ver [LLAVES_MUSICA.md](LLAVES_MUSICA.md). La herramienta `generar` todavía lo copia tal cual: hay que poner el Ogg recuperado a mano |
-| SoundHashTable | 117 filas regeneradas; ninguna sin archivo |
-| Catálogo plano | 300 entradas sin llaves |
+| Archivos en `Sound\BKG` | 117 (415 981 065 bytes, unos 397 MiB) |
+| Ogg planos | 117: 116 **idénticos byte a byte** a los de `validated-ogg`, más el tutorial |
+| Tutorial | `tutorial_mission.snb` no tiene donador en el juego. `generar` lo reconstruye solo con el donador fabricado y versionado (libvorbis 1.0.1, mono, 44,1 kHz, calidad 0,40: `herramientas/vorbis_cabeceras/`) y FFmpeg lo decodifica entero (19,195 s). Ver [LLAVES_MUSICA.md](LLAVES_MUSICA.md) |
+| SoundHashTable | 117 filas regeneradas, la del tutorial incluida; ninguna sin archivo |
+| Catálogo plano | 301 entradas sin llaves: las 300 del catálogo cifrado y la del tutorial (`1:1`) |
 
 ## Pendiente de probar en vivo
 
@@ -133,4 +134,7 @@ Con el servidor de siempre y el cliente lanzado con `--musica plana`:
   - el parche con la carpeta cifrada no hace sonar nada (`lanzar_firmado.py` lo evita);
   - la carpeta plana sin el parche, tampoco: el cliente descifraría un Ogg en claro.
 - **Canciones nuevas:** hay que importarlas en las dos carpetas (cifrada y plana) o usar una sola de las dos.
-- **`tutorial_mission.snb`:** recuperado; sin él, el tutorial se traba en los dos modos.
+- **`tutorial_mission.snb`:** recuperado con el donador fabricado, en los dos modos (`generar` en el plano;
+  `prepare_audio_overlay.py --reparar` en el cifrado). Sin él, el tutorial se traba.
+- **Publicar:** la carpeta plana va a los jugadores como una versión nueva del cliente y el launcher tiene que
+  aplicar este parche cuando la lista lo pida: [MUSICA.md, «Publicar música sin llaves (paso a paso)»](MUSICA.md#publicar-música-sin-llaves-paso-a-paso).

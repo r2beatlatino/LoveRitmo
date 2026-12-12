@@ -15,7 +15,11 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
 ## 2. Falta programar
 
 - **Caja de la suerte:** falta el premio de objeto (ITEM_GET), que depende de la caja aleatoria.
-- **Música:** ~~`tutorial_mission.snb` no se puede reconstruir~~ — recuperada el 12-dic fabricando su diccionario con libvorbis 1.0 (ver LLAVES_MUSICA.md); falta publicarla.
+- **Música:** el tutorial ya se recupera solo en los dos modos, con el donador fabricado y versionado (`herramientas/vorbis_cabeceras/`). La publicación sin llaves está preparada y sin ejecutar ([MUSICA.md](MUSICA.md), «Publicar música sin llaves (paso a paso)»). Falta:
+  - **decidir** cuándo publicarla (prueba primero, después prod);
+  - en el **launcher** (otro repositorio): leer `"musica"` de la lista firmada y, con `"plana"`, aplicar los 10 sitios de `cliente/musica_plana.py`;
+  - en **`loveritmo_lista.sh`** (repositorio del Coordinador): el campo `"musica"` (`LOVERITMO_MUSICA`) y la comprobación de que los `.snb` coinciden con él;
+  - probar en vivo la lista de [MUSICA_SIN_LLAVES.md](MUSICA_SIN_LLAVES.md) (lobby, sala, partida, Batalla Fam).
 - **Otros:**
   - XIGNCODE y GameGuard: 167 y 267;
   - aviso de objetos raros en el chat: 2081 → 2082 (depende de la caja aleatoria).
