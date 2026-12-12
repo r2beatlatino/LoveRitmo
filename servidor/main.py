@@ -681,7 +681,9 @@ class LabServer:
         m = self.messenger
         await send(messenger.SC_SEND_MSNON, messenger.encode_msnon())
         await send(messenger.SC_SEND_GROUPLIST, messenger.encode_group_list(m.groups(account)))
-        users = [(other, m.name_of(other) or b"?", group) for other, group in m.relations(account)]
+        # Un amigo con el personaje archivado (servidor/gestion/ranuras.py) no tiene nombre: no se muestra,
+        # pero la relacion queda guardada y vuelve si el personaje se restaura.
+        users = [(other, name, group) for other, group in m.relations(account) if (name := m.name_of(other))]
         for payload in messenger.encode_user_lists(users):
             await send(messenger.SC_SEND_MSNLIST, payload)
         mine = struct.pack("<I", account)
@@ -1766,7 +1768,8 @@ async def run(args, stop=None):
                 except (OSError, ValueError, KeyError) as error:
                     origin = "LR_CLAVE_PUBLICA" if config["enenos_public_key"].strip() else config["enenos_jwks"]
                     raise SystemExit(f"Cuenta Eñeños: no se pudo leer la clave pública del portero ({origin}): {error}")
-            canje = CanjeServer(config, accounts, keys, implementation.event, online=implementation.online_count)
+            canje = CanjeServer(config, accounts, keys, implementation.event, online=implementation.online_count,
+                                has_character=lambda account: implementation.characters.get(account) is not None)
             servers.append(await asyncio.start_server(canje.handle, bind, config["canje_port"], limit=16384))
             implementation.event("listening", address=bind, port=config["canje_port"], scope="tickets", auth=config["auth"], keys=len(keys),
                                  audience=config["enenos_game"], environment=config["environment"] or "local", trusted_proxies=len(config["trusted_proxies"]))

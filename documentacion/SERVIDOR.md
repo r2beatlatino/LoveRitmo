@@ -85,7 +85,39 @@ juego    ── login directo con el ticket como ID (lo escribe el lanzador) ─
 
 - El servidor **solo comprueba la firma** del pase (Ed25519) con la clave pública del portero. No se conecta nunca al portero y no ve la clave de Eñeños.
 - El ticket sirve **una vez**, desde la misma IP que hizo el canje y durante `ticket_ttl_s` segundos (300). Cada pase también se acepta una sola vez.
-- La primera vez se crea una cuenta local `e<Eñeños ID>` sin contraseña; las siguientes veces se vuelve a la misma. Se puede suspender con `servidor\login\accounts.py suspender e10000231`, y `accounts.py enenos` lista los vínculos.
+- Cada Eñeños ID tiene **dos ranuras de personaje**; cada ranura es una cuenta local sin contraseña (el juego tiene un personaje por cuenta). La ranura 1 es `e<Eñeños ID>` (la cuenta de siempre: los personajes de antes quedaron ahí); la 2, `e<Eñeños ID>_2`, se crea la primera vez que se usa. Ver [Ranuras y género](#ranuras-y-género-para-el-launcher).
+- Se puede suspender con `servidor\login\accounts.py suspender e10000231`: una persona suspendida no entra **por ninguna** de sus ranuras. `accounts.py enenos` lista las ranuras (Eñeños ID, ranura, usuario y cuenta).
+
+### Ranuras y género (para el launcher)
+
+El contrato exacto, para el launcher y el Coordinador:
+
+```
+POST /canje   {"pase": "<JWT>", "ranura"?: 1|2, "genero"?: "m"|"f"}
+200 {"usuario", "ticket", "vence", "servidor", "puerto", "ranura": 1|2}
+400 {"error": "ranura_invalida"}   ranura que no es el entero 1 o 2 ("2", true, 0, 3...)
+400 {"error": "genero_invalido"}   genero que no es "m" ni "f"
+401 {"error": "pase_invalido"}     403 {"error": "pase_repetido" | "cuenta_suspendida" | "ip_bloqueada"}
+```
+
+- **Sin `ranura`** (o `null`) = ranura 1: el launcher de antes sigue funcionando igual.
+- El ticket entra a la cuenta de **esa** ranura. Si la ranura nunca se usó, su cuenta se crea en ese momento.
+- **`genero`**: si esa ranura **no tiene personaje**, se guarda en su cuenta antes de emitir el ticket, y el juego
+  ofrece crear un chico (`"m"`) o una chica (`"f"`) (el servidor lo manda en `SC_GAMELOGIN` 6). Se puede cambiar
+  en cada canje mientras no haya personaje. **Con personaje, `genero` se ignora** (manda el del personaje). Sin
+  `genero`, queda el que tenía (0 = chico, si nunca se eligió).
+- Ranura y género se validan antes que el pase: un pedido mal armado no gasta el pase.
+- El launcher, con «Jugar»: ranura vacía → popup de género → canje con `ranura` y `genero` → juego (pantalla de
+  crear personaje). Ranura con personaje → canje con `ranura` (sin `genero`) → juego.
+- Qué ranuras tienen personaje y archivar uno («borrar» para el jugador) van por el Coordinador, que llama a la
+  puerta interna (`GET personajes?enenos_id=` y `POST personajes/archivar`, ver [PANEL.md](PANEL.md#ranuras-y-archivo)).
+  Archivar **no borra nada**: la ranura y el nombre quedan libres, y el equipo puede restaurarlo.
+
+Base de cuentas: la tabla `enenos_ranuras` (`enenos_id`, `ranura`, `account`, `desde`, `hasta`, `motivo`) dice qué
+cuenta ocupa cada ranura; viva = `hasta` 0, y al archivar la fila se cierra (no se borra). Al abrir una base de
+antes, cada fila de `enenos_links` pasa a ser la ranura 1 de su Eñeños ID (una sola vez, sin tocar nada más).
+`enenos_links` sigue: guarda el nombre de Eñeños, y su `account` sigue a la cuenta viva de la ranura 1 (lo que lee
+una versión anterior del servidor).
 
 **Lo que tiene que hacer el equipo de Eñeños** (es su servicio, no se puede hacer desde aquí):
 1. Añadir el juego `loveritmo` a `JUEGOS_DUENA` en `servidor/portero.py` (su `social.py` ya conoce el nombre «Love Ritmo»), abierto o con aprobación por cuenta.

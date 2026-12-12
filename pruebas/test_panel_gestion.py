@@ -50,7 +50,7 @@ class PanelTestCase(base.ServerTestCase):
         await super().asyncSetUp()
         with self.accounts.connection:
             for eid, account in ((ALICE_EID, self.alice), (BOB_EID, self.bob)):
-                self.accounts.connection.execute("INSERT INTO enenos_links VALUES (?, ?, '', 0)", (eid, account))
+                self.accounts.link_slot(eid, account)
         self.events = []
         self.server.event = lambda kind, **fields: self.events.append((kind, fields))
         self.panel = Panel(self.server.gestion, FICHA, "prueba")
@@ -130,7 +130,7 @@ class PuertaTests(PanelTestCase):
         status, capacidades = await self.get("capacidades")
         self.assertEqual(status, 200)
         self.assertEqual((capacidades["juego"], capacidades["version"], capacidades["entorno"]), ("loveritmo", 1, "test"))
-        self.assertEqual(capacidades["acciones"], ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots", "item/dar", "item/quitar"])
+        self.assertEqual(capacidades["acciones"], ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots", "item/dar", "item/quitar", "personajes"])
         self.assertEqual([m["id"] for m in capacidades["monedas"]], ["cash", "bonus_cash", "beat", "points", "hearts", "exp"])
         self.assertEqual(Panel(self.server.gestion, FICHA, "prod").capacidades()["entorno"], "live")
         status, salud = await self.get("salud")
@@ -277,14 +277,16 @@ class PersonasTests(PanelTestCase):
         alice.close()
         await base.wait_for_condition(lambda: self.alice not in self.server.online)
         self.assertEqual(copias, [])
-        self.assertEqual(await self.post("borrar", {"id": self.alice, "confirmar": "Alicia"}), (200, {"ok": True, "copia": True}))
+        self.assertEqual(await self.post("borrar", {"id": self.alice, "confirmar": "Alicia"}), (200, {"ok": True, "copia": True, "archivado": True}))
         self.assertEqual(copias, ["antes-de-borrar"])
         self.assertIsNone(self.server.characters.get(self.alice))
-        self.assertIsNone(self.server.characters.connection.execute("SELECT 1 FROM character_settings WHERE account = ?", (self.alice,)).fetchone())
+        # Borrar = archivar (test_ranuras.py): nada se borra, lo suyo sigue guardado.
+        self.assertEqual(self.server.characters.connection.execute("SELECT cash FROM character_settings WHERE account = ?", (self.alice,)).fetchone(), (50,))
         self.assertIsNotNone(self.server.characters.get(self.bob))
-        # La cuenta sigue (puede crear otro personaje) y lo que se hizo con ella tambien.
-        self.assertEqual((await self.get(f"ficha/{self.alice}"))[1]["campos"], [{"nombre": "Personaje", "valor": "Sin crear"}])
-        self.assertEqual(self.auditoria()[-1], (QUIEN, "panel", "borrar", self.alice))
+        # La ranura queda libre para otro personaje y la ficha dice que esta archivado.
+        self.assertIsNone(self.accounts.slot_of(self.alice))
+        self.assertTrue((await self.get(f"ficha/{self.alice}"))[1]["archivado"])
+        self.assertEqual(self.auditoria()[-1], (QUIEN, "panel", "archivar", self.alice))
 
 
 def _ropa_de_prueba():

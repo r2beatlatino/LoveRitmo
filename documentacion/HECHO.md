@@ -11,6 +11,10 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - **Login capturado del juego real.** El lanzador pide un ticket de un solo uso y lo escribe como ID. *Probado con el juego.*
 - **Mensajes de error del login.** El juego muestra el motivo: contraseña, usuario, cuenta o IP bloqueada, o versión. *Probado con el juego.*
 - **Cuenta Eñeños.** El servidor comprueba un pase firmado (Ed25519) y lo cambia por un ticket. Nunca contacta con el portero.
+- **Dos ranuras de personaje por Cuenta Eñeños**, con el género del personaje nuevo elegido en el launcher, y
+  archivar un personaje (el jugador desde el launcher o el panel con «borrar») **sin borrar nada**: la ranura y el
+  nombre quedan libres y el equipo lo puede restaurar ([SERVIDOR.md](SERVIDOR.md#ranuras-y-género-para-el-launcher),
+  [PANEL.md](PANEL.md#ranuras-y-archivo)).
 - **Protecciones:**
   - límites de conexiones y de paquetes por segundo;
   - plazos para autenticarse;

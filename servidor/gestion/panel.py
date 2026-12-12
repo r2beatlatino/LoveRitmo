@@ -27,7 +27,8 @@ TOPE_LINEA = 8 * 1024
 TOPE_CABECERAS = 64
 TOPE_CABECERAS_BYTES = 16 * 1024
 TIMEOUT_LECTURA = 10.0
-ACCIONES = ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots", "item/dar", "item/quitar"]
+# «personajes»: las ranuras del launcher (GET personajes y POST personajes/archivar, servidor/gestion/ranuras.py).
+ACCIONES = ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots", "item/dar", "item/quitar", "personajes"]
 RAZON = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 409: "Conflict",
          413: "Payload Too Large", 500: "Internal Server Error", 503: "Service Unavailable"}
 NO_ENCONTRADO = 404, {"error": "No encontrado."}
@@ -77,6 +78,10 @@ class Panel:
                     return 200, g.catalogo(*((query.get(k) or [None])[0] for k in ("q", "parte", "id")))
                 if ruta.startswith("ficha/") and ruta.count("/") == 1:
                     return 200, g.ficha(ruta[len("ficha/"):])
+                if ruta == "personajes":
+                    return 200, g.personajes((query.get("enenos_id") or [None])[0])
+                if ruta == "archivados":
+                    return 200, g.archivados((query.get("enenos_id") or [None])[0])
                 return NO_ENCONTRADO
             if metodo != "POST":
                 return NO_ENCONTRADO
@@ -103,6 +108,10 @@ class Panel:
                 return 200, await g.apodo(datos.get("id"), datos.get("apodo"), quien)
             if ruta == "borrar":
                 return 200, await g.borrar(datos.get("id"), datos.get("confirmar"), quien)
+            if ruta == "personajes/archivar":
+                return 200, await g.archivar(datos.get("enenos_id"), datos.get("id"), quien)
+            if ruta == "restaurar":
+                return 200, await g.restaurar(datos.get("id"), datos.get("ranura"), quien)
             if ruta == "bots":
                 return 200, await g.bots(datos.get("sala"), datos.get("cantidad"), datos.get("precision"), quien)
             if ruta == "item/dar":

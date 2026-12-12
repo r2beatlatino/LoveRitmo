@@ -30,6 +30,11 @@ SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "dklen": 32}
 # Tickets de un solo uso para Cuenta Eñeños: sin 0/O ni 1/I para poder dictarlos o escribirlos a mano.
 TICKET_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 ENENOS_PREFIX = "e"
+# Ranuras de personaje por Eñeños ID (el cliente tiene un personaje por cuenta: cada ranura es una cuenta local).
+RANURAS_MAX = 2
+# Cuenta con su personaje archivado: no entra nunca (ni con una version anterior del servidor).
+ARCHIVADA_HASTA = 2 ** 40
+ARCHIVADA_MOTIVO = "archivada"
 
 
 def serialized(method):
@@ -114,6 +119,21 @@ class AccountStore:
             # decide que personaje se puede crear.
             if "gender" not in {row[1] for row in self.connection.execute("PRAGMA table_info(accounts)")}:
                 self.connection.execute("ALTER TABLE accounts ADD COLUMN gender INTEGER NOT NULL DEFAULT 0")
+            # Ranuras de personaje de Cuenta Eñeños (documentacion/SERVIDOR.md, «Ranuras y género»): cada fila
+            # dice que la cuenta local `account` ocupa la ranura `ranura` de ese Eñeños ID desde `desde`.
+            # Viva = hasta 0. Al archivar un personaje su fila se cierra (hasta, motivo): nunca se borra.
+            self.connection.execute("""CREATE TABLE IF NOT EXISTS enenos_ranuras (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, enenos_id INTEGER NOT NULL, ranura INTEGER NOT NULL CHECK(ranura >= 1),
+                account INTEGER NOT NULL REFERENCES accounts(id), desde REAL NOT NULL,
+                hasta REAL NOT NULL DEFAULT 0, motivo TEXT NOT NULL DEFAULT '')""")
+            self.connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS enenos_ranuras_viva ON enenos_ranuras(enenos_id, ranura) WHERE hasta = 0")
+            self.connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS enenos_ranuras_cuenta ON enenos_ranuras(account) WHERE hasta = 0")
+            # Migracion de las bases de antes (una cuenta por Eñeños ID): esa cuenta pasa a ser la ranura 1.
+            # Solo los Eñeños ID que todavia no tienen ninguna fila de ranura: se puede correr siempre.
+            self.connection.execute("""INSERT INTO enenos_ranuras(enenos_id, ranura, account, desde)
+                SELECT l.enenos_id, 1, l.account, l.linked FROM enenos_links l
+                WHERE NOT EXISTS (SELECT 1 FROM enenos_ranuras r WHERE r.enenos_id = l.enenos_id)
+                  AND NOT EXISTS (SELECT 1 FROM enenos_ranuras r WHERE r.account = l.account AND r.hasta = 0)""")
 
     # --- cuentas -------------------------------------------------------------------------------
     @serialized
@@ -174,8 +194,13 @@ class AccountStore:
     @serialized
     def unban(self, username):
         with self.connection:
-            if not self.connection.execute("UPDATE accounts SET banned_until = 0, ban_reason = '' WHERE username = ?", (username,)).rowcount:
+            row = self.connection.execute("SELECT ban_reason FROM accounts WHERE username = ?", (username,)).fetchone()
+            if row is None:
                 raise ValueError("No existe ese usuario")
+            if row[0] == ARCHIVADA_MOTIVO:
+                # Su personaje esta archivado: se restaura desde el panel (restaurar), no reactivando la cuenta.
+                raise ValueError("Esa cuenta tiene el personaje archivado: se restaura desde el panel")
+            self.connection.execute("UPDATE accounts SET banned_until = 0, ban_reason = '' WHERE username = ?", (username,))
 
     @serialized
     def list(self):
@@ -316,16 +341,22 @@ class AccountStore:
 
     # --- Cuenta Eñeños -------------------------------------------------------------------------
     @serialized
-    def redeem_pass(self, claims, ip, ttl, length):
-        """Canjea la carga de un pase YA verificado por un ticket de un solo uso.
+    def redeem_pass(self, claims, ip, ttl, length, ranura=1, gender=None):
+        """Canjea la carga de un pase YA verificado por un ticket de un solo uso para la cuenta de esa ranura.
 
-        Devuelve (usuario local, ticket, vence). Lanza ValueError si el pase ya se uso o la cuenta esta suspendida.
+        La cuenta de la ranura se crea la primera vez. `gender` (0 chico / 1 chica) se guarda en esa cuenta:
+        quien llama lo pasa solo si la ranura todavia no tiene personaje (con personaje manda el suyo).
+        Devuelve (usuario local, ticket, vence). Lanza ValueError si el pase ya se uso o la persona esta
+        suspendida (cualquiera de sus ranuras).
         """
         now = self.clock()
         enenos_id = int(claims["sub"])
-        username = f"{ENENOS_PREFIX}{enenos_id}"
-        if not USERNAME.fullmatch(username):
+        if not USERNAME.fullmatch(f"{ENENOS_PREFIX}{enenos_id}_{RANURAS_MAX}"):
             raise ValueError("Eñeños ID demasiado largo para un usuario del juego")
+        if type(ranura) is not int or not 1 <= ranura <= RANURAS_MAX:
+            raise ValueError("ranura_invalida")
+        if gender not in (None, 0, 1):
+            raise ValueError("genero_invalido")
         name = str(claims.get("nombre", ""))[:32]
         with self.connection:
             self.connection.execute("DELETE FROM used_passes WHERE expires < ?", (now,))
@@ -334,18 +365,51 @@ class AccountStore:
                 self.connection.execute("INSERT INTO used_passes VALUES (?, ?)", (claims["jti"], max(now, claims["exp"]) + 3600))
             except sqlite3.IntegrityError:
                 raise ValueError("pase_repetido") from None
-            row = self.connection.execute("SELECT l.account, a.banned_until FROM enenos_links l JOIN accounts a ON a.id = l.account WHERE l.enenos_id = ?", (enenos_id,)).fetchone()
-            if row is None:
-                # Cuenta local sin contraseña utilizable: solo se entra con tickets.
-                account = self._insert_account(username, secrets.token_bytes(16), secrets.token_bytes(32))
-                self.connection.execute("INSERT INTO enenos_links VALUES (?, ?, ?, ?)", (enenos_id, account, name, now))
-            else:
-                account = row[0]
-                if row[1] > now:
-                    raise ValueError("cuenta_suspendida")
-                self.connection.execute("UPDATE enenos_links SET name = ? WHERE enenos_id = ?", (name, enenos_id))
+            # Suspender a una persona (cualquiera de sus cuentas) la deja afuera por todas sus ranuras.
+            if self.connection.execute("""SELECT 1 FROM enenos_ranuras r JOIN accounts a ON a.id = r.account
+                                          WHERE r.enenos_id = ? AND r.hasta = 0 AND a.banned_until > ?""", (enenos_id, now)).fetchone():
+                raise ValueError("cuenta_suspendida")
+            account = self._slot_account(enenos_id, ranura, name, now)
+            if gender is not None:
+                self.connection.execute("UPDATE accounts SET gender = ? WHERE id = ?", (gender, account))
             ticket = self._issue_ticket(account, ip, now + ttl, length)
+            username = self.connection.execute("SELECT username FROM accounts WHERE id = ?", (account,)).fetchone()[0]
         return username, ticket, now + ttl
+
+    def _slot_username(self, enenos_id, ranura):
+        """e<ID> para la ranura 1 y e<ID>_2 para la 2; si ya lo tiene otra cuenta (un personaje archivado), e<ID>_3…"""
+        base = f"{ENENOS_PREFIX}{enenos_id}"
+        wanted = [base if ranura == 1 else f"{base}_{ranura}"] + [f"{base}_{n}" for n in range(RANURAS_MAX + 1, 1000)]
+        for candidate in wanted:
+            if USERNAME.fullmatch(candidate) and not self.connection.execute(
+                    "SELECT 1 FROM accounts WHERE username = ?", (candidate,)).fetchone():
+                return candidate
+        raise ValueError("No queda un nombre de usuario libre para esta ranura")
+
+    def _slot_account(self, enenos_id, ranura, name="", now=None):
+        """Cuenta viva de la ranura; la crea (sin contraseña utilizable: solo se entra con tickets) si no hay."""
+        now = self.clock() if now is None else now
+        row = self.connection.execute("SELECT account FROM enenos_ranuras WHERE enenos_id = ? AND ranura = ? AND hasta = 0",
+                                      (enenos_id, ranura)).fetchone()
+        if row is not None:
+            account = row[0]
+        else:
+            account = self._insert_account(self._slot_username(enenos_id, ranura), secrets.token_bytes(16), secrets.token_bytes(32))
+            self.connection.execute("INSERT INTO enenos_ranuras(enenos_id, ranura, account, desde) VALUES (?, ?, ?, ?)",
+                                    (enenos_id, ranura, account, now))
+        if self.connection.execute("SELECT 1 FROM enenos_links WHERE enenos_id = ?", (enenos_id,)).fetchone():
+            self.connection.execute("UPDATE enenos_links SET name = ? WHERE enenos_id = ?", (name, enenos_id))
+        else:
+            self.connection.execute("INSERT INTO enenos_links VALUES (?, ?, ?, ?)", (enenos_id, account, name, now))
+        self._sync_link(enenos_id)
+        return account
+
+    def _sync_link(self, enenos_id):
+        """enenos_links.account sigue a la cuenta viva de la ranura 1 (lo que leen las versiones anteriores)."""
+        row = self.connection.execute("SELECT account FROM enenos_ranuras WHERE enenos_id = ? AND ranura = 1 AND hasta = 0",
+                                      (enenos_id,)).fetchone()
+        if row is not None:
+            self.connection.execute("UPDATE enenos_links SET account = ? WHERE enenos_id = ? AND account != ?", (row[0], enenos_id, row[0]))
 
     def _issue_ticket(self, account, ip, expires, length):
         self.connection.execute("DELETE FROM tickets WHERE account = ? OR expires < ?", (account, self.clock()))
@@ -398,17 +462,135 @@ class AccountStore:
 
     @serialized
     def enenos_links(self):
-        return self.connection.execute("SELECT l.enenos_id, a.username, l.name, a.id FROM enenos_links l JOIN accounts a ON a.id = l.account ORDER BY l.enenos_id").fetchall()
+        """(Eñeños ID, usuario, nombre, cuenta) de cada ranura viva, por Eñeños ID y ranura."""
+        return [row[:4] for row in self._slot_rows()]
+
+    @serialized
+    def enenos_slots(self):
+        """(Eñeños ID, usuario, nombre, cuenta, ranura) de cada ranura viva."""
+        return self._slot_rows()
+
+    def _slot_rows(self):
+        return self.connection.execute("""SELECT r.enenos_id, a.username, COALESCE(l.name, ''), a.id, r.ranura FROM enenos_ranuras r
+                                          JOIN accounts a ON a.id = r.account LEFT JOIN enenos_links l ON l.enenos_id = r.enenos_id
+                                          WHERE r.hasta = 0 ORDER BY r.enenos_id, r.ranura""").fetchall()
 
     @serialized
     def enenos_ids(self):
-        """{cuenta: Eñeños ID} de las cuentas vinculadas (panel del Coordinador y GM del chat)."""
-        return dict(self.connection.execute("SELECT account, enenos_id FROM enenos_links").fetchall())
+        """{cuenta: Eñeños ID} de las cuentas en una ranura viva (panel del Coordinador y GM del chat).
+        Un Eñeños ID puede tener una cuenta por ranura."""
+        return dict(self.connection.execute("SELECT account, enenos_id FROM enenos_ranuras WHERE hasta = 0").fetchall())
+
+    @serialized
+    def slots_by_account(self):
+        """{cuenta: (Eñeños ID, ranura)} de las ranuras vivas."""
+        return {account: (eid, ranura) for account, eid, ranura in
+                self.connection.execute("SELECT account, enenos_id, ranura FROM enenos_ranuras WHERE hasta = 0")}
 
     @serialized
     def enenos_id(self, account):
-        row = self.connection.execute("SELECT enenos_id FROM enenos_links WHERE account = ?", (account,)).fetchone()
+        row = self.connection.execute("SELECT enenos_id FROM enenos_ranuras WHERE account = ? AND hasta = 0", (account,)).fetchone()
         return row[0] if row else None
+
+    @serialized
+    def slot_of(self, account):
+        """(Eñeños ID, ranura) de la cuenta, o None si no ocupa ninguna ranura."""
+        row = self.connection.execute("SELECT enenos_id, ranura FROM enenos_ranuras WHERE account = ? AND hasta = 0", (account,)).fetchone()
+        return tuple(row) if row else None
+
+    @serialized
+    def slots(self, enenos_id):
+        """{ranura: cuenta} de las ranuras vivas de ese Eñeños ID (las que nunca se usaron no estan)."""
+        return dict(self.connection.execute("SELECT ranura, account FROM enenos_ranuras WHERE enenos_id = ? AND hasta = 0",
+                                            (enenos_id,)).fetchall())
+
+    @serialized
+    def link_slot(self, enenos_id, account, ranura=1, name=""):
+        """Pone una cuenta que ya existe en una ranura libre (pruebas y administracion)."""
+        if not 1 <= ranura <= RANURAS_MAX:
+            raise ValueError("Ranura fuera de rango")
+        now = self.clock()
+        with self.connection:
+            self.connection.execute("INSERT INTO enenos_ranuras(enenos_id, ranura, account, desde) VALUES (?, ?, ?, ?)",
+                                    (enenos_id, ranura, account, now))
+            self.connection.execute("INSERT OR IGNORE INTO enenos_links VALUES (?, ?, ?, ?)", (enenos_id, account, name, now))
+            self._sync_link(enenos_id)
+
+    # --- archivar y restaurar (nada se borra) ----------------------------------------------------
+    @serialized
+    def archive_account(self, account, reason):
+        """La cuenta de un personaje que se archiva: sale de su ranura (la fila se cierra, no se borra), queda
+        suspendida para siempre («archivada»: ni un ticket viejo ni una version anterior del servidor la dejan
+        entrar) y sus tickets y sesiones vencen. Una cuenta propia (usuario y contraseña, sin Cuenta Eñeños)
+        le pasa usuario, contraseña y genero a una cuenta nueva y vacia: el jugador sigue entrando igual y
+        crea otro personaje; la archivada queda como «_a<cuenta>».
+
+        Devuelve lo necesario para restaurarla: {enenos_id, ranura, ban_antes, motivo_ban_antes, cuenta_nueva}.
+        """
+        now = self.clock()
+        with self.connection:
+            row = self.connection.execute("SELECT username, banned_until, ban_reason, gender, salt, secret_hash FROM accounts WHERE id = ?",
+                                          (account,)).fetchone()
+            if row is None:
+                raise ValueError("No existe esa cuenta")
+            username, banned, ban_reason, gender, salt, digest = row
+            if ban_reason == ARCHIVADA_MOTIVO:
+                raise ValueError("Esa cuenta ya está archivada")
+            slot = self.connection.execute("SELECT id, enenos_id, ranura FROM enenos_ranuras WHERE account = ? AND hasta = 0",
+                                           (account,)).fetchone()
+            info = {"enenos_id": None, "ranura": None, "ban_antes": banned, "motivo_ban_antes": ban_reason, "cuenta_nueva": None}
+            if slot is not None:
+                self.connection.execute("UPDATE enenos_ranuras SET hasta = ?, motivo = ? WHERE id = ?", (now, str(reason)[:200], slot[0]))
+                info.update(enenos_id=slot[1], ranura=slot[2])
+            elif not self.connection.execute("SELECT 1 FROM enenos_ranuras WHERE account = ?", (account,)).fetchone():
+                # Cuenta propia: el usuario y la contraseña siguen en una cuenta nueva.
+                archived = f"_a{account}"
+                n = 1
+                while self.connection.execute("SELECT 1 FROM accounts WHERE username = ?", (archived,)).fetchone():
+                    n += 1
+                    archived = f"_a{account}_{n}"
+                self.connection.execute("UPDATE accounts SET username = ? WHERE id = ?", (archived, account))
+                fresh = self._insert_account(username, salt, digest)
+                self.connection.execute("UPDATE accounts SET gender = ?, banned_until = ?, ban_reason = ? WHERE id = ?",
+                                        (gender, banned, ban_reason, fresh))
+                info["cuenta_nueva"] = fresh
+            self.connection.execute("UPDATE accounts SET banned_until = ?, ban_reason = ? WHERE id = ?",
+                                    (ARCHIVADA_HASTA, ARCHIVADA_MOTIVO, account))
+            self.connection.execute("UPDATE sessions SET expires = 0 WHERE account = ?", (account,))
+            self.connection.execute("UPDATE tickets SET expires = 0 WHERE account = ?", (account,))
+        return info
+
+    @serialized
+    def unarchive_account(self, account, info, enenos_id=None, ranura=None, expected=None, reason=""):
+        """Deshace archive_account: la cuenta vuelve a entrar (con la suspension que tenia antes). Con
+        enenos_id y ranura, ademas ocupa esa ranura; `expected` es la cuenta (sin personaje) que hoy la
+        ocupa, o None si esta libre: si cambio mientras tanto, ValueError y no se toca nada."""
+        now = self.clock()
+        with self.connection:
+            if enenos_id is not None:
+                row = self.connection.execute("SELECT id, account FROM enenos_ranuras WHERE enenos_id = ? AND ranura = ? AND hasta = 0",
+                                              (enenos_id, ranura)).fetchone()
+                if (row[1] if row else None) != expected:
+                    raise ValueError("La ranura cambió mientras se restauraba")
+                if row is not None:
+                    # La cuenta vacia que ocupaba la ranura sale de ella; un ticket o una sesion suyos ya no sirven.
+                    self.connection.execute("UPDATE enenos_ranuras SET hasta = ?, motivo = ? WHERE id = ?", (now, str(reason)[:200], row[0]))
+                    self.connection.execute("UPDATE sessions SET expires = 0 WHERE account = ?", (row[1],))
+                    self.connection.execute("UPDATE tickets SET expires = 0 WHERE account = ?", (row[1],))
+                self.connection.execute("UPDATE enenos_ranuras SET hasta = MAX(hasta, ?) WHERE account = ? AND hasta = 0", (now, account))
+                self.connection.execute("INSERT INTO enenos_ranuras(enenos_id, ranura, account, desde) VALUES (?, ?, ?, ?)",
+                                        (enenos_id, ranura, account, now))
+                self._sync_link(enenos_id)
+            fresh = info.get("cuenta_nueva")
+            if fresh:
+                # Cuenta propia: el usuario y la contraseña vuelven a la cuenta del personaje; la que los tenia
+                # (vacia, creada al archivar) queda suspendida como «_v<cuenta>».
+                username = self.connection.execute("SELECT username FROM accounts WHERE id = ?", (fresh,)).fetchone()[0]
+                self.connection.execute("UPDATE accounts SET username = ?, banned_until = ?, ban_reason = ? WHERE id = ?",
+                                        (f"_v{fresh}", ARCHIVADA_HASTA, ARCHIVADA_MOTIVO, fresh))
+                self.connection.execute("UPDATE accounts SET username = ? WHERE id = ?", (username, account))
+            self.connection.execute("UPDATE accounts SET banned_until = ?, ban_reason = ? WHERE id = ? AND ban_reason = ?",
+                                    (info.get("ban_antes") or 0, info.get("motivo_ban_antes") or "", account, ARCHIVADA_MOTIVO))
 
     @serialized
     def end_sessions(self, account):
@@ -503,8 +685,8 @@ def main(argv=None):
         elif args.command == "dar":
             print(give_currency(store, config, args.usuario, {field: getattr(args, field) for field in CURRENCY_FLAGS.values()}))
         elif args.command == "enenos":
-            for enenos_id, username, name, identifier in store.enenos_links():
-                print(f"Eñeños ID {enenos_id:<12d} usuario {username:16s} cuenta {identifier:5d}  {name}")
+            for enenos_id, username, name, identifier, ranura in store.enenos_slots():
+                print(f"Eñeños ID {enenos_id:<12d} ranura {ranura} usuario {username:16s} cuenta {identifier:5d}  {name}")
         elif args.command == "suspender":
             store.ban(args.usuario, int(args.horas * 3600), args.motivo)
             print("Cuenta suspendida.")

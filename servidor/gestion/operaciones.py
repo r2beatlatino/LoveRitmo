@@ -1,9 +1,11 @@
 """Lo que el equipo puede hacer con el servidor en marcha: mirar, avisar, echar, cambiar monedas, nivel y
-apodo, borrar un personaje, poner o sacar bots en una sala y manejar la ropa (ropa.py). Lo usan el panel del Coordinador (panel.py)
-y los comandos de GM del chat del juego (comandos.py).
+apodo, borrar (archivar) un personaje, poner o sacar bots en una sala, manejar la ropa (ropa.py) y las ranuras
+y el archivo de personajes (ranuras.py). Lo usan el panel del Coordinador (panel.py) y los comandos de GM del
+chat del juego (comandos.py).
 
 Identificadores: el `id` de un personaje es el numero de su cuenta en este servidor (un personaje por
-cuenta). El Eñeños ID sale de la tabla enenos_links de la base de cuentas.
+cuenta). Un Eñeños ID tiene hasta dos cuentas, una por ranura: la relacion es la tabla enenos_ranuras de la
+base de cuentas.
 
 Cambios en vivo (si el jugador esta conectado):
   - monedas (cash, cash adicional, Beat, puntos R, corazones): el 136 con los saldos absolutos le llega al
@@ -15,12 +17,12 @@ Cambios en vivo (si el jugador esta conectado):
 Toda accion que cambia algo queda en auditoria.py con quien la pidio.
 """
 import os
-import sqlite3
 import struct
 import time
 
 from servidor.gestion.auditoria import Auditoria, limpio
 from servidor.gestion.permisos import Permisos
+from servidor.gestion.ranuras import MOTIVO_PANEL, Ranuras
 from servidor.gestion.ropa import Ropa
 from servidor.juego import rooms as rooms_module
 from servidor.juego import shout
@@ -62,14 +64,15 @@ def entero(valor, nombre, minimo=None, maximo=None):
     return valor
 
 
-class Gestion(Ropa):
+class Gestion(Ropa, Ranuras):
     def __init__(self, server, version="", clock=time.time):
         self.server = server
         self.version = version
         self.clock = clock
         self.inicio = clock()
         self.auditoria = Auditoria(server.characters.connection, lambda *a, **k: server.event(*a, **k), clock)
-        # Copia de seguridad antes de borrar un personaje: run() la conecta con las copias del servidor.
+        self.preparar_archivo()
+        # Copia de seguridad antes de borrar (archivar) un personaje: run() la conecta con las copias del servidor.
         self.copia = None
         # Quien es GM en el chat: lo asigna el Coordinador (permisos.py); sin el, la lista gm_enenos.
         config = getattr(server, "config", None) or {}
@@ -173,10 +176,11 @@ class Gestion(Ropa):
         return {"en_linea": True, "jugando": self.server.online_count(), "detalle": detalle}
 
     def conectados(self):
-        enenos = self.enenos()
+        ranuras = self.ranuras_por_cuenta()
         filas = []
         for cuenta, member in list(self.server.lobby.members.items()):
-            fila = {"id": cuenta, "nick": self.nick(cuenta), "enenos_id": enenos.get(cuenta), "donde": self.donde(cuenta),
+            eid, ranura = ranuras.get(cuenta, (None, None))
+            fila = {"id": cuenta, "nick": self.nick(cuenta), "enenos_id": eid, "ranura": ranura, "donde": self.donde(cuenta),
                     "desde": int(getattr(member, "since", 0) or 0)}
             ip = self.ip(cuenta)
             if ip:
@@ -195,17 +199,19 @@ class Gestion(Ropa):
         q = str(q or "").strip()
         texto = q.casefold().lstrip("#")
         numero = texto[1:] if texto.startswith("e") and texto[1:].isdigit() else texto
-        enenos = self.enenos()
+        ranuras = self.ranuras_por_cuenta()
         nombres = {cuenta: bytes(creation[:20]).split(b"\0", 1)[0].decode("cp1252", errors="replace")
                    for cuenta, creation in self.characters.connection.execute("SELECT account, creation FROM characters")}
-        cuentas = sorted(set(nombres) | set(enenos))
+        # Un Eñeños ID puede tener dos cuentas (una por ranura): salen las dos, cada una con su ranura.
+        cuentas = sorted(set(nombres) | set(ranuras))
         conectados = set(self.server.lobby.members)
         filas = []
         for cuenta in cuentas:
-            nick, eid = nombres.get(cuenta, ""), enenos.get(cuenta)
+            nick = nombres.get(cuenta, "")
+            eid, ranura = ranuras.get(cuenta, (None, None))
             if texto and not ((texto in nick.casefold()) or texto == str(cuenta) or (eid is not None and numero == str(eid))):
                 continue
-            filas.append({"id": cuenta, "nick": nick, "enenos_id": eid, "conectado": cuenta in conectados,
+            filas.append({"id": cuenta, "nick": nick, "enenos_id": eid, "ranura": ranura, "conectado": cuenta in conectados,
                           "resumen": self.resumen(cuenta)})
             if len(filas) >= TOPE_BUSCAR:
                 break
@@ -216,8 +222,19 @@ class Gestion(Ropa):
         conectado = self.conectado(cuenta)
         campos = []
         monedas = {}
-        datos = {"id": cuenta, "nick": self.nick(cuenta), "enenos_id": self.enenos_de(cuenta), "conectado": conectado}
-        if self.characters.get(cuenta) is None:
+        eid, ranura = self.ranura_de(cuenta) or (None, None)
+        archivo = self.archivo_de(cuenta)
+        if archivo is not None:
+            eid, ranura = archivo["enenos_id"], None
+        datos = {"id": cuenta, "nick": self.nick(cuenta), "enenos_id": eid, "ranura": ranura, "conectado": conectado,
+                 "archivado": archivo is not None}
+        if archivo is not None:
+            import datetime
+            fecha = datetime.datetime.fromtimestamp(archivo["archivado"]).strftime("%Y-%m-%d %H:%M")
+            datos["nick"] = archivo["nombre"]
+            campos.append({"nombre": "Personaje", "valor": f"Archivado el {fecha} por {archivo['quien']}: {archivo['motivo']}"
+                           + (f" (estaba en la ranura {archivo['ranura']})" if archivo["ranura"] else "")})
+        elif self.characters.get(cuenta) is None:
             campos.append({"nombre": "Personaje", "valor": "Sin crear"})
         else:
             p = self.characters.profile(cuenta)
@@ -395,53 +412,26 @@ class Gestion(Ropa):
         self.auditoria.anotar(quien, origen, "apodo", cuenta, f"apodo «{antes}» → «{apodo}»", antes=antes, despues=apodo)
         return respuesta
 
-    # --- borrar un personaje ----------------------------------------------------------------------
+    # --- borrar (archivar) un personaje ----------------------------------------------------------
     async def borrar(self, valor, confirmar, quien, origen="panel"):
-        """Borra el personaje (la cuenta queda: puede crear otro). Pide el apodo actual en `confirmar`,
-        que no este conectado y que no tenga lazos con otros (pareja, anillo de pareja, Fam). Antes hace
-        una copia de seguridad de las bases."""
+        """«Borrar» desde el panel = archivar (ranuras.py): nada se borra. Pide el apodo actual en `confirmar`,
+        que no este conectado y que no tenga lazos con otros (pareja, anillo de pareja, Fam). La cuenta sale
+        de su ranura (queda libre para otro personaje) y el nombre se libera. Antes hace una copia de seguridad."""
         cuenta = self.cuenta(valor)
         profile = self.con_personaje(cuenta)
         if not isinstance(confirmar, str) or confirmar.strip().casefold() != profile["name"].casefold():
             raise GestionError(400, "Para confirmar, escriba en «confirmar» el apodo actual del personaje.")
         if self.conectado(cuenta) or cuenta in self.server.online:
             raise GestionError(409, "El jugador está conectado: desconéctelo primero.")
-        lazos = []
-        if self.server.couples.couple_of(cuenta) is not None:
-            lazos.append("una pareja")
-        con = self.characters.connection
-        ahora = int(self.clock())
-        if con.execute("SELECT 1 FROM ring_couples WHERE (a = ? OR b = ?) AND (expires = 0 OR expires > ?)",
-                       (cuenta, cuenta, ahora)).fetchone():
-            lazos.append("un anillo de pareja")
-        if self.server.fams.tag(cuenta) is not None:
-            lazos.append("una Fam")
+        lazos = self.lazos(cuenta)
         if lazos:
             raise GestionError(409, "El personaje tiene " + " y ".join(lazos) + ": deshágalo en el juego antes de borrarlo.")
         copia = False
         if callable(self.copia):
             self.copia("antes-de-borrar")
             copia = True
-        borradas = 0
-        with con:
-            for (tabla,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
-                columnas = {fila[1] for fila in con.execute(f'PRAGMA table_info("{tabla}")')}
-                if "account" in columnas:
-                    borradas += con.execute(f'DELETE FROM "{tabla}" WHERE account = ?', (cuenta,)).rowcount
-            # Lo que otros guardan de el: amigos y bloqueos del mensajero, su amigo secreto y su correo.
-            for sql in ("DELETE FROM msn_relations WHERE owner = ?1 OR other = ?1", "DELETE FROM msn_blocks WHERE owner = ?1 OR blocked = ?1",
-                        "DELETE FROM msn_groups WHERE owner = ?1", "DELETE FROM manito WHERE partner = ?1", "DELETE FROM mail WHERE owner = ?1"):
-                try:
-                    borradas += con.execute(sql, (cuenta,)).rowcount
-                except sqlite3.OperationalError:
-                    pass  # esa parte del juego no creo su tabla en esta base
-        tutoriales = getattr(self.server, "tutorials", None)
-        if tutoriales is not None and tutoriales.connection is not con:
-            with tutoriales.connection:
-                tutoriales.connection.execute("DELETE FROM completed_tutorials WHERE account = ?", (cuenta,))
-        self.auditoria.anotar(quien, origen, "borrar", cuenta, f"personaje «{profile['name']}» borrado (nivel {profile['level']})",
-                              nivel=profile["level"], filas=borradas, copia=copia)
-        return {"ok": True, "copia": copia}
+        self._archivar(cuenta, quien, origen, MOTIVO_PANEL)
+        return {"ok": True, "copia": copia, "archivado": True}
 
     # --- bots ---------------------------------------------------------------------------------------
     async def bots(self, sala, cantidad, precision, quien, origen="panel"):

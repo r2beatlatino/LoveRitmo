@@ -13,6 +13,12 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 
 ## 1. Con un solo jugador
 
+### Ranuras y género (con el launcher nuevo)
+- [ ] Ranura vacía + Jugar → elegir **chica** → el juego ofrece crear una chica; la otra ranura, un chico.
+- [ ] Ranura con personaje + Jugar → entra directo con ese personaje (el género elegido antes no cambia nada).
+- [ ] Archivar un personaje desde el launcher: desaparece de la lista, la ranura queda vacía y el nombre se
+  puede usar con otro personaje. Restaurarlo desde el panel lo devuelve con su ropa, monedas y amigos.
+
 ### Tienda e inventario
 - [ ] **Duración de lo comprado:** comprar una prenda, un accesorio y un conjunto por 1 día y otro indefinido.
   - El de 1 día muestra el tiempo que le queda («0 día(s) 23 hora(s)»); el indefinido, «Período indefinido» o «Ilimitado».

@@ -6,14 +6,18 @@ y lo escribe como ID. Nunca se registran contraseñas, pases ni tickets.
 
     GET  /info    {"auth": "local"|"enenos", "juego": "loveritmo", "portero": "https://.../cuentas"}
     POST /entrar  {"usuario": "...", "clave": "..."}       (auth "local": cuentas de accounts.py)
-    POST /canje   {"pase": "<JWT del portero de Eñeños>"}  (auth "enenos")
-    200 {"usuario": "...", "ticket": "K7QX3MPA9D", "vence": <epoch>, "servidor": "<IP>", "puerto": 16101}
+    POST /canje   {"pase": "<JWT del portero de Eñeños>", "ranura"?: 1|2, "genero"?: "m"|"f"}  (auth "enenos")
+    200 {"usuario": "...", "ticket": "K7QX3MPA9D", "vence": <epoch>, "servidor": "<IP>", "puerto": 16101, "ranura": 1}
     GET  /salud   {"ok": true, "juego": "loveritmo", "entorno": "prod"|"prueba"|"local", "en_linea": <n>}
 
 Las rutas se aceptan tambien con el prefijo de la audiencia del pase (/loveritmo/canje,
 /loveritmo-prueba/canje...), como las pasa el proxy de la plataforma. /salud es interna: solo sin
 prefijo. Detras de un proxy de confianza (trusted_proxies) la IP del jugador sale de sus cabeceras
 (servidor/comun/red.py): con ella se ata el ticket, se cuenta el freno por minuto y se miran los bloqueos.
+
+Ranuras (documentacion/SERVIDOR.md, «Ranuras y género»): cada Eñeños ID tiene RANURAS_MAX ranuras de
+personaje, cada una con su cuenta local. Sin "ranura" se entra a la 1 (el launcher de antes). Si la ranura
+todavia no tiene personaje, "genero" queda guardado en su cuenta: es el personaje que el juego deja crear.
 """
 import asyncio
 import json
@@ -21,12 +25,14 @@ import time
 from collections import defaultdict, deque
 
 from servidor.comun.red import client_ip, normal_ip
+from servidor.login.accounts import RANURAS_MAX
 from servidor.login.enenos_pass import PassRejected, check_pass, load_jwks, parse_public_key
 
 MAX_HEADER = 8192
 MAX_BODY = 4096
 READ_TIMEOUT_S = 10
 REQUESTS_PER_MINUTE = 10
+GENEROS = {"m": 0, "f": 1}
 REASONS = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
            405: "Method Not Allowed", 413: "Payload Too Large", 429: "Too Many Requests", 503: "Service Unavailable"}
 
@@ -43,13 +49,15 @@ def config_keys(config):
 
 
 class CanjeServer:
-    def __init__(self, config, accounts, keys, event, clock=time.time, online=None):
+    def __init__(self, config, accounts, keys, event, clock=time.time, online=None, has_character=None):
         self.config = config
         self.accounts = accounts
         self.keys = keys
         self.event = event
         self.clock = clock
         self.online = online or (lambda: 0)
+        # ¿La cuenta ya tiene personaje? (la base de personajes; se llama en el hilo del bucle)
+        self.has_character = has_character or (lambda account: False)
         self.recent = defaultdict(deque)
         self.proxies = tuple(config.get("trusted_proxies") or ())
         # El proxy de la plataforma pasa /<aud>/canje: loveritmo en prod, loveritmo-prueba en prueba.
@@ -128,19 +136,36 @@ class CanjeServer:
         if not enenos:
             return await self._password(data, ip)
         token = data.get("pase")
+        # Ranura y genero se miran antes que el pase: un pedido mal armado no gasta el pase.
+        ranura = data.get("ranura", 1)
+        ranura = 1 if ranura is None else ranura
+        if type(ranura) is not int or not 1 <= ranura <= RANURAS_MAX:
+            self.event("canje_rejected", ip=ip, reason="ranura_invalida")
+            return 400, {"error": "ranura_invalida"}
+        genero = data.get("genero")
+        if genero is not None and genero not in GENEROS:
+            self.event("canje_rejected", ip=ip, reason="genero_invalido")
+            return 400, {"error": "genero_invalido"}
         try:
             claims = check_pass(token, self.keys, self.config["enenos_issuer"], self.config["enenos_game"], now=self.clock())
         except PassRejected as error:
             self.event("canje_rejected", ip=ip, reason=f"pase_{error}")
             return 401, {"error": "pase_invalido"}
+        gender = GENEROS.get(genero)
+        if gender is not None:
+            # Con personaje, el genero es el suyo: el pedido se ignora.
+            account = self.accounts.slots(int(claims["sub"])).get(ranura)
+            if account is not None and self.has_character(account):
+                gender = None
         try:
             username, ticket, expires = await asyncio.to_thread(
-                self.accounts.redeem_pass, claims, ip, self.config["ticket_ttl_s"], self.config["ticket_length"])
+                self.accounts.redeem_pass, claims, ip, self.config["ticket_ttl_s"], self.config["ticket_length"], ranura, gender)
         except ValueError as error:
             self.event("canje_rejected", ip=ip, reason=str(error), enenos_id=claims["sub"])
             return 403, {"error": str(error)}
-        self.event("canje_accepted", ip=ip, enenos_id=claims["sub"], username=username)
-        return 200, self._answer(username, ticket, expires)
+        self.event("canje_accepted", ip=ip, enenos_id=claims["sub"], username=username, ranura=ranura,
+                   genero=genero if gender is not None else None)
+        return 200, {**self._answer(username, ticket, expires), "ranura": ranura}
 
     def strip_prefix(self, route):
         """/loveritmo/canje -> /canje (solo con el prefijo de la audiencia configurada)."""
