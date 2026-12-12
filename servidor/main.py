@@ -1395,7 +1395,7 @@ class LabServer:
                     # queda bloqueada (no se puede ni salir); se reenvia a todos para que lo vean igual.
                     await room.deliver(room.members(), [(2010, bytes(body))])
                 elif identifier == 47 and logged_in and gm_comandos.es_comando(body):
-                    # Comandos de GM (/bots): nunca llegan al chat de los demas; responde un mensaje de sistema.
+                    # Comandos de GM (.bots): nunca llegan al chat de los demas; responde un mensaje de sistema.
                     await send(48, await gm_comandos.ejecutar(self, account, body))
                 elif identifier == 47 and room is not None and logged_in and not self.lobby.allow_chat(account):
                     event("chat_rejected", detail="antispam", in_room=True)

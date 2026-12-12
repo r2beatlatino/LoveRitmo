@@ -47,7 +47,7 @@ curl http://127.0.0.1:16103/salud
 | `LR_PUERTO_PANEL` | `panel_port` | puerta interna del panel del Coordinador: **16104** prod, **17104** prueba (vacío = cerrada) |
 | `R2_CUENTAS_FICHA_INTERNA` | — | la ficha (secreta) que comparte con el Coordinador; sin ella la puerta no se abre |
 | `LR_PANEL_ESCUCHA` | `panel_address` | IP de la puerta (vacía = la de `LR_ESCUCHA`, `0.0.0.0` en el contenedor) |
-| `LR_GM_ENENOS` | `gm_enenos` | Eñeños ID de los GM (`/bots` en el chat), separados por coma. Vacío = nadie |
+| `LR_GM_ENENOS` | `gm_enenos` | Eñeños ID de los GM (`.bots` en el chat), separados por coma. Vacío = nadie |
 
 ## Afuera
 

@@ -1,6 +1,6 @@
 """Gestion desde el panel del Coordinador («contrato1», servidor/gestion/panel.py) y comandos de GM del chat
 (servidor/gestion/comandos.py): la puerta (ficha -> 404, X-R2 -> 403), buscar, ficha, monedas que nunca
-quedan en negativo, nivel, apodo, avisar, echar, borrar, la auditoria y los bots por panel y por /bots.
+quedan en negativo, nivel, apodo, avisar, echar, borrar, la auditoria y los bots por panel y por .bots.
 
 Sin la instalacion del juego: progression se sustituye (como en test_private_server) y las fichas de los
 bots son de prueba (el catalogo de ropa no esta en GitHub).
@@ -363,7 +363,7 @@ class BotsTests(BotsTestCase):
 class ComandoBotsTests(BotsTestCase):
     async def test_comando_de_gm(self):
         alice, bob = await self.two_players_in_a_room()
-        await alice.send(47, base.chat("/bots 3 80"))
+        await alice.send(47, base.chat(".bots 3 80"))
         mine = await base.drain_until(alice, lambda p: any(i == 48 for i, _ in p))
         self.assertEqual([i for i, _ in mine], [34, 41] * 3 + [48])
         self.assertEqual(self.system(mine), ["Sala 1: de 0 a 3 bots, precisión 80."])
@@ -372,11 +372,11 @@ class ComandoBotsTests(BotsTestCase):
         self.assertEqual([i for i, _ in theirs], [34, 41] * 3)
         room = self.server.rooms.get(1)
         self.assertEqual((room.session.bot_count, {p["accuracy"] for p in room.session.bots.values()}), (3, {80}))
-        await alice.send(47, base.chat("/bots"))
-        self.assertEqual(self.system(await base.drain(alice)), ["Sala 1: 3 bots (precisión 80). Uso: /bots <cantidad 0-5> [precisión 0-100]"])
-        await alice.send(47, base.chat("/bots muchos"))
-        self.assertEqual(self.system(await base.drain(alice)), ["Uso: /bots <cantidad 0-5> [precisión 0-100]"])
-        await alice.send(47, base.chat("/BOTS 0"))
+        await alice.send(47, base.chat(".bots"))
+        self.assertEqual(self.system(await base.drain(alice)), ["Sala 1: 3 bots (precisión 80). Uso: .bots <cantidad 0-5> [precisión 0-100]"])
+        await alice.send(47, base.chat(".bots muchos"))
+        self.assertEqual(self.system(await base.drain(alice)), ["Uso: .bots <cantidad 0-5> [precisión 0-100]"])
+        await alice.send(47, base.chat(".BOTS 0"))
         mine = await base.drain(alice)
         self.assertEqual([i for i, _ in mine], [35, 88] * 3 + [48])
         self.assertEqual(self.system(mine), ["Sala 1: de 3 a 0 bots."])
@@ -385,14 +385,14 @@ class ComandoBotsTests(BotsTestCase):
         # Queda en la auditoria como el GM (su Eñeños ID) y por el chat.
         self.assertEqual([fila for fila in self.auditoria() if fila[2] == "bots"], [(f"gm:{ALICE_EID}", "chat", "bots", None)] * 2)
         # El chat normal sigue llegando a todos.
-        await alice.send(47, base.chat("/botsitos no es un comando"))
+        await alice.send(47, base.chat(".botsitos no es un comando"))
         self.assertEqual((await bob.receive())[0], 48)
         alice.close()
         bob.close()
 
     async def test_comando_de_quien_no_es_gm(self):
         alice, bob = await self.two_players_in_a_room()
-        await bob.send(47, base.chat("/bots 2"))
+        await bob.send(47, base.chat(".bots 2"))
         self.assertEqual(self.system(await base.drain(bob)), ["Ese comando es solo para los GM."])
         with self.assertRaises(asyncio.TimeoutError):
             await asyncio.wait_for(read_packet(alice.reader, alice.codec), 0.5)
@@ -400,17 +400,17 @@ class ComandoBotsTests(BotsTestCase):
         self.assertEqual(self.auditoria(), [])
         # Sin GM configurados (LR_GM_ENENOS vacia), nadie.
         self.server.config["gm_enenos"] = ()
-        await alice.send(47, base.chat("/bots 2"))
+        await alice.send(47, base.chat(".bots 2"))
         self.assertEqual(self.system(await base.drain(alice)), ["Ese comando es solo para los GM."])
         alice.close()
         bob.close()
 
     async def test_comando_fuera_de_una_sala(self):
         alice = await self.enter("alice", "secret1", "Alicia")
-        await alice.send(47, base.chat("/bots 2"))
+        await alice.send(47, base.chat(".bots 2"))
         identifier, body = await alice.receive()
         self.assertEqual((identifier, body[3:10]), (48, b"Sistema"))
-        self.assertTrue(body.endswith("Entre a una sala para usar /bots.".encode("cp1252")))
+        self.assertTrue(body.endswith("Entre a una sala para usar .bots.".encode("cp1252")))
         alice.close()
 
 

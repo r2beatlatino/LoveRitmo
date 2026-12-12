@@ -3,7 +3,7 @@
 El servidor abre una **puerta interna** con el contrato común de los juegos nuevos («contrato1»,
 `documentacion/CONTRATO_PANEL.md` del Coordinador): prefijo `/interno/panel`. Con ella el equipo gestiona a
 los jugadores de prod y de prueba desde el panel (lo que hacía a mano la pestaña Perfiles del lanzador), y
-los GM pueden poner bots en una sala desde el panel o con `/bots` en el chat del juego.
+los GM pueden poner bots en una sala desde el panel o con `.bots` en el chat del juego.
 
 El código: `servidor/gestion/` (`panel.py` la puerta, `operaciones.py` las acciones, `auditoria.py` el
 registro, `comandos.py` el chat). Pruebas: `pruebas/test_panel_gestion.py`.
@@ -98,10 +98,10 @@ es GM. Se escribe en el chat de la sala; **no llega al chat de los demás**: la 
 sistema («Sistema») solo para quien lo escribió. Quien no es GM recibe «Ese comando es solo para los GM.».
 
 ```
-/bots          cuántos bots hay en la sala y cómo se usa
-/bots 3        deja la sala con 3 bots (de 0 a 5)
-/bots 3 90     3 bots, todos con precisión 90
-/bots 0        saca todos los bots
+.bots          cuántos bots hay en la sala y cómo se usa
+.bots 3        deja la sala con 3 bots (de 0 a 5)
+.bots 3 90     3 bots, todos con precisión 90
+.bots 0        saca todos los bots
 ```
 
 ## Para el Coordinador (`servidor/gestion.py`)
