@@ -59,6 +59,7 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 ### Música
 - [ ] Probar canciones del grupo que se use. La consola avisa con `musicdata_unavailable` de las que faltan en el catálogo.
 - [ ] **Canciones recuperadas:** al abrir `Launcher.bat` sale una vez «Reintentando las canciones que no se recuperaron...». Después suenan Let Me Go (STEEP), SIGNAL (Phrenia), Reach the Stars y Five O Clock (JEKK) y Tree Of Life (Kellee Maize), también como música del lobby.
+- [ ] **Música sin llaves** (`lanzar_firmado.py --musica plana`, ver [MUSICA_SIN_LLAVES.md](MUSICA_SIN_LLAVES.md)): suenan el lobby, la vista previa de la sala y la partida, con la duración de siempre, y la consola no muestra ningún `CS_REQ_MUSICDATA` (157). Anotar qué pasa en el tutorial.
 
 ---
 

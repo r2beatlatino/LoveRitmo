@@ -15,7 +15,7 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
 ## 2. Falta programar
 
 - **Caja de la suerte:** falta el premio de objeto (ITEM_GET), que depende de la caja aleatoria.
-- **Música:** `tutorial_mission.snb` (la música del tutorial) no se puede reconstruir: ningún audio del juego tiene una cabecera compatible.
+- **Música:** ~~`tutorial_mission.snb` no se puede reconstruir~~ — recuperada el 12-dic fabricando su diccionario con libvorbis 1.0 (ver LLAVES_MUSICA.md); falta publicarla.
 - **Otros:**
   - XIGNCODE y GameGuard: 167 y 267;
   - aviso de objetos raros en el chat: 2081 → 2082 (depende de la caja aleatoria).

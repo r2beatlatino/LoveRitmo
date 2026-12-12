@@ -2,9 +2,22 @@
 
 The 16-byte field is a Blowfish key and the 256-byte field is encrypted Ogg
 header data. They are binary buffers, never display names or URL strings.
+El sistema completo de llaves esta documentado en LLAVES_MUSICA.md.
+
+Dos clases de entradas en el catalogo:
+  * cifrada: key_hex + header_hex (lo que el cliente sin parche necesita en el 158);
+  * plana:   solo filename. El .snb del disco es un Ogg completo y el cliente con el parche
+             «musica sin llaves» (cliente/musica_plana.py) no pide el 158: el servidor no guarda llaves.
 """
+import functools
 import json
 from pathlib import Path
+
+# Como arma el cliente el audio (0x817c27 / 0x817d52 / 0x817e68):
+#   ogg = Blowfish_ECB_dec(llave, encabezado[256]) + Blowfish_ECB_dec(llave, snb[:768]) + snb[768:]
+HEADER_SIZE = 256        # encabezado cifrado que viaja en el 158
+CIPHER_SPAN = 0x300      # primeros 768 bytes del .snb, cifrados con la misma llave
+KEY_SIZE = 16            # bytes que el 158 lleva para la llave (el cliente la usa como cadena C)
 
 
 class MusicCatalog:
@@ -13,28 +26,68 @@ class MusicCatalog:
         self.document = json.loads(self.path.read_text(encoding='utf-8-sig'))
         self.entries = self.document.get('entries', {})
         self.media_root = self.document.get('media_root')
+        self.mode = self.document.get('mode', 'cifrada')
         for identity, entry in self.entries.items():
+            if 'key_hex' not in entry and 'header_hex' not in entry:
+                continue   # entrada plana: la cancion existe y su .snb es un Ogg completo
             key, header = bytes.fromhex(entry['key_hex']), bytes.fromhex(entry['header_hex'])
             if len(key) != 16 or len(header) != 256 or not any(header):
                 raise ValueError(f'Invalid binary music metadata: {identity}')
 
     def get(self, kind, identifier):
+        """(llave, encabezado) para el 158, o None si la cancion no esta o es plana."""
         entry = self.entries.get(f'{kind}:{identifier}')
-        if entry is None:
+        if entry is None or 'key_hex' not in entry:
             return None
         return bytes.fromhex(entry['key_hex']), bytes.fromhex(entry['header_hex'])
 
+    def plain(self, kind, identifier):
+        """La cancion existe sin llaves: solo la puede tocar un cliente con el parche de musica plana."""
+        entry = self.entries.get(f'{kind}:{identifier}')
+        return entry is not None and 'key_hex' not in entry
+
+
+@functools.lru_cache(maxsize=1)
+def pi_tables():
+    """P-array (18) y S-boxes (4x256) de Blowfish: los digitos hexadecimales de pi despues del 3.
+    Son los mismos que trae LoveRitmo.exe (se comprueba en pruebas/test_musica_plana.py)."""
+    words = 18 + 1024
+    guard = 10
+    one = 16 ** (words * 8 + guard)
+
+    def atan_inv(x):
+        total = term = one // x
+        n, sign = 1, -1
+        while term:
+            term //= x * x
+            n += 2
+            total += sign * (term // n)
+            sign = -sign
+        return total
+    fraction = ((16 * atan_inv(5) - 4 * atan_inv(239)) - 3 * one) >> (4 * guard)
+    table = [(fraction >> (32 * (words - 1 - i))) & 0xffffffff for i in range(words)]
+    return tuple(table[:18]), tuple(table[18:])
+
+
 class Blowfish:
-    """Standard Blowfish ECB; pi constants are read from the supplied client."""
+    """Standard Blowfish ECB; pi constants are read from the supplied client (or computed if None).
+
+    Igual que el cliente (CMethod_BlowFish, 0x9d6760): la llave se toma como cadena C, se rellena
+    con ceros hasta 56 bytes y la expansion de llave recorre esos 56 bytes."""
     def __init__(self, executable, key):
         import struct
         self.struct = struct
-        data = Path(executable).read_bytes()
-        offset = data.find(struct.pack('<II', 0x243f6a88, 0x85a308d3))
-        if offset < 0:
-            raise ValueError('Blowfish constants absent from executable')
-        self.p = list(struct.unpack_from('<18I', data, offset))
-        self.s = list(struct.unpack_from('<1024I', data, offset + 72))
+        if executable is None:
+            p, s = pi_tables()
+            self.p, self.s = list(p), list(s)
+        else:
+            data = Path(executable).read_bytes()
+            offset = data.find(struct.pack('<II', 0x243f6a88, 0x85a308d3))
+            if offset < 0:
+                raise ValueError('Blowfish constants absent from executable')
+            self.p = list(struct.unpack_from('<18I', data, offset))
+            self.s = list(struct.unpack_from('<1024I', data, offset + 72))
+        key = bytes(key).split(b'\0', 1)[0]   # el cliente la pasa por strlen (0x40203e)
         if len(key) > 56:
             raise ValueError('Blowfish key exceeds 56 bytes')
         key = key + bytes(56-len(key))
@@ -82,6 +135,24 @@ class Blowfish:
                 left, right = right, left
             out += self.struct.pack('>II', right ^ self.p[0], left ^ self.p[1])
         return bytes(out)
+
+
+def ogg_from_snb(cipher, header, snb):
+    """Lo que hace el cliente sin parche: encabezado del 158 + .snb -> Ogg completo."""
+    if len(header) != HEADER_SIZE or len(snb) < CIPHER_SPAN:
+        raise ValueError('Encabezado o .snb de tamano invalido')
+    return cipher.decrypt(header) + cipher.decrypt(snb[:CIPHER_SPAN]) + snb[CIPHER_SPAN:]
+
+
+def snb_from_ogg(cipher, ogg):
+    """Lo inverso: Ogg completo -> (.snb, encabezado cifrado para el 158)."""
+    if not ogg.startswith(b'OggS') or len(ogg) < HEADER_SIZE + CIPHER_SPAN:
+        raise ValueError('Ogg invalido o demasiado corto')
+    header = cipher.encrypt(ogg[:HEADER_SIZE])
+    snb = cipher.encrypt(ogg[HEADER_SIZE:HEADER_SIZE + CIPHER_SPAN]) + ogg[HEADER_SIZE + CIPHER_SPAN:]
+    if ogg_from_snb(cipher, header, snb) != ogg:
+        raise ValueError('Music encryption reconstruction mismatch')
+    return snb, header
 
 
 def table_xor(data):

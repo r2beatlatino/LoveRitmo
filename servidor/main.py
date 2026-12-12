@@ -1518,7 +1518,11 @@ class LabServer:
                     kind, music_id = decode_musicdata_request(body)
                     self.event("musicdata_request", kind=kind, music_id=music_id)
                     metadata = self.music_catalog.get(kind, music_id) if self.music_catalog else (b"", b"")
-                    if metadata is None:
+                    if metadata is None and self.music_catalog and getattr(self.music_catalog, "plain", None) and self.music_catalog.plain(kind, music_id):
+                        # Cancion sin llaves (MUSICA_SIN_LLAVES.md): el cliente con el parche no pide el 158;
+                        # uno sin el parche no podria armar el audio con ninguna respuesta.
+                        self.event("musicdata_plain", kind=kind, music_id=music_id)
+                    elif metadata is None:
                         self.event("musicdata_unavailable", kind=kind, music_id=music_id)
                     else:
                         await send(SC_SEND_MUSICDATA, encode_musicdata_body(kind, music_id, *metadata))

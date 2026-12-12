@@ -21,3 +21,5 @@ server.json
 *.obj
 *.lib
 *.exp
+local-media-plana/
+client-plana/

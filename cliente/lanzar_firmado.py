@@ -6,6 +6,7 @@ arreglo de la pareja, XIGNCODE apagado y, si se pide, vsync) se escriben en el p
 corra su primera instruccion.
 
   python cliente/lanzar_firmado.py --cliente client-firmado --server-ip 127.0.0.1 [--fps vsync] [-- -windowed]
+  python cliente/lanzar_firmado.py --cliente client-plana --musica plana -- -windowed   (MUSICA_SIN_LLAVES.md)
 """
 if __package__ in (None, ""):
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
@@ -40,7 +41,7 @@ class PROCESS_INFORMATION(ctypes.Structure):
     _fields_ = [("hProcess", w.HANDLE), ("hThread", w.HANDLE), ("dwProcessId", w.DWORD), ("dwThreadId", w.DWORD)]
 
 
-def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz="wide", ventana=None):
+def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz="wide", ventana=None, musica="cifrada"):
     """Lista [(VA, bytes)] = diferencia entre el original y lo que produce apply_lab_patch.py."""
     data = original.read_bytes()
     with tempfile.TemporaryDirectory() as carpeta:
@@ -48,7 +49,7 @@ def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz
         shutil.copyfile(original, copia)
         fin = pefile.PE(data=data, fast_load=True).OPTIONAL_HEADER.SizeOfImage
         rva_64k = (fin + 0xFFFF) & ~0xFFFF  # VirtualAllocEx reserva en bloques de 64 KB
-        manifest = patch(original, copia, resolution=resolucion, server_ip=server_ip, fps=fps, hud_section_rva=rva_64k, interface=interfaz, window=ventana)
+        manifest = patch(original, copia, resolution=resolucion, server_ip=server_ip, fps=fps, hud_section_rva=rva_64k, interface=interfaz, window=ventana, musica=musica)
         parcheado = copia.read_bytes()
     pe = pefile.PE(data=data, fast_load=True)
     base = pe.OPTIONAL_HEADER.ImageBase
@@ -78,6 +79,20 @@ def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz
         else:
             i += 1
     return tramos, nuevas, manifest
+
+
+def revisar_musica_plana(cliente):
+    """Con --musica plana el cliente lee el .snb tal cual: tiene que ser un Ogg completo (empieza con OggS).
+    Con la carpeta recifrada de siempre no sonaria ninguna cancion. Devuelve (planos, los que no lo son)."""
+    bkg = cliente / "MediaPath" / "Sound" / "BKG"
+    planos, otros = 0, []
+    for archivo in sorted(bkg.glob("*.snb")) if bkg.is_dir() else []:
+        with archivo.open("rb") as f:
+            if f.read(4) == b"OggS":
+                planos += 1
+            else:
+                otros.append(archivo.name)
+    return planos, otros
 
 
 def reservar(proceso, va, tamano, contenido):
@@ -230,11 +245,20 @@ def main():
     parser.add_argument("--escala", metavar="ANCHOxALTO",
                         help="el juego dibuja en 1024x768 de fabrica y lrescala.dll escala la imagen a una ventana de este tamano")
     parser.add_argument("--relleno-negro", action="store_true", help="con --escala: costados negros en vez de la imagen desenfocada")
+    parser.add_argument("--musica", choices=("cifrada", "plana"), default="cifrada",
+                        help="plana: cada .snb de MediaPath\\Sound\\BKG es un Ogg completo; el cliente no pide llaves (MUSICA_SIN_LLAVES.md)")
     parser.add_argument("argumentos", nargs="*", help="argumentos del juego (por ejemplo -windowed)")
     args = parser.parse_args()
     exe = (args.cliente / "LoveRitmo.exe").resolve(strict=True)
     if hashlib.sha256(exe.read_bytes()).hexdigest() != ORIGINAL_SHA256:
         raise SystemExit("El LoveRitmo.exe de esa carpeta no es el original admitido (¿esta parcheado en disco?).")
+    if args.musica == "plana":
+        planos, otros = revisar_musica_plana(exe.parent)
+        if not planos:
+            raise SystemExit(f"--musica plana: MediaPath\\Sound\\BKG de {exe.parent} no tiene Ogg planos. Genera la carpeta con "
+                             "herramientas/musica_plana.py y apunta MediaPath a ella (MUSICA_SIN_LLAVES.md).")
+        if otros:
+            print(json.dumps({"aviso": "sin Ogg plano (no sonaran)", "archivos": otros}, ensure_ascii=False), flush=True)
     dll = None
     if args.escala:
         import os, re, tempfile
@@ -255,7 +279,7 @@ def main():
     if args.sin_bordes and not dll:
         # El "marco de adentro" (como R2Beat 2013): franja de arriba para mover la ventana y el titulo al pasar.
         dll = (Path(__file__).resolve().parent / "lrmarco" / "lrmarco.dll").resolve(strict=True)
-    tramos, nuevas, manifest = parches_en_memoria(exe, args.server_ip, args.fps, args.resolucion, args.interfaz, inicial)
+    tramos, nuevas, manifest = parches_en_memoria(exe, args.server_ip, args.fps, args.resolucion, args.interfaz, inicial, args.musica)
 
     linea = subprocess.list2cmdline([str(exe)] + args.argumentos)
     si = STARTUPINFO(); si.cb = ctypes.sizeof(si)
@@ -279,7 +303,7 @@ def main():
                       "parches_en_memoria": len(tramos), "bytes_parcheados": sum(len(c) for _, c in tramos),
                       "secciones_nuevas": [{"va": hex(va), "tamano": tamano} for va, tamano, _ in nuevas],
                       "fps": args.fps, "resolucion": args.resolucion, "server_ip": args.server_ip,
-                      "escala": args.escala}, indent=1), flush=True)
+                      "escala": args.escala, "musica": args.musica}, indent=1), flush=True)
     if args.sin_bordes:
         from cliente.display_adapter import SIZES
         if args.interfaz == "libre":
