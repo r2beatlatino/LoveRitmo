@@ -24,11 +24,11 @@ El repositorio solo contiene código. No incluye el juego, la música, las imág
 - **Colgante del destino**: el cuestionario de afinidad.
 - **Amigo secreto**: medidor que se llena jugando en la misma sala y premio en oro.
 - **Modo local**: jugar solo en tu PC con bots y autoplay.
-- **Música** ([MUSICA.md](MUSICA.md)): reconstrucción de las canciones del juego (también la del tutorial), importador de canciones de otros clientes y modo **sin llaves**, en el que el juego lee cada canción como un Ogg completo ([MUSICA_SIN_LLAVES.md](MUSICA_SIN_LLAVES.md)).
-- **Teclas elegidas** ([TECLAS.md](TECLAS.md)): WASD u otras letras o números para jugar, sin perder las flechas ni el chat.
-- **Panel del Coordinador y GM** ([PANEL.md](PANEL.md)): buscar jugadores, ver su ficha, monedas, nivel, apodo, avisos, desconectar, y poner bots en una sala desde el panel o con `.bots` en el chat.
+- **Música** ([documentacion/MUSICA.md](documentacion/MUSICA.md)): reconstrucción de las canciones del juego (también la del tutorial), importador de canciones de otros clientes y modo **sin llaves**, en el que el juego lee cada canción como un Ogg completo ([documentacion/MUSICA_SIN_LLAVES.md](documentacion/MUSICA_SIN_LLAVES.md)).
+- **Teclas elegidas** ([documentacion/TECLAS.md](documentacion/TECLAS.md)): WASD u otras letras o números para jugar, sin perder las flechas ni el chat.
+- **Panel del Coordinador y GM** ([documentacion/PANEL.md](documentacion/PANEL.md)): buscar jugadores, ver su ficha, monedas, nivel, apodo, avisos, desconectar, y poner bots en una sala desde el panel o con `.bots` en el chat.
 - **Pantalla y FPS** (pestaña de opciones del lanzador):
-  - **Pantalla libre** ([PANTALLA_LIBRE.md](PANTALLA_LIBRE.md)):
+  - **Pantalla libre** ([documentacion/PANTALLA_LIBRE.md](documentacion/PANTALLA_LIBRE.md)):
     - acepta cualquier resolución y proporción, la de tu monitor o el tamaño de la ventana, y la calcula en ejecución sin tablas por resolución;
     - la interfaz queda como fue hecha, en 4:3 al centro, con la escena a lo ancho y las pantallas completas (cargas, fundidos, logos) estiradas;
     - funciona en ventana o en ventana sin bordes, con una franja propia arriba para moverla.
@@ -36,7 +36,7 @@ El repositorio solo contiene código. No incluye el juego, la música, las imág
     Por ahora se lanza con `cliente/lanzar_firmado.py --interfaz libre`. La pestaña del lanzador todavía ofrece las resoluciones fijas del HUD panorámico.
   - FPS sin límite (el juego original ya no los limita) o sincronizados con el monitor (vsync), que consume menos. En ventana, Windows los limita a la frecuencia del monitor.
 
-El detalle de cada función, lo que falta y cómo administrar el servidor está en **[SERVIDOR.md](SERVIDOR.md)**. Si trabajás con un agente de IA, que empiece por **[AGENTS.md](AGENTS.md)**: ahí están el mapa del repositorio, las reglas y dónde está documentado cada tema.
+El detalle de cada función, lo que falta y cómo administrar el servidor está en **[documentacion/SERVIDOR.md](documentacion/SERVIDOR.md)**. Si trabajás con un agente de IA, que empiece por **[AGENTS.md](AGENTS.md)**: ahí están el mapa del repositorio, las reglas y dónde está documentado cada tema.
 
 ## Requisitos
 
@@ -55,10 +55,10 @@ Extrae el proyecto en una carpeta escribible, fuera del juego y de Archivos de p
 | Conectarme a un servidor con usuario y contraseña | `Conectar_a_Servidor.bat` |
 | Conectarme con mi Cuenta Eñeños | `Conectar_con_Cuenta_Enenos.bat` |
 | Jugar solo en mi PC (bots, autoplay) | `Launcher.bat` → Lanzar juego |
-| Importar o reparar música | `herramientas\Abrir_Gestor_Musicas.bat` (ver [MUSICA.md](MUSICA.md)) |
-| Probar con varios jugadores en un PC | `herramientas\otro_cliente_sandboxie.ps1` (con Sandboxie-Plus; ver [GUIA_TESTERS.md](GUIA_TESTERS.md)) |
+| Importar o reparar música | `herramientas\Abrir_Gestor_Musicas.bat` (ver [documentacion/MUSICA.md](documentacion/MUSICA.md)) |
+| Probar con varios jugadores en un PC | `herramientas\otro_cliente_sandboxie.ps1` (con Sandboxie-Plus; ver [documentacion/GUIA_TESTERS.md](documentacion/GUIA_TESTERS.md)) |
 
-Para abrir el servidor a Internet tienes que abrir los puertos 16101, 16102 y 16103 en el firewall y en el router. Los pasos están en [SERVIDOR.md](SERVIDOR.md#montar-el-servidor-pc-anfitrión). El juego original nunca se modifica: se trabaja sobre una copia en `client\`.
+Para abrir el servidor a Internet tienes que abrir los puertos 16101, 16102 y 16103 en el firewall y en el router. Los pasos están en [documentacion/SERVIDOR.md](documentacion/SERVIDOR.md#montar-el-servidor-pc-anfitrión). El juego original nunca se modifica: se trabaja sobre una copia en `client\`.
 
 ## Carpetas
 
@@ -73,6 +73,8 @@ Para abrir el servidor a Internet tienes que abrir los puertos 16101, 16102 y 16
 ├─ herramientas/       consola en vivo, informes, auditoría, firewall
 ├─ pruebas/            pruebas automáticas
 ├─ despliegue/         imagen de Docker y compose de la plataforma Eñeños
+├─ documentacion/      toda la documentación (empieza por AGENTS.md en la raíz)
+├─ analisis/           lo leído del ejecutable: paquetes, modos, render
 ├─ data/               tablas generadas y bases de datos locales (no se suben)
 └─ evidence/           registros y diagnósticos locales (no se suben)
 ```
@@ -91,16 +93,16 @@ En la plataforma Eñeños el servidor corre en Linux con Docker: `despliegue/Doc
 - `LR_ENTORNO` (`prod` o `prueba`), `LR_MODO`, `LR_ESCUCHA`, `LR_IP_PUBLICA` y los puertos `LR_PUERTO_LOGIN`, `LR_PUERTO_JUEGO` y `LR_PUERTO_CANJE`.
 - `LR_AUTH`, `LR_PASE_JUEGO` (`loveritmo` o `loveritmo-prueba`), `LR_PORTERO_URL` y `LR_CLAVE_PUBLICA` (o `R2_CUENTAS_CLAVE_PUBLICA`).
 - `LR_PROXIES`: proxies de confianza para tomar la IP real del jugador.
-- `LR_PUERTO_PANEL` y `R2_CUENTAS_FICHA_INTERNA`: la puerta interna del panel del Coordinador; `LR_GM_ENENOS`: los GM que pueden usar `.bots` en el chat ([PANEL.md](PANEL.md)).
+- `LR_PUERTO_PANEL` y `R2_CUENTAS_FICHA_INTERNA`: la puerta interna del panel del Coordinador; `LR_GM_ENENOS`: los GM que pueden usar `.bots` en el chat ([documentacion/PANEL.md](documentacion/PANEL.md)).
 - `LR_TABLAS` (tablas del juego, solo lectura) y `LR_ESTADO` (bases y copias).
 
-`GET /salud` en el puerto del canje dice si anda y cuántos jugadores hay en línea. Los pasos y el detalle están en [despliegue/LEEME.md](despliegue/LEEME.md) y [SERVIDOR.md](SERVIDOR.md#docker-y-la-plataforma-eñeños).
+`GET /salud` en el puerto del canje dice si anda y cuántos jugadores hay en línea. Los pasos y el detalle están en [despliegue/LEEME.md](despliegue/LEEME.md) y [documentacion/SERVIDOR.md](documentacion/SERVIDOR.md#docker-y-la-plataforma-eñeños).
 
 ## Límites conocidos
 
-- **Funciones sin implementar**: caja aleatoria, combinación «Lala Jackpot», agua del árbol del amor, eventos de sellos y palabras, y los modos que el juego no ha enviado nunca (batalla, bomba, cita, partida rápida e instancias). Lista completa en [PENDIENTES.md](PENDIENTES.md).
-- **Sin probar en el juego**: mucho de lo programado solo ha pasado las pruebas automáticas; lo que falta probar está en [PROBAR.md](PROBAR.md). Para la alfa, ver [GUIA_TESTERS.md](GUIA_TESTERS.md).
-- **Música**: solo se recupera el audio cuya cabecera puede reconstruirse y que FFmpeg valida. Si una canción no tiene donador, su cabecera se puede fabricar con la versión de libvorbis con que se grabó ([MUSICA.md](MUSICA.md)).
+- **Funciones sin implementar**: caja aleatoria, combinación «Lala Jackpot», agua del árbol del amor, eventos de sellos y palabras, y los modos que el juego no ha enviado nunca (batalla, bomba, cita, partida rápida e instancias). Lista completa en [documentacion/PENDIENTES.md](documentacion/PENDIENTES.md).
+- **Sin probar en el juego**: mucho de lo programado solo ha pasado las pruebas automáticas; lo que falta probar está en [documentacion/PROBAR.md](documentacion/PROBAR.md). Para la alfa, ver [documentacion/GUIA_TESTERS.md](documentacion/GUIA_TESTERS.md).
+- **Música**: solo se recupera el audio cuya cabecera puede reconstruirse y que FFmpeg valida. Si una canción no tiene donador, su cabecera se puede fabricar con la versión de libvorbis con que se grabó ([documentacion/MUSICA.md](documentacion/MUSICA.md)).
 - **Bots, autoplay y HUD**: los bots simulan puntuaciones sin todas las reglas y el autoplay no cubre todos los modos. El HUD panorámico es experimental (4:3 por defecto): algún elemento puede quedar descolocado, sobre todo en 21:9.
 - **Errores de preparación**: se guardan en `evidence/setup-error.log`. Los diagnósticos exportados pueden contener nombres y rutas locales; revísalos antes de compartirlos.
 

@@ -285,7 +285,7 @@ def encode_musicdata_body(kind, identifier, key=b"", header=b""):
 
     The client copies these fields with memcpy (0x8179a1/0x8179c2).
     They are binary fields, not filenames. The header may hold any byte; the key is later used
-    as a C string (strlen at 0x40203e), so a NUL inside it cuts the key there (LLAVES_MUSICA.md).
+    as a C string (strlen at 0x40203e), so a NUL inside it cuts the key there (documentacion/LLAVES_MUSICA.md).
     """
     if not 0 <= kind <= MUSICDATA_KIND_MAX:
         raise ValueError("Music data kind out of the range the client accepts")

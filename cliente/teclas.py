@@ -1,4 +1,4 @@
-"""Teclas de juego elegidas por el jugador: parche en memoria, sin Frida ni DLL (documentado en TECLAS.md).
+"""Teclas de juego elegidas por el jugador: parche en memoria, sin Frida ni DLL (documentado en documentacion/TECLAS.md).
 
 El cliente no lee el teclado con DirectInput ni con GetAsyncKeyState para jugar: la ventana del juego pasa
 WM_KEYDOWN / WM_KEYUP por un enrutador de mensajes ([0xd95344]) y cada controlador de notas se suscribe con

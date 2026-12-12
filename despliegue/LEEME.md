@@ -62,7 +62,7 @@ curl http://127.0.0.1:16103/salud
   `X-Forwarded-For`, solo cuando la conexión viene de un proxy de confianza. Esa misma IP cuenta para el freno
   por minuto y los bloqueos. El juego entra por IPv4: el jugador tiene que llegar al canje por IPv4.
 - El servidor de música (16180) no se abre en un contenedor: cada jugador usa su copia local.
-- El **panel del Coordinador** (16104 / 17104, `PANEL.md`) es solo de la red de adentro: **no va en `ports:`**
+- El **panel del Coordinador** (16104 / 17104, `documentacion/PANEL.md`) es solo de la red de adentro: **no va en `ports:`**
   ni en el firewall. El Coordinador entra por la red de Docker: con los dos contenedores en una red común
   (`docker network connect <red-del-coordinador> loveritmo-prod`) la dirección es
   `http://loveritmo-prod:16104/interno/panel` (prueba: `http://loveritmo-prueba:17104/interno/panel`), y en el
@@ -82,4 +82,4 @@ docker exec loveritmo-prod python servidor/login/accounts.py suspender e10000231
 ## Apagar y actualizar
 
 `docker stop` manda SIGTERM: el servidor deja de aceptar conexiones, cierra las abiertas, guarda y hace la copia
-«cierre» antes de salir (`stop_grace_period: 30s` en el compose). Para restaurar una copia, ver `SERVIDOR.md`.
+«cierre» antes de salir (`stop_grace_period: 30s` en el compose). Para restaurar una copia, ver `documentacion/SERVIDOR.md`.

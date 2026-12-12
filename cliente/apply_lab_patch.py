@@ -32,7 +32,7 @@ CLIENT_FIXES = (
 )
 
 
-MUSICA = ("cifrada", "plana")   # plana: cliente/musica_plana.py (MUSICA_SIN_LLAVES.md)
+MUSICA = ("cifrada", "plana")   # plana: cliente/musica_plana.py (documentacion/MUSICA_SIN_LLAVES.md)
 
 
 def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=None, hud_section_rva=None, interface='wide', window=None, musica="cifrada", teclas=None):
@@ -115,7 +115,7 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
         variants[key]=(wide,details)
     output, display = variants[resolution]
     if teclas is not None:
-        # Teclas de juego elegidas (cliente/teclas.py, TECLAS.md). Con las flechas por defecto no cambia nada.
+        # Teclas de juego elegidas (cliente/teclas.py, documentacion/TECLAS.md). Con las flechas por defecto no cambia nada.
         from cliente.teclas import install as install_teclas, seccion_siguiente
         rva_teclas = seccion_siguiente(output) if hud_section_rva is not None else None   # en memoria: 64 KB
         output, key_changes = install_teclas(output, teclas, section_rva=rva_teclas)
@@ -165,7 +165,7 @@ def main():
     parser.add_argument("copy", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--server-ip", default="127.0.0.1", help="IPv4 del servidor privado (por defecto, este PC)")
-    parser.add_argument("--musica", choices=MUSICA, default="cifrada", help="plana: el .snb es un Ogg completo, sin llaves ni 158 (MUSICA_SIN_LLAVES.md)")
+    parser.add_argument("--musica", choices=MUSICA, default="cifrada", help="plana: el .snb es un Ogg completo, sin llaves ni 158 (documentacion/MUSICA_SIN_LLAVES.md)")
     args = parser.parse_args()
     manifest = patch(args.original, args.copy, server_ip=args.server_ip, musica=args.musica)
     if args.manifest:

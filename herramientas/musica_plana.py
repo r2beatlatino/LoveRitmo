@@ -1,12 +1,12 @@
 """Musica sin llaves: genera la carpeta Sound\\BKG con cada cancion como Ogg Vorbis completo y sin cifrar.
 
 Va con el parche del cliente cliente/musica_plana.py (`lanzar_firmado.py --musica plana`). Detalle en
-MUSICA_SIN_LLAVES.md; el sistema de llaves que reemplaza, en LLAVES_MUSICA.md.
+documentacion/MUSICA_SIN_LLAVES.md; el sistema de llaves que reemplaza, en documentacion/LLAVES_MUSICA.md.
 
   generar   overlay recifrado (data/music-catalog.json) -> carpeta plana + SoundHashTable + catalogo sin llaves
   desarmar  .snb + llave + encabezado -> Ogg (lo que hace el cliente sin parche)
   armar     Ogg -> .snb + encabezado + cuerpo del 158 (lo que hacia el servidor de Softnyx)
-  ejemplo   el ejemplo resuelto de LLAVES_MUSICA.md, con la llave de laboratorio y un Ogg de muestra
+  ejemplo   el ejemplo resuelto de documentacion/LLAVES_MUSICA.md, con la llave de laboratorio y un Ogg de muestra
   evidencia una llave por cancion: analisis de los .snb originales (solo lectura, no imprime contenido)
 
   python -X utf8 herramientas/musica_plana.py generar --salida local-media-plana
@@ -206,7 +206,7 @@ def sample_ogg():
 
 
 def example():
-    """Texto del ejemplo resuelto (LLAVES_MUSICA.md); todo se calcula, nada se copia del juego."""
+    """Texto del ejemplo resuelto (documentacion/LLAVES_MUSICA.md); todo se calcula, nada se copia del juego."""
     out = []
     zero = Blowfish(None, bytes(8)).encrypt(bytes(8)).hex()
     out.append(f"0. Blowfish estandar: llave 00x8, bloque 00x8 -> {zero} (vector de Schneier 4ef997456198dd78)")
@@ -311,8 +311,8 @@ def main():
     arm.add_argument("--salida", type=Path, required=True, help=".snb de salida")
     arm.add_argument("--tipo", type=int, default=0)
     arm.add_argument("--id", type=int, default=0)
-    sub.add_parser("ejemplo", help="ejemplo resuelto de LLAVES_MUSICA.md")
-    evi = sub.add_parser("evidencia", help="una llave por cancion: analisis con los .snb originales (LLAVES_MUSICA.md)")
+    sub.add_parser("ejemplo", help="ejemplo resuelto de documentacion/LLAVES_MUSICA.md")
+    evi = sub.add_parser("evidencia", help="una llave por cancion: analisis con los .snb originales (documentacion/LLAVES_MUSICA.md)")
     evi.add_argument("--bkg", type=Path, required=True, help="MediaPath\\Sound\\BKG de la instalacion ORIGINAL (lectura)")
     evi.add_argument("--validados", type=Path, default=HERE / "evidence" / "audio-audit" / "validated-ogg")
     args = parser.parse_args()

@@ -2,7 +2,7 @@
 
 The 16-byte field is a Blowfish key and the 256-byte field is encrypted Ogg
 header data. They are binary buffers, never display names or URL strings.
-El sistema completo de llaves esta documentado en LLAVES_MUSICA.md.
+El sistema completo de llaves esta documentado en documentacion/LLAVES_MUSICA.md.
 
 Dos clases de entradas en el catalogo:
   * cifrada: key_hex + header_hex (lo que el cliente sin parche necesita en el 158);

@@ -6,8 +6,8 @@ arreglo de la pareja, XIGNCODE apagado y, si se pide, vsync) se escriben en el p
 corra su primera instruccion.
 
   python cliente/lanzar_firmado.py --cliente client-firmado --server-ip 127.0.0.1 [--fps vsync] [-- -windowed]
-  python cliente/lanzar_firmado.py --cliente client-plana --musica plana -- -windowed   (MUSICA_SIN_LLAVES.md)
-  python cliente/lanzar_firmado.py --cliente client-firmado --teclas izq=A,arr=W,der=D,aba=S,esp=Espacio -- -windowed   (TECLAS.md)
+  python cliente/lanzar_firmado.py --cliente client-plana --musica plana -- -windowed   (documentacion/MUSICA_SIN_LLAVES.md)
+  python cliente/lanzar_firmado.py --cliente client-firmado --teclas izq=A,arr=W,der=D,aba=S,esp=Espacio -- -windowed   (documentacion/TECLAS.md)
 """
 if __package__ in (None, ""):
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
@@ -247,9 +247,9 @@ def main():
                         help="el juego dibuja en 1024x768 de fabrica y lrescala.dll escala la imagen a una ventana de este tamano")
     parser.add_argument("--relleno-negro", action="store_true", help="con --escala: costados negros en vez de la imagen desenfocada")
     parser.add_argument("--musica", choices=("cifrada", "plana"), default="cifrada",
-                        help="plana: cada .snb de MediaPath\\Sound\\BKG es un Ogg completo; el cliente no pide llaves (MUSICA_SIN_LLAVES.md)")
+                        help="plana: cada .snb de MediaPath\\Sound\\BKG es un Ogg completo; el cliente no pide llaves (documentacion/MUSICA_SIN_LLAVES.md)")
     parser.add_argument("--teclas", metavar="izq=A,arr=W,der=D,aba=S,esp=Espacio",
-                        help="teclas de juego (A-Z, 0-9, flechas o Espacio); las flechas siguen andando (TECLAS.md)")
+                        help="teclas de juego (A-Z, 0-9, flechas o Espacio); las flechas siguen andando (documentacion/TECLAS.md)")
     parser.add_argument("argumentos", nargs="*", help="argumentos del juego (por ejemplo -windowed)")
     args = parser.parse_args()
     exe = (args.cliente / "LoveRitmo.exe").resolve(strict=True)
@@ -259,7 +259,7 @@ def main():
         planos, otros = revisar_musica_plana(exe.parent)
         if not planos:
             raise SystemExit(f"--musica plana: MediaPath\\Sound\\BKG de {exe.parent} no tiene Ogg planos. Genera la carpeta con "
-                             "herramientas/musica_plana.py y apunta MediaPath a ella (MUSICA_SIN_LLAVES.md).")
+                             "herramientas/musica_plana.py y apunta MediaPath a ella (documentacion/MUSICA_SIN_LLAVES.md).")
         if otros:
             print(json.dumps({"aviso": "sin Ogg plano (no sonaran)", "archivos": otros}, ensure_ascii=False), flush=True)
     dll = None

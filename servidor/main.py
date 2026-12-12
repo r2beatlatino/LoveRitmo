@@ -166,7 +166,7 @@ class LabServer:
             raise ValueError("room_stage must be 'info' or 'full'")
         self.room_stage = room_stage
         self.room_theme = room_theme
-        # Panel del Coordinador y comandos de GM del chat (servidor/gestion/, PANEL.md).
+        # Panel del Coordinador y comandos de GM del chat (servidor/gestion/, documentacion/PANEL.md).
         self.gestion = Gestion(self, version=BUILD)
 
     def bot_profiles(self):
@@ -1530,7 +1530,7 @@ class LabServer:
                     self.event("musicdata_request", kind=kind, music_id=music_id)
                     metadata = self.music_catalog.get(kind, music_id) if self.music_catalog else (b"", b"")
                     if metadata is None and self.music_catalog and getattr(self.music_catalog, "plain", None) and self.music_catalog.plain(kind, music_id):
-                        # Cancion sin llaves (MUSICA_SIN_LLAVES.md): el cliente con el parche no pide el 158;
+                        # Cancion sin llaves (documentacion/MUSICA_SIN_LLAVES.md): el cliente con el parche no pide el 158;
                         # uno sin el parche no podria armar el audio con ninguna respuesta.
                         self.event("musicdata_plain", kind=kind, music_id=music_id)
                     elif metadata is None:

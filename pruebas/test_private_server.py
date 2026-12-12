@@ -407,7 +407,7 @@ class LobbyTests(ServerTestCase):
         return game
 
     async def test_musicdata_ciphered_and_plain_entries(self):
-        """157 -> 158 solo para canciones con llave; las planas (MUSICA_SIN_LLAVES.md) no se responden."""
+        """157 -> 158 solo para canciones con llave; las planas (documentacion/MUSICA_SIN_LLAVES.md) no se responden."""
         from servidor.juego.musicdata import MusicCatalog
         key, header = b"LoveRitmoLab2026", bytes(range(256))
         path = Path(self.directory.name) / "catalogo.json"

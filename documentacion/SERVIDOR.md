@@ -17,7 +17,8 @@ Ambos servidores corren en el mismo proceso por defecto (`--role both`). Tambié
 
 | Carpeta | Contenido |
 |---|---|
-| (raíz) | Los `.bat` de doble clic, la documentación y `server.example.json` |
+| (raíz) | Los `.bat` de doble clic, `README.md`, `AGENTS.md` (guía para agentes) y `server.example.json` |
+| `documentacion/` | Toda la documentación: servidor, música, pantalla libre, teclas, panel, lo hecho y lo que falta |
 | `servidor/` | `main.py` arranca el login server y el game server; `packet_contracts.json` es el registro de paquetes |
 | `servidor/login/` | Cuentas y su administración (`accounts.py`), tickets, Cuenta Eñeños y lista de servidores (`bkg_http.py`) |
 | `servidor/juego/` | Lobby, salas, mensajero, parejas, amigo secreto, personajes, inventario, tienda y bots |
@@ -41,7 +42,7 @@ Los `.py` se pueden ejecutar por su ruta desde cualquier carpeta (`.venv\Scripts
    - Router: redirige TCP 16101, 16102 y 16103 a la IP local de este PC.
 5. Vuelve a abrir `Iniciar_Servidor.bat`. El registro queda en `evidence/server-public.ndjson`.
 
-Si cambias el código del servidor y otras personas se conectan a él, la licencia (AGPL-3.0, ver [LICENSE](LICENSE)) te obliga a ofrecerles el código de tu versión, por ejemplo con un enlace a tu repositorio.
+Si cambias el código del servidor y otras personas se conectan a él, la licencia (AGPL-3.0, ver [LICENSE](../LICENSE)) te obliga a ofrecerles el código de tu versión, por ejemplo con un enlace a tu repositorio.
 
 Administración (`.venv\Scripts\python.exe servidor\login\accounts.py --config server.json ...`):
 
@@ -103,7 +104,7 @@ Límite conocido: el canje va por HTTP simple. Quien pueda espiar la red podría
 
 ## Docker y la plataforma Eñeños
 
-En la plataforma, el servidor corre en un contenedor Linux armado con `despliegue/Dockerfile` (las pruebas corren dentro del armado). `main` es prod y `develop` es prueba. Detalles, puertos y compose en [despliegue/LEEME.md](despliegue/LEEME.md).
+En la plataforma, el servidor corre en un contenedor Linux armado con `despliegue/Dockerfile` (las pruebas corren dentro del armado). `main` es prod y `develop` es prueba. Detalles, puertos y compose en [despliegue/LEEME.md](../despliegue/LEEME.md).
 
 - **Variables `LR_*`**: pisan `server.json` y, sin `--config`, bastan solas (`servidor\main.py` sin argumentos). Sin ninguna, todo sigue igual que siempre.
 

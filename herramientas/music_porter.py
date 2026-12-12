@@ -533,7 +533,7 @@ def find_source_executable(source_root: Path, explicit: Path | None = None) -> P
 
 
 def load_server_context(server_root: Path, catalog_path: Path | None = None) -> dict:
-    """catalog_path: otro catalogo (por ejemplo data/music-catalog.plana.json, MUSICA_SIN_LLAVES.md)."""
+    """catalog_path: otro catalogo (por ejemplo data/music-catalog.plana.json, documentacion/MUSICA_SIN_LLAVES.md)."""
     server_root = server_root.resolve(strict=True)
     settings_path = server_root / "local_settings.json"
     catalog_path = Path(catalog_path).resolve() if catalog_path else server_root / "data" / "music-catalog.json"
@@ -1586,7 +1586,7 @@ def main() -> int:
     imp_p.add_argument("--source", type=Path, required=True)
     imp_p.add_argument("--ffmpeg", type=Path)
     imp_p.add_argument("--id", type=int, action="append", dest="ids", required=True)
-    imp_p.add_argument("--catalogo", type=Path, help="otro catalogo; con uno plano (mode: plana) el audio va sin cifrar (MUSICA_SIN_LLAVES.md)")
+    imp_p.add_argument("--catalogo", type=Path, help="otro catalogo; con uno plano (mode: plana) el audio va sin cifrar (documentacion/MUSICA_SIN_LLAVES.md)")
 
     pack_p = subparsers.add_parser("pack", help="Empaqueta canciones a un .zip portable")
     pack_p.add_argument("--mode", choices=("client", "overlay"), required=True)
@@ -1595,12 +1595,12 @@ def main() -> int:
     pack_p.add_argument("--source", type=Path)
     pack_p.add_argument("--ffmpeg", type=Path)
     pack_p.add_argument("--id", type=int, action="append", dest="ids", required=True)
-    pack_p.add_argument("--catalogo", type=Path, help="otro catalogo; con uno plano (mode: plana) el audio va sin cifrar (MUSICA_SIN_LLAVES.md)")
+    pack_p.add_argument("--catalogo", type=Path, help="otro catalogo; con uno plano (mode: plana) el audio va sin cifrar (documentacion/MUSICA_SIN_LLAVES.md)")
 
     inst_p = subparsers.add_parser("import-pack", help="Importa un paquete .zip portable en LoveRitmo-Server")
     inst_p.add_argument("--package", type=Path, required=True)
     inst_p.add_argument("--server", type=Path, default=default_server_root())
-    inst_p.add_argument("--catalogo", type=Path, help="otro catalogo; con uno plano (mode: plana) el audio va sin cifrar (MUSICA_SIN_LLAVES.md)")
+    inst_p.add_argument("--catalogo", type=Path, help="otro catalogo; con uno plano (mode: plana) el audio va sin cifrar (documentacion/MUSICA_SIN_LLAVES.md)")
 
     args = parser.parse_args()
     log_stderr = lambda msg: print(msg, file=sys.stderr)

@@ -1,4 +1,4 @@
-"""Teclas de juego elegidas (cliente/teclas.py, TECLAS.md): parche en memoria sin Frida.
+"""Teclas de juego elegidas (cliente/teclas.py, documentacion/TECLAS.md): parche en memoria sin Frida.
 
 Las de lectura de --teclas y de la tabla no necesitan nada. Las demas necesitan el LoveRitmo.exe original
 (LOVERITMO_EXE o client-firmado/) y pefile: sin ellos, se saltean. La que ejecuta el codigo parcheado

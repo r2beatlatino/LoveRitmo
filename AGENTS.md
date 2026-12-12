@@ -14,7 +14,7 @@ plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también
 
 - **Nada del juego en git**: ni audio, ni tablas extraídas, ni el exe ni imágenes. Tampoco datos personales: nombres,
   rutas locales, IPs públicas ni correos. Lo controlan `herramientas/audit_release.py` y
-  `pruebas/test_datos_personales.py`. Las llaves de música de Softnyx no existen (ver [MUSICA.md](MUSICA.md)); la de
+  `pruebas/test_datos_personales.py`. Las llaves de música de Softnyx no existen (ver [documentacion/MUSICA.md](documentacion/MUSICA.md)); la de
   laboratorio `LoveRitmoLab2026` sí es pública.
 - **`release-manifest.json`**: cada vez que se agrega o cambia un archivo versionado hay que regenerarlo. Lleva el
   sha256 del blob de git de cada archivo de `git ls-files` (sin él mismo), en orden, con 2 espacios de sangría y
@@ -37,6 +37,7 @@ plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también
 | `analisis/` | lo leído del ejecutable: paquetes, modos, render (`analisis/pantalla/mapa_render.md`) |
 | `pruebas/` | pruebas automáticas, con clientes simulados |
 | `despliegue/` | Docker, compose y `LEEME.md` de la plataforma |
+| `documentacion/` | toda la documentación por tema (tabla de abajo) |
 | `data/`, `evidence/`, `local-media/`, `client/` | generado en cada PC, **no se sube** |
 
 ## Documentos por tema
@@ -44,13 +45,13 @@ plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también
 | Tema | Documento |
 |---|---|
 | Qué funciona, requisitos, inicio rápido | [README.md](README.md) |
-| Montar y administrar el servidor, Docker, seguridad | [SERVIDOR.md](SERVIDOR.md), [despliegue/LEEME.md](despliegue/LEEME.md) |
-| **Música**: formato, llaves, importar, recuperar, publicar | [MUSICA.md](MUSICA.md) → [LLAVES_MUSICA.md](LLAVES_MUSICA.md), [MUSICA_SIN_LLAVES.md](MUSICA_SIN_LLAVES.md) |
-| Cualquier resolución y proporción (parche) | [PANTALLA_LIBRE.md](PANTALLA_LIBRE.md) |
-| Teclas de juego elegidas, como WASD (parche) | [TECLAS.md](TECLAS.md) |
-| Panel del Coordinador, GM y `.bots` | [PANEL.md](PANEL.md) |
-| Lo hecho / lo que falta / lo que falta probar | [HECHO.md](HECHO.md), [PENDIENTES.md](PENDIENTES.md), [PROBAR.md](PROBAR.md) |
-| Testers | [GUIA_TESTERS.md](GUIA_TESTERS.md) |
+| Montar y administrar el servidor, Docker, seguridad | [documentacion/SERVIDOR.md](documentacion/SERVIDOR.md), [despliegue/LEEME.md](despliegue/LEEME.md) |
+| **Música**: formato, llaves, importar, recuperar, publicar | [documentacion/MUSICA.md](documentacion/MUSICA.md) → [documentacion/LLAVES_MUSICA.md](documentacion/LLAVES_MUSICA.md), [documentacion/MUSICA_SIN_LLAVES.md](documentacion/MUSICA_SIN_LLAVES.md) |
+| Cualquier resolución y proporción (parche) | [documentacion/PANTALLA_LIBRE.md](documentacion/PANTALLA_LIBRE.md) |
+| Teclas de juego elegidas, como WASD (parche) | [documentacion/TECLAS.md](documentacion/TECLAS.md) |
+| Panel del Coordinador, GM y `.bots` | [documentacion/PANEL.md](documentacion/PANEL.md) |
+| Lo hecho / lo que falta / lo que falta probar | [documentacion/HECHO.md](documentacion/HECHO.md), [documentacion/PENDIENTES.md](documentacion/PENDIENTES.md), [documentacion/PROBAR.md](documentacion/PROBAR.md) |
+| Testers | [documentacion/GUIA_TESTERS.md](documentacion/GUIA_TESTERS.md) |
 
 ## Cómo se hace un parche en memoria
 
@@ -62,7 +63,7 @@ cambios** sin DLL:
    siguiente múltiplo de 64 KB.
 3. Se documenta en su `.md`, con direcciones, y se prueba con el emulador (unicorn) en `pruebas/`.
 
-Modelo: `cliente/pantalla_libre.py` + [PANTALLA_LIBRE.md](PANTALLA_LIBRE.md). Si un cambio de estos toca
+Modelo: `cliente/pantalla_libre.py` + [documentacion/PANTALLA_LIBRE.md](documentacion/PANTALLA_LIBRE.md). Si un cambio de estos toca
 `apply_lab_patch.py`, `pantalla_libre.py`, `teclas.py` o `musica_plana.py`, hay que avisar al launcher para que
 regenere su base.
 

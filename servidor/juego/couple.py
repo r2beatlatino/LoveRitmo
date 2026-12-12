@@ -1,6 +1,6 @@
 """Parejas (sistema nuevo, 272/273), nivel de pareja (2007/2008) y Colgante del destino (269/270/271).
 
-Formatos leidos de LoveRitmo.exe (9-dic-2026, analisis estatico). Ver SERVIDOR.md, seccion Parejas.
+Formatos leidos de LoveRitmo.exe (9-dic-2026, analisis estatico). Ver documentacion/SERVIDOR.md, seccion Parejas.
 
 Propuesta: 272/1 [1][u32 destino][char20] -> el servidor reenvia 273/1 al destino (49 bytes), que abre
 la ventana aceptar/rechazar. Respuesta 272/2 [2][u8 respuesta][u32 solicitante][char20][u32 yo][char20]:

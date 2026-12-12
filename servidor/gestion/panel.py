@@ -1,4 +1,4 @@
-"""Puerta HTTP interna del panel del Coordinador («contrato1», prefijo /interno/panel). Ver PANEL.md.
+"""Puerta HTTP interna del panel del Coordinador («contrato1», prefijo /interno/panel). Ver documentacion/PANEL.md.
 
 Corre en el mismo proceso y el mismo bucle de asyncio que el game server (solo la biblioteca estandar) para
 ver a los conectados y las salas y actuar sobre ellos. Se abre SOLO con las dos cosas:

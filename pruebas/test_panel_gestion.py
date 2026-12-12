@@ -86,7 +86,9 @@ class PanelTestCase(base.ServerTestCase):
         game = base.FakeClient(self.server)
         await game.connect(self.ports[1])
         await game.send(5, username.encode() + b"\0")
-        self.assertEqual(await game.receive(), (6, b"\x01\x00\x00"))
+        identificador, cuerpo = await game.receive()
+        # 6 = (1, genero, 0); el genero sale de las tablas de ropa si estan en data/ (con las del juego puede ser 1)
+        self.assertEqual((identificador, cuerpo[0], cuerpo[2], len(cuerpo)), (6, 1, 0, 3))
         if self.server.characters.get(self.accounts.connection.execute(
                 "SELECT id FROM accounts WHERE username = ?", (username,)).fetchone()[0]) is None:
             await game.send(11, character.encode().ljust(20, b"\0") + struct.pack("<5I", 1, 2, 3, 4, 5))

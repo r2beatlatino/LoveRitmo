@@ -1,4 +1,4 @@
-"""Musica sin llaves (MUSICA_SIN_LLAVES.md) y el sistema de llaves que reemplaza (LLAVES_MUSICA.md).
+"""Musica sin llaves (documentacion/MUSICA_SIN_LLAVES.md) y el sistema de llaves que reemplaza (documentacion/LLAVES_MUSICA.md).
 
 Sin el juego: Blowfish con las constantes de pi calculadas, armar/desarmar un Ogg de muestra con la llave de
 laboratorio, el catalogo con entradas planas y la herramienta. Con el LoveRitmo.exe original (LOVERITMO_EXE o

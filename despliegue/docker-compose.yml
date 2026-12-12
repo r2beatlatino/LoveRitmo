@@ -27,7 +27,7 @@ services:
       LR_CLAVE_PUBLICA: ${LR_CLAVE_PUBLICA:-}
       R2_CUENTAS_CLAVE_PUBLICA: ${R2_CUENTAS_CLAVE_PUBLICA:-}
       LR_PROXIES: ${LR_PROXIES:-}
-      # panel del Coordinador (PANEL.md): la puerta interna solo se abre con el puerto Y la ficha (secreta)
+      # panel del Coordinador (documentacion/PANEL.md): la puerta interna solo se abre con el puerto Y la ficha (secreta)
       LR_PUERTO_PANEL: ${LR_PUERTO_PANEL:-}
       LR_PANEL_ESCUCHA: ${LR_PANEL_ESCUCHA:-}
       R2_CUENTAS_FICHA_INTERNA: ${R2_CUENTAS_FICHA_INTERNA:-}

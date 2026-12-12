@@ -11,4 +11,4 @@ dentro eran de la carpeta temporal donde se hizo el análisis y ya no existen.
 
 Fuera de los modos, `../paquetes/vehiculos_mano_jardin_emociones.md` trata 2011, 98, 2034 y 2038, `../paquetes/jardin_de_flores.md`, el jardín de flores completo, `../paquetes/espectadores.md`, los espectadores de sala (grupo 1), `../paquetes/correo_y_regalos.md`, el correo y los regalos, `../paquetes/jardin_almacen.md`, el almacén del jardín al cosechar, `../paquetes/sala_expulsar_emociones.md`, `../paquetes/venta_y_deseos.md`, `../paquetes/ranking.md`, `../paquetes/amigo_secreto_premio.md`, `../paquetes/mensajero_gritos.md`, `../paquetes/eventos_y_boda.md`, `../paquetes/fam_guild.md` y `../paquetes/fam_nueva.md`.
 
-Lo ya hecho en el servidor está en `SERVIDOR.md` y `HECHO.md`; lo que falta, en `PENDIENTES.md`.
+Lo ya hecho en el servidor está en `documentacion/SERVIDOR.md` y `documentacion/HECHO.md`; lo que falta, en `documentacion/PENDIENTES.md`.

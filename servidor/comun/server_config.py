@@ -59,7 +59,7 @@ DEFAULTS = {
     "environment": "",
     "trusted_proxies": [],
     "enenos_public_key": "",
-    # Puerta interna del panel del Coordinador (servidor/gestion/panel.py, PANEL.md): 0 = cerrada. Solo para la
+    # Puerta interna del panel del Coordinador (servidor/gestion/panel.py, documentacion/PANEL.md): 0 = cerrada. Solo para la
     # red de adentro; ademas hace falta la ficha R2_CUENTAS_FICHA_INTERNA. "" = la misma IP que bind_address.
     "panel_port": 0,
     "panel_address": "",

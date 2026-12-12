@@ -1,6 +1,6 @@
 """Musica sin llaves: el cliente toca cada cancion leyendo un Ogg Vorbis COMPLETO y SIN CIFRAR del disco.
 
-Mapa completo y motivos en MUSICA_SIN_LLAVES.md; el sistema de llaves original, en LLAVES_MUSICA.md.
+Mapa completo y motivos en documentacion/MUSICA_SIN_LLAVES.md; el sistema de llaves original, en documentacion/LLAVES_MUSICA.md.
 
 Sin el parche, el cliente arma el audio asi (CState_CreateSoundSource_*, 0x817c27 / 0x817d52 / 0x817e68):
     ogg = Blowfish_dec(llave, encabezado[256] del 158) + Blowfish_dec(llave, snb[:0x300]) + snb[0x300:]

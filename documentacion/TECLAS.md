@@ -2,7 +2,7 @@
 
 El jugador elige en «Ajustes del juego» qué tecla hace **Izquierda, Arriba, Derecha, Abajo y Espacio**: flechas, letras A–Z, números 0–9 o Espacio, sin repetir. Las flechas y el Espacio originales **siguen andando**. Vale para todos los modos de notas: Classic (y los que lo usan), Nonstop, Jump, Audition y Monstruo.
 
-No hace falta Frida ni una DLL: son **datos** (11 sitios con sus bytes originales y una sección nueva, `.lrtecla`) que se escriben en el exe suspendido, igual que la pantalla libre. El código está en [`cliente/teclas.py`](cliente/teclas.py).
+No hace falta Frida ni una DLL: son **datos** (11 sitios con sus bytes originales y una sección nueva, `.lrtecla`) que se escriben en el exe suspendido, igual que la pantalla libre. El código está en [`cliente/teclas.py`](../cliente/teclas.py).
 
 ## Dónde lee el cliente las teclas de juego
 

@@ -24,7 +24,7 @@ El exe en disco no se toca: los cambios se escriben en memoria al arrancar.
 
 ## Cómo funciona
 
-El mapa completo del sistema de render (cámaras, pasadas a textura, capturas, cargas y transiciones, y las 370 lecturas del tamaño de pantalla) está en [`analisis/pantalla/mapa_render.md`](analisis/pantalla/mapa_render.md). El código está en [`cliente/pantalla_libre.py`](cliente/pantalla_libre.py): son unos 15 puntos de enganche y unas 85 ediciones, en lugar de los ~300 sitios del parche panorámico.
+El mapa completo del sistema de render (cámaras, pasadas a textura, capturas, cargas y transiciones, y las 370 lecturas del tamaño de pantalla) está en [`analisis/pantalla/mapa_render.md`](../analisis/pantalla/mapa_render.md). El código está en [`cliente/pantalla_libre.py`](../cliente/pantalla_libre.py): son unos 15 puntos de enganche y unas 85 ediciones, en lugar de los ~300 sitios del parche panorámico.
 
 | Gancho | Qué hace |
 |---|---|

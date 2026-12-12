@@ -1,5 +1,5 @@
 {
-  "_comentario": "Copia este archivo como server.json. Cambia public_address por la IP pública (o de VPN) que usarán tus jugadores. Abre login_port, game_port y canje_port (los tickets de entrada). Para Cuenta Eñeños: auth 'enenos' y guarda la clave pública del portero en enenos_jwks (ver SERVIDOR.md).",
+  "_comentario": "Copia este archivo como server.json. Cambia public_address por la IP pública (o de VPN) que usarán tus jugadores. Abre login_port, game_port y canje_port (los tickets de entrada). Para Cuenta Eñeños: auth 'enenos' y guarda la clave pública del portero en enenos_jwks (ver documentacion/SERVIDOR.md).",
   "mode": "public",
   "bind_address": "0.0.0.0",
   "public_address": "203.0.113.7",
