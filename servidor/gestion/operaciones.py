@@ -14,11 +14,13 @@ Cambios en vivo (si el jugador esta conectado):
     muestra al volver a entrar.
 Toda accion que cambia algo queda en auditoria.py con quien la pidio.
 """
+import os
 import sqlite3
 import struct
 import time
 
 from servidor.gestion.auditoria import Auditoria, limpio
+from servidor.gestion.permisos import Permisos
 from servidor.juego import rooms as rooms_module
 from servidor.juego import shout
 
@@ -68,6 +70,9 @@ class Gestion:
         self.auditoria = Auditoria(server.characters.connection, lambda *a, **k: server.event(*a, **k), clock)
         # Copia de seguridad antes de borrar un personaje: run() la conecta con las copias del servidor.
         self.copia = None
+        # Quien es GM en el chat: lo asigna el Coordinador (permisos.py); sin el, la lista gm_enenos.
+        config = getattr(server, "config", None) or {}
+        self.permisos = Permisos(config.get("permisos_url"), os.environ.get("R2_CUENTAS_FICHA_INTERNA"), config.get("enenos_game"))
 
     # --- ayudas ---------------------------------------------------------------------------------
     @property

@@ -76,4 +76,5 @@ regenere su base.
 - Con Cuenta Eñeños el exe entra con un **ticket de un solo uso** en `NetSetup.ini`: hay que canjear un pase nuevo
   antes de cada lanzamiento (si no, «Revise su contraseña»).
 - Los comandos de GM del chat empiezan con **punto** (`.bots 3`): la barra `/` la usa el juego para sus atajos.
-  Con Cuenta Eñeños sólo funcionan para los Eñeños ID de `gm_enenos` / `LR_GM_ENENOS`.
+  Con Cuenta Eñeños, quién es GM se asigna en el panel del Coordinador (el servidor le pregunta en `LR_PERMISOS_URL`);
+  `gm_enenos` / `LR_GM_ENENOS` es solo el respaldo del laboratorio sin Coordinador.

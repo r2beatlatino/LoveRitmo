@@ -15,7 +15,8 @@ registro, `comandos.py` el chat). Pruebas: `pruebas/test_panel_gestion.py`.
 | `LR_PUERTO_PANEL` | `panel_port` | puerto de la puerta. `0` o vacía = cerrada. Prod **16104**, prueba **17104** |
 | `R2_CUENTAS_FICHA_INTERNA` | — | la ficha compartida con el Coordinador (secreta). Sin ella no se abre |
 | `LR_PANEL_ESCUCHA` | `panel_address` | IP donde escucha (vacía = la de `LR_ESCUCHA`; en el contenedor, `0.0.0.0`) |
-| `LR_GM_ENENOS` | `gm_enenos` | Eñeños ID de los GM, separados por coma. Vacía = nadie |
+| `LR_PERMISOS_URL` | `permisos_url` | URL **interna** del servicio de cuentas del Coordinador: ahí se pregunta quién es GM en el chat (ver «El comando del chat») |
+| `LR_GM_ENENOS` | `gm_enenos` | solo **respaldo del laboratorio local sin Coordinador** (con `LR_PERMISOS_URL` no se usa): Eñeños ID de los GM, separados por coma. Vacía = nadie |
 
 Se abre solo con las dos primeras y en el proceso del game server (no en `--role login`). Es **solo para la
 red de adentro**: no va en `ports:` del compose (ver `despliegue/LEEME.md`). En el Coordinador:
@@ -93,8 +94,23 @@ la tabla `gestion_auditoria` de `characters.sqlite` (entra en las copias de segu
 
 ## El comando del chat
 
-Solo los GM (`LR_GM_ENENOS`; vacía = nadie). En el laboratorio local (un jugador, solo 127.0.0.1) el jugador
-es GM. Se escribe en el chat de la sala; **no llega al chat de los demás**: la respuesta es un mensaje de
+Solo los GM. **Quién es GM se asigna en el panel del Coordinador**, como cualquier permiso: con Cuenta Eñeños
+el servidor le pregunta al servicio de cuentas (`servidor/gestion/permisos.py`):
+
+```
+GET <LR_PERMISOS_URL>/cuentas/interno/permisos/<Eñeños ID>?juego=<loveritmo | loveritmo-prueba>
+X-Ficha-Interna: <R2_CUENTAS_FICHA_INTERNA>
+-> {"uid", "admin": bool, "acciones": [...]}
+```
+
+Puede usar `.bots` si `admin` es verdadero o si `"bots"` está en `acciones` (un 404 = no). La respuesta se
+guarda 60 s por persona (un permiso nuevo o quitado tarda hasta un minuto en notarse). El pedido corre en un
+hilo con 3 s como mucho: el juego no se frena. Si el Coordinador no responde, **nadie es GM** en ese momento y
+quien escribió el comando recibe «No se pudo comprobar el permiso, intente de nuevo».
+
+Sin `LR_PERMISOS_URL` (o sin la ficha) no hay a quién preguntar: queda de respaldo la lista fija
+`LR_GM_ENENOS` (vacía = nadie), pensada solo para el laboratorio local sin Coordinador. En el laboratorio
+local de un jugador (solo 127.0.0.1) el jugador es GM. Se escribe en el chat de la sala; **no llega al chat de los demás**: la respuesta es un mensaje de
 sistema («Sistema») solo para quien lo escribió. Quien no es GM recibe «Ese comando es solo para los GM.».
 
 ```

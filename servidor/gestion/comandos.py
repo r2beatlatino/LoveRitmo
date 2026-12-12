@@ -5,8 +5,11 @@
     .bots 0            saca todos los bots
     .bots 3 90         3 bots y todos con precision 90 (0 a 100: la probabilidad de un WOW por nota)
 
-Solo los GM: los Eñeños ID de gm_enenos (LR_GM_ENENOS; vacia = nadie). En el laboratorio local (un solo
-jugador, solo 127.0.0.1) el jugador es GM. El comando nunca llega al chat de los demas: la respuesta es un
+Solo los GM. Quien lo es se ASIGNA en el panel del Coordinador: con Cuenta Eñeños el servidor le pregunta
+(permisos.py; puede si es admin o tiene la accion «bots»). Si el Coordinador no responde, no es GM y recibe
+«No se pudo comprobar el permiso, intente de nuevo». Sin Coordinador (LR_PERMISOS_URL vacia) queda de respaldo
+la lista gm_enenos (LR_GM_ENENOS; vacia = nadie). En el laboratorio local (un solo jugador, solo 127.0.0.1)
+el jugador es GM. El comando nunca llega al chat de los demas: la respuesta es un
 mensaje de sistema solo para quien lo escribio (un 48 con el nombre «Sistema»). Las reglas de la sala son
 las mismas que las del panel (operaciones.Gestion.bots): sala de espera, modos con bots y puestos libres.
 """
@@ -40,22 +43,31 @@ def mensaje(texto, slot=0, group=0):
     return encode_chat(bytes((0, len(datos))) + datos, SISTEMA, slot, group)
 
 
-def es_gm(server, cuenta):
+async def es_gm(server, cuenta, accion="bots"):
+    """(True/False, aviso o None). El aviso es para quien lo pidio cuando no se pudo comprobar."""
     if not server.public:
-        return True
+        return True, None
     eid = server.gestion.enenos_de(cuenta)
-    return eid is not None and eid in set((server.config or {}).get("gm_enenos") or ())
+    if eid is None:
+        return False, None
+    permisos = getattr(server.gestion, "permisos", None)
+    if permisos is not None and permisos.activo:
+        return await permisos.puede(eid, accion)
+    # Sin Coordinador (laboratorio): la lista fija de respaldo.
+    return eid in set((server.config or {}).get("gm_enenos") or ()), None
 
 
 async def ejecutar(server, cuenta, body):
     """Corre el comando y devuelve el 48 de respuesta para quien lo escribio."""
     texto = texto_de(body) or ""
+    gm, aviso = await es_gm(server, cuenta)
+    # La sala se mira despues de preguntar al Coordinador: mientras tanto pudo cambiar.
     room = server.rooms.room_of(cuenta)
     seat = room.seat_of(cuenta) if room is not None else None
     slot, group = (seat.slot, seat.group) if seat is not None else (0, 0)
-    if not es_gm(server, cuenta):
-        server.event("gm_command_refused", account_id=cuenta, command=texto[:40])
-        return mensaje("Ese comando es solo para los GM.", slot, group)
+    if not gm:
+        server.event("gm_command_refused", account_id=cuenta, command=texto[:40], sin_respuesta=aviso is not None)
+        return mensaje(aviso or "Ese comando es solo para los GM.", slot, group)
     partes = texto.split()
     if room is None:
         return mensaje("Entre a una sala para usar .bots.", slot, group)

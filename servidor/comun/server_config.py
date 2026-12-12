@@ -63,7 +63,11 @@ DEFAULTS = {
     # red de adentro; ademas hace falta la ficha R2_CUENTAS_FICHA_INTERNA. "" = la misma IP que bind_address.
     "panel_port": 0,
     "panel_address": "",
-    # Eñeños ID de los GM: pueden usar los comandos del chat del juego (.bots). Vacia = nadie.
+    # Quien puede usar los comandos de GM del chat (.bots) se asigna en el panel del Coordinador: el servidor
+    # pregunta al servicio de cuentas (servidor/gestion/permisos.py) en permisos_url (red de adentro), con la ficha
+    # R2_CUENTAS_FICHA_INTERNA. "" = sin Coordinador.
+    "permisos_url": "",
+    # Respaldo solo para el laboratorio local SIN Coordinador: Eñeños ID de los GM. Vacia = nadie.
     "gm_enenos": [],
 }
 
@@ -85,6 +89,7 @@ ENVIRONMENT = (
     ("LR_PROXIES", "trusted_proxies", list),
     ("LR_PUERTO_PANEL", "panel_port", int),
     ("LR_PANEL_ESCUCHA", "panel_address", str),
+    ("LR_PERMISOS_URL", "permisos_url", str),
     ("LR_GM_ENENOS", "gm_enenos", list),
 )
 ENVIRONMENTS = ("", "prod", "prueba")
@@ -202,6 +207,11 @@ def validate(raw, environ=None):
     config["panel_address"] = (_address(config["panel_address"], "panel_address (LR_PANEL_ESCUCHA)")
                                if config["panel_address"].strip() else config["bind_address"])
     config["gm_enenos"] = _enenos_ids(config["gm_enenos"])
+    permisos = config["permisos_url"]
+    if (not isinstance(permisos, str) or len(permisos) > 200
+            or (permisos.strip() and not permisos.strip().startswith(("http://", "https://")))):
+        raise ValueError("permisos_url (LR_PERMISOS_URL): URL http:// o https:// del servicio de cuentas (red de adentro)")
+    config["permisos_url"] = permisos.strip().rstrip("/")
     if config["auth"] not in AUTH_MODES:
         raise ValueError("auth: usa 'local' o 'enenos'")
     if config["auth"] == "enenos" and config["mode"] != "public":

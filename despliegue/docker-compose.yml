@@ -31,7 +31,9 @@ services:
       LR_PUERTO_PANEL: ${LR_PUERTO_PANEL:-}
       LR_PANEL_ESCUCHA: ${LR_PANEL_ESCUCHA:-}
       R2_CUENTAS_FICHA_INTERNA: ${R2_CUENTAS_FICHA_INTERNA:-}
-      # Eñeños ID de los GM (comando /bots del chat), separados por coma. Vacío = nadie
+      # GM del chat (.bots): se asignan en el panel del Coordinador; el servidor pregunta al servicio de cuentas
+      # (URL interna, red de Docker). LR_GM_ENENOS es solo el respaldo del laboratorio sin Coordinador
+      LR_PERMISOS_URL: ${LR_PERMISOS_URL:-}
       LR_GM_ENENOS: ${LR_GM_ENENOS:-}
     ports:
       # login y juego: abiertos (el juego anuncia LR_IP_PUBLICA con estos mismos números)

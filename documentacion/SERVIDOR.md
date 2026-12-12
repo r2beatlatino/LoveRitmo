@@ -117,9 +117,10 @@ En la plataforma, el servidor corre en un contenedor Linux armado con `despliegu
   | `LR_ENTORNO` (`prod` o `prueba`) | `environment` |
   | `LR_PROXIES` (IPs o CIDR, separados por coma) | `trusted_proxies` |
   | `LR_PUERTO_PANEL`, `LR_PANEL_ESCUCHA` (y la ficha `R2_CUENTAS_FICHA_INTERNA`) | `panel_port`, `panel_address` |
-  | `LR_GM_ENENOS` (Eñeños ID, separados por coma) | `gm_enenos` |
+  | `LR_PERMISOS_URL` (URL interna del servicio de cuentas: a quién preguntarle quién es GM) | `permisos_url` |
+  | `LR_GM_ENENOS` (Eñeños ID, separados por coma; solo respaldo del laboratorio sin Coordinador) | `gm_enenos` |
 
-- **Panel del Coordinador y GM**: la puerta interna `/interno/panel` («contrato1») para gestionar jugadores (buscar, ficha, monedas, nivel, apodo, avisar, echar, borrar) y poner bots en una sala; los GM ponen bots con `.bots` en el chat. Todo en [PANEL.md](PANEL.md).
+- **Panel del Coordinador y GM**: la puerta interna `/interno/panel` («contrato1») para gestionar jugadores (buscar, ficha, monedas, nivel, apodo, avisar, echar, borrar) y poner bots en una sala; los GM (asignados en el panel del Coordinador) ponen bots con `.bots` en el chat. Todo en [PANEL.md](PANEL.md).
 
 - **Entorno**: con `prueba`, el pase que se acepta es el de `aud` `loveritmo-prueba` (salvo que `LR_PASE_JUEGO` diga otro). El canje acepta `/canje` y `/<aud>/canje` (lo mismo con `/info` y `/entrar`).
 - **Raíces**: `LR_TABLAS` es la carpeta (de solo lectura) con `levels.json`, `avatar-items.json`, `shop-items.json` y `.version`, `bots.json`, `music-catalog.json` y `songs.json`. `LR_ESTADO` es la carpeta de las bases (`accounts.sqlite`, `characters.sqlite`), sus copias (`backups/`) y la captura `login-layout.ndjson`; las rutas relativas de `server.json` (`data/...`) quedan dentro de ella.

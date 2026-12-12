@@ -24,6 +24,7 @@ from servidor import main as servidor_main
 from servidor.comun import server_config
 from servidor.comun.transport import read_packet
 from servidor.gestion.panel import Panel
+from servidor.gestion.permisos import Permisos
 from servidor.juego import rooms
 
 FICHA = "ficha-de-prueba-123"
@@ -416,15 +417,107 @@ class ComandoBotsTests(BotsTestCase):
         alice.close()
 
 
+class CoordinadorFalso:
+    """El servicio de cuentas del Coordinador (GET /cuentas/interno/permisos/<eid>?juego=...) en un hilo."""
+
+    def __init__(self, permisos):
+        import http.server
+        import threading
+        import urllib.parse
+        self.permisos, self.pedidos = permisos, []
+        falso = self
+
+        class Manejador(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                partes = urllib.parse.urlsplit(self.path)
+                falso.pedidos.append((partes.path, urllib.parse.parse_qs(partes.query), self.headers.get("X-Ficha-Interna")))
+                eid = partes.path.rsplit("/", 1)[-1]
+                datos = falso.permisos.get(int(eid)) if eid.isdigit() else None
+                if self.headers.get("X-Ficha-Interna") != FICHA or datos is None:
+                    codigo, cuerpo = 404, {"error": "No encontrado."}
+                else:
+                    codigo, cuerpo = 200, {"uid": f"u{eid}", **datos}
+                crudo = json.dumps(cuerpo).encode()
+                self.send_response(codigo)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(crudo)))
+                self.end_headers()
+                self.wfile.write(crudo)
+
+            def log_message(self, *args):
+                pass
+
+        self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Manejador)
+        self.base = f"http://127.0.0.1:{self.http.server_address[1]}"
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+
+    def cerrar(self):
+        self.http.shutdown()
+        self.http.server_close()
+
+
+class PermisosGmTests(BotsTestCase):
+    """Quien puede usar .bots lo asigna el Coordinador (servidor/gestion/permisos.py)."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.server.config["gm_enenos"] = ()   # la lista fija ya no decide: con Coordinador se le pregunta a el
+        self.coordinador = CoordinadorFalso({ALICE_EID: {"admin": True, "acciones": []},
+                                             BOB_EID: {"admin": False, "acciones": ["ver", "moneda"]}})
+        self.addCleanup(self.coordinador.cerrar)
+        self.server.gestion.permisos = Permisos(self.coordinador.base, FICHA, "loveritmo-prueba")
+
+    async def test_permisos_del_coordinador(self):
+        permisos = self.server.gestion.permisos
+        self.assertEqual(await permisos.puede(ALICE_EID, "bots"), (True, None))        # admin
+        self.assertEqual(await permisos.puede(BOB_EID, "bots"), (False, None))         # moderador sin «bots»
+        self.assertEqual(await permisos.puede(4242, "bots"), (False, None))            # el Coordinador no lo conoce (404)
+        ruta, query, ficha = self.coordinador.pedidos[0]
+        self.assertEqual((ruta, query, ficha), (f"/cuentas/interno/permisos/{ALICE_EID}", {"juego": ["loveritmo-prueba"]}, FICHA))
+        # Moderador al que le asignan «bots»: puede, pero la respuesta anterior queda 60 s en la cache.
+        self.coordinador.permisos[BOB_EID]["acciones"].append("bots")
+        pedidos = len(self.coordinador.pedidos)
+        self.assertEqual(await permisos.puede(BOB_EID, "bots"), (False, None))
+        self.assertEqual(len(self.coordinador.pedidos), pedidos)
+        permisos.cache.clear()
+        self.assertEqual(await permisos.puede(BOB_EID, "bots"), (True, None))
+        # Caido: no es GM y se avisa; el fallo no queda guardado como «no».
+        caido = Permisos("http://127.0.0.1:1", FICHA, "loveritmo", timeout=0.5)
+        self.assertEqual(await caido.puede(ALICE_EID, "bots"), (False, "No se pudo comprobar el permiso, intente de nuevo."))
+        # Sin URL o sin ficha no hay Coordinador: queda la lista de respaldo.
+        self.assertFalse(Permisos("", FICHA, "loveritmo").activo)
+        self.assertFalse(Permisos(self.coordinador.base, "", "loveritmo").activo)
+
+    async def test_bots_por_chat_segun_el_coordinador(self):
+        alice, bob = await self.two_players_in_a_room()
+        await alice.send(47, base.chat(".bots 1"))
+        mine = await base.drain_until(alice, lambda p: any(i == 48 for i, _ in p))
+        self.assertEqual(self.system(mine), ["Sala 1: de 0 a 1 bots, precisión 100."])
+        await base.drain(bob)
+        await bob.send(47, base.chat(".bots 2"))
+        self.assertEqual(self.system(await base.drain_until(bob, lambda p: any(i == 48 for i, _ in p))), ["Ese comando es solo para los GM."])
+        # El Coordinador se cae: ni el admin puede, y se le avisa.
+        self.server.gestion.permisos = Permisos("http://127.0.0.1:1", FICHA, "loveritmo", timeout=0.5)
+        await alice.send(47, base.chat(".bots 0"))
+        self.assertEqual(self.system(await base.drain_until(alice, lambda p: any(i == 48 for i, _ in p))),
+                         ["No se pudo comprobar el permiso, intente de nuevo."])
+        self.assertEqual(self.server.rooms.get(1).session.bot_count, 1)
+        alice.close()
+        bob.close()
+
+
 class ConfigPanelTests(unittest.TestCase):
     def test_variables_del_panel_y_los_gm(self):
         config = server_config.load_environment(platform_env(LR_PUERTO_PANEL="17104", LR_GM_ENENOS="10000231, 42;7"))
         self.assertEqual((config["panel_port"], config["panel_address"], config["gm_enenos"]), (17104, "127.0.0.1", (7, 42, 10000231)))
         self.assertEqual(server_config.load_environment(platform_env(LR_PANEL_ESCUCHA="0.0.0.0"))["panel_address"], "0.0.0.0")
         cerrado = server_config.load_environment(platform_env())
-        self.assertEqual((cerrado["panel_port"], cerrado["gm_enenos"]), (0, ()))
+        self.assertEqual((cerrado["panel_port"], cerrado["gm_enenos"], cerrado["permisos_url"]), (0, (), ""))
+        permisos = server_config.load_environment(platform_env(LR_PERMISOS_URL="http://cuentas:8080/"))
+        self.assertEqual(permisos["permisos_url"], "http://cuentas:8080")
         for malo in ({"LR_PUERTO_PANEL": "80"}, {"LR_PUERTO_PANEL": "16101"}, {"LR_PUERTO_PANEL": "panel"},
-                     {"LR_GM_ENENOS": "ana"}, {"LR_GM_ENENOS": "0"}, {"LR_PANEL_ESCUCHA": "interno"}):
+                     {"LR_GM_ENENOS": "ana"}, {"LR_GM_ENENOS": "0"}, {"LR_PANEL_ESCUCHA": "interno"},
+                     {"LR_PERMISOS_URL": "cuentas:8080"}):
             with self.subTest(malo=malo), self.assertRaises(ValueError):
                 server_config.load_environment(platform_env(**malo))
 
