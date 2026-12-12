@@ -1,4 +1,4 @@
-"""Contador de FPS para Love Ritmo: lo muestra en el titulo de la ventana ("Love Ritmo - 165 FPS").
+"""Contador de FPS para Love Ritmo: lo muestra en el titulo de la ventana ("Love Bit - 165 FPS").
 
 Cuenta los cuadros que el juego entrega a la placa: cada uno pasa por una llamada de presentacion del
 kernel grafico en win32u.dll (en esta PC, NtDxgkSubmitPresentToHwQueue; segun el driver puede ser
@@ -41,7 +41,7 @@ setInterval(() => {
   const fps = nombre ? Math.round(cuenta[nombre] * 1000 / ms) : 0;
   const peorMs = nombre ? (peor[nombre] || 0) : 0;
   if (ventana.isNull()) ventana = FindWindowW(clase, ptr(0));
-  if (!ventana.isNull()) SetWindowTextW(ventana, Memory.allocUtf16String('Love Ritmo - ' + fps + ' FPS  (peor cuadro ' + peorMs + ' ms)'));
+  if (!ventana.isNull()) SetWindowTextW(ventana, Memory.allocUtf16String('Love Bit - ' + fps + ' FPS  (peor cuadro ' + peorMs + ' ms)'));
   send({fps: fps, peor_ms: peorMs, via: nombre, t: ahora});
   for (const k in cuenta) cuenta[k] = 0;
   peor = {}; inicio = ahora;

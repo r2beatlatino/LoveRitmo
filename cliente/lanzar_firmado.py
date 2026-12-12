@@ -169,7 +169,7 @@ def sin_bordes(pid, ancho, alto, espera=60):
             dueno = w.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(dueno))
             if dueno.value == pid and u.IsWindowVisible(h):
                 b = ctypes.create_unicode_buffer(64); u.GetWindowTextW(h, b, 64)
-                if b.value.startswith("Love Ritmo"):
+                if b.value.startswith(("Love Bit", "Love Ritmo")):
                     hallada.append(h)
             return True
         u.EnumWindows(EnumProc(visitar), 0)
