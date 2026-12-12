@@ -27,7 +27,7 @@ TOPE_LINEA = 8 * 1024
 TOPE_CABECERAS = 64
 TOPE_CABECERAS_BYTES = 16 * 1024
 TIMEOUT_LECTURA = 10.0
-ACCIONES = ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots"]
+ACCIONES = ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots", "item/dar", "item/quitar"]
 RAZON = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 409: "Conflict",
          413: "Payload Too Large", 500: "Internal Server Error", 503: "Service Unavailable"}
 NO_ENCONTRADO = 404, {"error": "No encontrado."}
@@ -73,6 +73,8 @@ class Panel:
                     return 200, g.salas()
                 if ruta == "buscar":
                     return 200, g.buscar((query.get("q") or [""])[0])
+                if ruta == "catalogo":
+                    return 200, g.catalogo(*((query.get(k) or [None])[0] for k in ("q", "parte", "id")))
                 if ruta.startswith("ficha/") and ruta.count("/") == 1:
                     return 200, g.ficha(ruta[len("ficha/"):])
                 return NO_ENCONTRADO
@@ -103,6 +105,14 @@ class Panel:
                 return 200, await g.borrar(datos.get("id"), datos.get("confirmar"), quien)
             if ruta == "bots":
                 return 200, await g.bots(datos.get("sala"), datos.get("cantidad"), datos.get("precision"), quien)
+            if ruta == "item/dar":
+                return 200, await g.item_dar(datos.get("id"), datos.get("item_sn"), datos.get("dias"), quien)
+            if ruta == "item/quitar":
+                return 200, await g.item_quitar(datos.get("id"), datos.get("uid"), quien)
+            if ruta == "ropa/poner":
+                return 200, await g.ropa_poner(datos.get("id"), datos.get("uids"), quien)
+            if ruta == "cuerpo":
+                return 200, await g.cuerpo(datos.get("id"), datos.get("forma"), quien)
             return NO_ENCONTRADO
         except GestionError as error:
             return error.codigo, {"error": error.texto}

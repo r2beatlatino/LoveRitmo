@@ -1,7 +1,7 @@
 """Quien puede usar los comandos de GM del chat (.bots): se ASIGNA en el panel del Coordinador.
 
 Con Cuenta Eñeños el servidor le pregunta al servicio de cuentas (red de adentro):
-    GET <LR_PERMISOS_URL>/cuentas/interno/permisos/<Eñeños ID>?juego=<enenos_game>
+    GET <R2_CUENTAS_URL o LR_PERMISOS_URL>/cuentas/interno/permisos/<Eñeños ID>?juego=<enenos_game>
     X-Ficha-Interna: <R2_CUENTAS_FICHA_INTERNA>
     -> {"uid", "admin": bool, "acciones": [...]}
 Puede usar un comando si `admin` es verdadero o si su accion (`bots`) esta en `acciones`.
@@ -10,7 +10,7 @@ Puede usar un comando si `admin` es verdadero o si su accion (`bots`) esta en `a
 - Si el Coordinador no responde (o responde algo que no se entiende) NO es GM, y quien lo pidio recibe
   «No se pudo comprobar el permiso, intente de nuevo». Ese fallo se recuerda solo unos segundos.
 - El pedido corre en un hilo con un tiempo maximo corto: el bucle del juego no se frena.
-- Sin LR_PERMISOS_URL o sin la ficha no hay Coordinador: queda la lista fija gm_enenos (LR_GM_ENENOS),
+- Sin R2_CUENTAS_URL / LR_PERMISOS_URL o sin la ficha no hay Coordinador: queda la lista fija gm_enenos (LR_GM_ENENOS),
   solo como respaldo para el laboratorio local.
 """
 import asyncio

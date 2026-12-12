@@ -7,7 +7,7 @@
 
 Solo los GM. Quien lo es se ASIGNA en el panel del Coordinador: con Cuenta Eñeños el servidor le pregunta
 (permisos.py; puede si es admin o tiene la accion «bots»). Si el Coordinador no responde, no es GM y recibe
-«No se pudo comprobar el permiso, intente de nuevo». Sin Coordinador (LR_PERMISOS_URL vacia) queda de respaldo
+«No se pudo comprobar el permiso, intente de nuevo». Sin Coordinador (R2_CUENTAS_URL vacia) queda de respaldo
 la lista gm_enenos (LR_GM_ENENOS; vacia = nadie). En el laboratorio local (un solo jugador, solo 127.0.0.1)
 el jugador es GM. El comando nunca llega al chat de los demas: la respuesta es un
 mensaje de sistema solo para quien lo escribio (un 48 con el nombre «Sistema»). Las reglas de la sala son

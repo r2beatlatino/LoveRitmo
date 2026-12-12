@@ -32,7 +32,9 @@ services:
       LR_PANEL_ESCUCHA: ${LR_PANEL_ESCUCHA:-}
       R2_CUENTAS_FICHA_INTERNA: ${R2_CUENTAS_FICHA_INTERNA:-}
       # GM del chat (.bots): se asignan en el panel del Coordinador; el servidor pregunta al servicio de cuentas
-      # (URL interna, red de Docker). LR_GM_ENENOS es solo el respaldo del laboratorio sin Coordinador
+      # (URL interna, red de Docker; en el compose del Coordinador, http://cuentas:48195). LR_PERMISOS_URL es su
+      # alias. LR_GM_ENENOS es solo el respaldo del laboratorio sin Coordinador
+      R2_CUENTAS_URL: ${R2_CUENTAS_URL:-}
       LR_PERMISOS_URL: ${LR_PERMISOS_URL:-}
       LR_GM_ENENOS: ${LR_GM_ENENOS:-}
     ports:
@@ -42,7 +44,7 @@ services:
       # canje: solo dentro de la máquina; afuera va detrás de HTTPS (el ticket es un secreto)
       - "127.0.0.1:${LR_PUERTO_CANJE:-16103}:${LR_PUERTO_CANJE:-16103}"
       # panel del Coordinador (LR_PUERTO_PANEL, 16104 / 17104): NUNCA se publica a internet. El Coordinador
-      # entra por la red de Docker (http://loveritmo-prod:16104/interno/panel, ver despliegue/LEEME.md). Si no
+      # entra por la red de Docker (http://loveritmo:16104/interno/panel, ver despliegue/LEEME.md). Si no
       # comparte red con este contenedor, publicarlo SOLO en el puente de Docker, nunca en 0.0.0.0:
       # - "172.17.0.1:${LR_PUERTO_PANEL}:${LR_PUERTO_PANEL}"
     volumes:

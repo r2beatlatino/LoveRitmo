@@ -1,5 +1,5 @@
 """Lo que el equipo puede hacer con el servidor en marcha: mirar, avisar, echar, cambiar monedas, nivel y
-apodo, borrar un personaje y poner o sacar bots en una sala. Lo usan el panel del Coordinador (panel.py)
+apodo, borrar un personaje, poner o sacar bots en una sala y manejar la ropa (ropa.py). Lo usan el panel del Coordinador (panel.py)
 y los comandos de GM del chat del juego (comandos.py).
 
 Identificadores: el `id` de un personaje es el numero de su cuenta en este servidor (un personaje por
@@ -21,6 +21,7 @@ import time
 
 from servidor.gestion.auditoria import Auditoria, limpio
 from servidor.gestion.permisos import Permisos
+from servidor.gestion.ropa import Ropa
 from servidor.juego import rooms as rooms_module
 from servidor.juego import shout
 
@@ -61,7 +62,7 @@ def entero(valor, nombre, minimo=None, maximo=None):
     return valor
 
 
-class Gestion:
+class Gestion(Ropa):
     def __init__(self, server, version="", clock=time.time):
         self.server = server
         self.version = version
@@ -239,11 +240,16 @@ class Gestion:
             ]
             monedas = {mid: p[campo] for mid, _, campo in MONEDAS}
             datos["apariencia"] = apariencia
+            try:
+                datos["inventario"] = self.inventario(cuenta)
+            except (OSError, ValueError, KeyError):
+                datos["inventario"] = []
         if conectado:
             campos.append({"nombre": "Ubicación", "valor": self.donde(cuenta)})
         hasta = getattr(self.accounts, "banned_until", None)
         if hasta is not None:
             datos["baneado"] = hasta(cuenta) > self.clock()
+        datos.setdefault("inventario", [])
         datos.update(campos=campos, monedas=monedas, movimientos=self.auditoria.de(cuenta))
         return datos
 

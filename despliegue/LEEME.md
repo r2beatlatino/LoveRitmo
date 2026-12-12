@@ -47,8 +47,8 @@ curl http://127.0.0.1:16103/salud
 | `LR_PUERTO_PANEL` | `panel_port` | puerta interna del panel del Coordinador: **16104** prod, **17104** prueba (vacío = cerrada) |
 | `R2_CUENTAS_FICHA_INTERNA` | — | la ficha (secreta) que comparte con el Coordinador; sin ella la puerta no se abre |
 | `LR_PANEL_ESCUCHA` | `panel_address` | IP de la puerta (vacía = la de `LR_ESCUCHA`, `0.0.0.0` en el contenedor) |
-| `LR_PERMISOS_URL` | `permisos_url` | URL **interna** del servicio de cuentas del Coordinador (red de Docker, `http://<contenedor-de-cuentas>:<puerto>`): quién es GM en el chat (`.bots`) se asigna en el panel y el servidor le pregunta ahí (`GET …/cuentas/interno/permisos/<Eñeños ID>?juego=…`, con la ficha) |
-| `LR_GM_ENENOS` | `gm_enenos` | **solo respaldo del laboratorio local sin Coordinador** (con `LR_PERMISOS_URL` no se usa): Eñeños ID de los GM, separados por coma. Vacío = nadie |
+| `R2_CUENTAS_URL` (alias `LR_PERMISOS_URL`) | `permisos_url` | URL **interna** del servicio de cuentas del Coordinador (red de Docker; en el compose del Coordinador, `http://cuentas:48195`): quién es GM en el chat (`.bots`) se asigna en el panel y el servidor le pregunta ahí (`GET …/cuentas/interno/permisos/<Eñeños ID>?juego=…`, con la ficha) |
+| `LR_GM_ENENOS` | `gm_enenos` | **solo respaldo del laboratorio local sin Coordinador** (con `R2_CUENTAS_URL` no se usa): Eñeños ID de los GM, separados por coma. Vacío = nadie |
 
 ## Afuera
 
@@ -64,14 +64,17 @@ curl http://127.0.0.1:16103/salud
   por minuto y los bloqueos. El juego entra por IPv4: el jugador tiene que llegar al canje por IPv4.
 - El servidor de música (16180) no se abre en un contenedor: cada jugador usa su copia local.
 - El **panel del Coordinador** (16104 / 17104, `documentacion/PANEL.md`) es solo de la red de adentro: **no va en `ports:`**
-  ni en el firewall. El Coordinador entra por la red de Docker: con los dos contenedores en una red común
-  (`docker network connect <red-del-coordinador> loveritmo-prod`) la dirección es
-  `http://loveritmo-prod:16104/interno/panel` (prueba: `http://loveritmo-prueba:17104/interno/panel`), y en el
-  Coordinador `R2_PANEL_GESTION=…;loveritmo=contrato1:http://loveritmo-prod:16104/interno/panel`. Si no comparten
+  ni en el firewall. El Coordinador entra por la red de Docker: en su compose los servicios se llaman
+  **`loveritmo`** y **`loveritmo-prueba`**, así que la dirección es `http://loveritmo:16104/interno/panel` (prueba:
+  `http://loveritmo-prueba:17104/interno/panel`) y en el Coordinador
+  `R2_PANEL_GESTION=…;loveritmo=contrato1:http://loveritmo:16104/interno/panel;loveritmo-prueba=contrato1:http://loveritmo-prueba:17104/interno/panel`.
+  Con este compose, el contenedor se puede sumar a la red del Coordinador con
+  `docker network connect --alias loveritmo <red-del-coordinador> loveritmo-prod`. Si no comparten
   red, se publica solo en el puente de Docker (`172.17.0.1:16104:16104`, comentado en el compose), nunca en
   `0.0.0.0`. Sin `R2_CUENTAS_FICHA_INTERNA` la puerta no se abre; con una ficha equivocada responde 404.
 - Al revés, para saber quién es GM en el chat el servidor le pregunta al **servicio de cuentas** por la misma red
-  de adentro (`LR_PERMISOS_URL`, con la ficha `R2_CUENTAS_FICHA_INTERNA`): el contenedor tiene que poder llegar a él.
+  de adentro (`R2_CUENTAS_URL`, en el compose del Coordinador `http://cuentas:48195`, con la ficha
+  `R2_CUENTAS_FICHA_INTERNA`): el contenedor tiene que poder llegar a él.
   Si no responde, nadie es GM en ese momento (el jugador recibe «No se pudo comprobar el permiso, intente de nuevo»).
 
 ## Administrar cuentas

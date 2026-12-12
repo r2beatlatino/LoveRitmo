@@ -2,11 +2,11 @@
 
 El servidor abre una **puerta interna** con el contrato común de los juegos nuevos («contrato1»,
 `documentacion/CONTRATO_PANEL.md` del Coordinador): prefijo `/interno/panel`. Con ella el equipo gestiona a
-los jugadores de prod y de prueba desde el panel (lo que hacía a mano la pestaña Perfiles del lanzador), y
-los GM pueden poner bots en una sala desde el panel o con `.bots` en el chat del juego.
+los jugadores de prod y de prueba desde el panel (lo que hacía a mano la pestaña Perfiles del lanzador, ropa
+incluida), y los GM pueden poner bots en una sala desde el panel o con `.bots` en el chat del juego.
 
-El código: `servidor/gestion/` (`panel.py` la puerta, `operaciones.py` las acciones, `auditoria.py` el
-registro, `comandos.py` el chat). Pruebas: `pruebas/test_panel_gestion.py`.
+El código: `servidor/gestion/` (`panel.py` la puerta, `operaciones.py` las acciones, `ropa.py` la ropa,
+`auditoria.py` el registro, `comandos.py` el chat y `permisos.py` quién es GM). Pruebas: `pruebas/test_panel_gestion.py`.
 
 ## Cómo se abre
 
@@ -15,17 +15,19 @@ registro, `comandos.py` el chat). Pruebas: `pruebas/test_panel_gestion.py`.
 | `LR_PUERTO_PANEL` | `panel_port` | puerto de la puerta. `0` o vacía = cerrada. Prod **16104**, prueba **17104** |
 | `R2_CUENTAS_FICHA_INTERNA` | — | la ficha compartida con el Coordinador (secreta). Sin ella no se abre |
 | `LR_PANEL_ESCUCHA` | `panel_address` | IP donde escucha (vacía = la de `LR_ESCUCHA`; en el contenedor, `0.0.0.0`) |
-| `LR_PERMISOS_URL` | `permisos_url` | URL **interna** del servicio de cuentas del Coordinador: ahí se pregunta quién es GM en el chat (ver «El comando del chat») |
-| `LR_GM_ENENOS` | `gm_enenos` | solo **respaldo del laboratorio local sin Coordinador** (con `LR_PERMISOS_URL` no se usa): Eñeños ID de los GM, separados por coma. Vacía = nadie |
+| `R2_CUENTAS_URL` (o su alias `LR_PERMISOS_URL`; gana `R2_CUENTAS_URL`) | `permisos_url` | URL **interna** del servicio de cuentas del Coordinador (en su compose, `http://cuentas:48195`): ahí se pregunta quién es GM en el chat (ver «El comando del chat») |
+| `LR_GM_ENENOS` | `gm_enenos` | solo **respaldo del laboratorio local sin Coordinador** (con `R2_CUENTAS_URL` no se usa): Eñeños ID de los GM, separados por coma. Vacía = nadie |
 
 Se abre solo con las dos primeras y en el proceso del game server (no en `--role login`). Es **solo para la
 red de adentro**: no va en `ports:` del compose (ver `despliegue/LEEME.md`). En el Coordinador:
 
 ```
-R2_PANEL_GESTION=…;loveritmo=contrato1:http://loveritmo-prod:16104/interno/panel;loveritmo-prueba=contrato1:http://loveritmo-prueba:17104/interno/panel
+R2_PANEL_GESTION=…;loveritmo=contrato1:http://loveritmo:16104/interno/panel;loveritmo-prueba=contrato1:http://loveritmo-prueba:17104/interno/panel
 ```
 
-(el pase de cada juego es el id del catálogo del Coordinador; los nombres de arriba son los contenedores).
+(el pase de cada juego es el id del catálogo del Coordinador; `loveritmo` y `loveritmo-prueba` son los
+servicios de Docker del compose del Coordinador). En sentido contrario, el compose del Coordinador le da a los
+dos servicios `R2_CUENTAS_URL: "http://cuentas:48195"`: ahí se pregunta quién es GM (ver «El comando del chat»).
 
 ## Seguridad
 
@@ -45,11 +47,11 @@ R2_PANEL_GESTION=…;loveritmo=contrato1:http://loveritmo-prod:16104/interno/pan
 
 | método y ruta | respuesta |
 |---|---|
-| `GET capacidades` | `{"juego": "loveritmo", "version": 1, "acciones": ["ver","aviso","echar","moneda","nivel","apodo","borrar","bots"], "monedas": [{"id","nombre"}], "entorno": "live"\|"test"}` (prod = `live`) |
+| `GET capacidades` | `{"juego": "loveritmo", "version": 1, "acciones": ["ver","aviso","echar","moneda","nivel","apodo","borrar","bots","item/dar","item/quitar"], "monedas": [{"id","nombre"}], "entorno": "live"\|"test"}` (prod = `live`) |
 | `GET salud` | `{"en_linea": true, "jugando": n, "detalle": [{"nombre","valor"}]}`: versión, entorno, salas abiertas y en partida, bots en salas, tiempo activo |
 | `GET conectados` | `{"filas": [{"id","nick","enenos_id","donde","desde","ip"}]}`. `donde`: `lobby`, `sala 3`, `sala 3 (jugando)`, `sala 3 (mirando)` |
 | `GET buscar?q=` | `{"filas": [{"id","nick","enenos_id","conectado","resumen"}]}`: apodo (parte, sin mayúsculas), id del juego o Eñeños ID (`10000231`, `e10000231` o `#10000231`). Tope 50. Las cuentas Eñeños sin personaje también salen («Sin personaje») |
-| `GET ficha/<id>` | `{"id","nick","enenos_id","conectado","baneado","campos": [{"nombre","valor"}], "monedas": {…}, "apariencia": {"cuerpo","sexo","prendas": [{"parte","id"}]}, "movimientos": [{"cuando","que","quien"}]}`. Campos: nivel, experiencia, cuerpo, ropa puesta, títulos, pareja, Fam y ubicación |
+| `GET ficha/<id>` | `{"id","nick","enenos_id","conectado","baneado","campos": [{"nombre","valor"}], "monedas": {…}, "apariencia": {"cuerpo","sexo","prendas": [{"parte","id"}]}, "inventario": [{"uid","item_sn","nombre","parte","puesto","vence"?}], "movimientos": [{"cuando","que","quien"}]}`. Campos: nivel, experiencia, cuerpo, ropa puesta, títulos, pareja, Fam y ubicación. `inventario`: ver [La ropa](#la-ropa) (`[]` sin personaje) |
 | `POST aviso {texto, a: "todos"\|"uno", id?}` | `{"ok": true, "llego_a": n}`. Sale como el rótulo grande del altavoz con el nombre «Aviso» (120 bytes) |
 | `POST echar {id, motivo?}` | `{"ok": true}`; 404 si no está conectado. Corta la conexión y vence su sesión: para volver tiene que pasar otra vez por el lanzador |
 | `POST moneda {id, moneda, cantidad}` | `{"ok": true, "antes", "despues", "en_vivo", "nota"?, "nivel"?}`. Suma o resta; **nunca deja negativo** (400) ni pasa de 2 147 483 647 |
@@ -74,6 +76,47 @@ espera** (no en plena partida), en un modo donde los bots juegan (1, 2, 6, 7, 8,
 ropa y nivel salen de `bots.json` (las cinco fichas del lanzador). En el servidor público las salas se siguen
 creando sin bots: solo los pone un GM o el panel.
 
+## La ropa
+
+Lo que hacía la sección «Cosméticos» de la pestaña Perfiles del lanzador (género y cuerpo, cada prenda de todo el
+catálogo con buscador, conjunto completo y accesorios), ahora para cualquier personaje y con el servidor en
+marcha. Las mismas tablas que el juego: `shop-items.json` y `avatar-items.json` (catálogo), `character_shop_items`
+(lo que tiene) y `character_equipped` / `character_equipment_extra` (lo puesto, lo mismo que guarda el 109).
+
+**`parte`** (en el catálogo y el inventario): `Head` (pelo), `Face` (rostro), `Tunic` (torso), `Pants`
+(pantalón), `Shoes` (calzado), `Fullset` (conjunto completo) o `Accesorio`.
+
+**`ficha.inventario`**: `[{"uid","item_sn","nombre","parte","puesto","vence"?}]`, todo lo que es ropa, accesorio o
+conjunto (también las cinco prendas de creación). `puesto`: lo lleva puesto ahora (lo que ve el juego). `vence`:
+**segundos desde 1970** (hora Unix), solo si vence; sin `vence` es permanente. `uid` es lo que reciben
+`item/quitar` y `ropa/poner`.
+
+**`item_sn` es el número del panel, único entre las tres clases.** En el juego cada tabla tiene sus propios
+números (el accesorio 110 y la prenda 110 son cosas distintas, y pasa con casi todos los accesorios y
+conjuntos), así que el panel usa: **ropa = su número tal cual** (1 a 999 999), **accesorio = 7 000 000 + su
+número**, **conjunto = 9 000 000 + su número**. El catálogo y el inventario ya lo dan así y `item/dar` lo
+recibe así: el Coordinador solo tiene que devolver el `item_sn` de la fila. Buscar por número encuentra las
+dos formas (`110` da la prenda 110 y el accesorio 7000110).
+
+| método y ruta | qué hace | respuesta | acción |
+|---|---|---|---|
+| `GET catalogo?q=&parte=&id=` | busca en todo el catálogo de ropa, accesorios y conjuntos por parte del nombre (sin mayúsculas) o por número (`110` o `#110`; el número exacto sale primero). `parte` filtra (opcional). Con `id`, solo lo que ese personaje puede usar (su género y sus cuerpos). Tope 50 | `{"filas": [{"item_sn","nombre","parte","genero","cuerpo"}]}`. `genero`: `"m"`, `"f"` o `null` (cualquiera); `cuerpo`: `"Form_00_Male"`… (como `apariencia.cuerpo` de la ficha) o `null` (cualquiera) | `ver` |
+| `POST item/dar {id, item_sn, dias?}` | le da la prenda, el accesorio o el conjunto. `dias` (1 a 3650) ausente = permanente. 400 si no existe, no es ropa o no es de su género o cuerpo; 409 si ya lo tiene permanente o el inventario de esa clase está lleno (250) | `{"ok", "uid", "en_vivo", "nota"?}` | `item/dar` |
+| `POST item/quitar {id, uid}` | le saca un objeto del inventario. Si lo tenía puesto, en esa parte vuelve la prenda de creación (o la básica del cuerpo que lleva); un conjunto o accesorio puesto se saca de lo puesto. Las cinco prendas de creación y la ropa básica de un cuerpo comprado **no se quitan** (409): así nunca queda sin una prenda de cada parte. Tampoco un anillo de pareja (409). 404 si no lo tiene | `{"ok", "en_vivo", "nota"?}` | `item/quitar` |
+| `POST ropa/poner {id, uids: [...]}` | lo viste con objetos que **ya tiene**. Cada prenda reemplaza a la de su parte; un conjunto, al conjunto; un accesorio se suma y reemplaza al que esté en la misma ubicación (p. ej. dos lentes). Lo demás sigue puesto si sirve con ese cuerpo. Prendas de un cuerpo comprado cambian de cuerpo. Se valida con las mismas reglas que el 109 del juego (parte, género, cuerpo); 400 si algo no vale | `{"ok", "puestos": [uids], "en_vivo": false, "nota"?}` | `item/dar` |
+| `POST cuerpo {id, forma}` | cambia el género y el cuerpo con que se creó: `forma` = `Form_00_Male`, `Form_00_Female`, `Form_01_Male`… (las que tienen ropa básica). Le pone las cinco prendas básicas de ese cuerpo, como la pantalla de creación. Ver las condiciones abajo | `{"ok", "antes", "despues", "en_vivo": false}` | `apodo` |
+
+**Género y cuerpo (`cuerpo`)**: es seguro solo con estas condiciones, y si no se cumplen responde 409 con el
+motivo:
+- **desconectado** (el juego guarda el cuerpo al entrar);
+- si cambia el **género**, sin pareja ni anillo de pareja (las parejas y bodas dependen del género);
+- **sin objetos que con el cuerpo nuevo no podría usar** (ropa, conjuntos o accesorios de otro cuerpo o
+  género): el 409 dice cuántos y sus uids, para quitarlos antes con `item/quitar`. Así nunca queda ropa
+  incompatible (la ropa de otro cuerpo el juego la esconde, y un conjunto o accesorio de otro género saldría en
+  el inventario sin poder ponerse).
+Lo puesto vuelve a las prendas básicas del cuerpo nuevo (como al crear el personaje). Los cuerpos comprados
+en la tienda (objetos generales) se siguen eligiendo en el juego.
+
 ## Cambios en vivo
 
 | qué | si el jugador está conectado |
@@ -82,11 +125,15 @@ creando sin bots: solo los pone un GM o el panel.
 | experiencia | si **suma** y el jugador está en la sala de espera, la ve al momento (el 254 de la caja de la suerte). Si no, queda guardada: `nota` «se verá al volver a entrar» |
 | nivel, apodo | quedan guardados al momento (la próxima canción y los premios ya parten de ellos; la sala actualiza su nivel), pero el juego los muestra **al volver a entrar**: `nota` |
 | aviso, echar, bots | al momento |
-| borrar | solo desconectado |
+| `item/dar` | **al momento**: el 2006 (`NetComponent_ListenAddInventoryItem`, receptor global 0x005d72a6, el que ya entrega los anillos) le mete el objeto en el inventario: `en_vivo: true` |
+| `item/quitar` de algo que **no** tiene puesto | **al momento**: el 128 (`SC_ITEM_DELETE <1,1,tipo,uid>`, receptor 0x0046ab46, el mismo borrado que la venta): `en_vivo: true` |
+| `item/quitar` de algo puesto, `ropa/poner` | quedan guardados al momento, pero el juego no tiene un paquete conocido que le cambie la ropa puesta al propio jugador: `nota` «Quedó guardado: se verá al volver a entrar.» (si en el juego guarda otro conjunto antes de salir, gana el suyo) |
+| `cuerpo`, borrar | solo desconectado |
 
 ## Auditoría
 
-Cada acción que cambia algo (aviso, echar, moneda, nivel, apodo, borrar y bots, por panel o por chat) queda en
+Cada acción que cambia algo (aviso, echar, moneda, nivel, apodo, borrar, bots, `item/dar`, `item/quitar`,
+`ropa/poner` y `cuerpo`, por panel o por chat) queda en
 la tabla `gestion_auditoria` de `characters.sqlite` (entra en las copias de seguridad) con cuándo, **quién**
 (`X-Coordinador-Quien`, o `gm:<Eñeños ID>` desde el chat), el origen (`panel`/`chat`), la cuenta y qué cambió
 (antes y después). También sale en el registro del servidor (evento `gestion`). La ficha muestra los últimos
@@ -98,17 +145,18 @@ Solo los GM. **Quién es GM se asigna en el panel del Coordinador**, como cualqu
 el servidor le pregunta al servicio de cuentas (`servidor/gestion/permisos.py`):
 
 ```
-GET <LR_PERMISOS_URL>/cuentas/interno/permisos/<Eñeños ID>?juego=<loveritmo | loveritmo-prueba>
+GET <R2_CUENTAS_URL>/cuentas/interno/permisos/<Eñeños ID>?juego=<loveritmo | loveritmo-prueba>
 X-Ficha-Interna: <R2_CUENTAS_FICHA_INTERNA>
 -> {"uid", "admin": bool, "acciones": [...]}
 ```
 
 Puede usar `.bots` si `admin` es verdadero o si `"bots"` está en `acciones` (un 404 = no). La respuesta se
 guarda 60 s por persona (un permiso nuevo o quitado tarda hasta un minuto en notarse). El pedido corre en un
-hilo con 3 s como mucho: el juego no se frena. Si el Coordinador no responde, **nadie es GM** en ese momento y
+hilo con 3 s como mucho: el juego no se frena. `juego` es el pase propio del servidor (prod y prueba comparten
+la fila de permisos `loveritmo` del lado del Coordinador; él lo resuelve). Si el Coordinador no responde, **nadie es GM** en ese momento y
 quien escribió el comando recibe «No se pudo comprobar el permiso, intente de nuevo».
 
-Sin `LR_PERMISOS_URL` (o sin la ficha) no hay a quién preguntar: queda de respaldo la lista fija
+Sin `R2_CUENTAS_URL` / `LR_PERMISOS_URL` (o sin la ficha) no hay a quién preguntar: queda de respaldo la lista fija
 `LR_GM_ENENOS` (vacía = nadie), pensada solo para el laboratorio local sin Coordinador. En el laboratorio
 local de un jugador (solo 127.0.0.1) el jugador es GM. Se escribe en el chat de la sala; **no llega al chat de los demás**: la respuesta es un mensaje de
 sistema («Sistema») solo para quien lo escribió. Quien no es GM recibe «Ese comando es solo para los GM.».
@@ -137,7 +185,7 @@ SOLO_ADMIN = {
 }
 ASIGNABLES_DE = {
     # …
-    "contrato1": ("moneda", "nivel", "apodo", "bots"),
+    "contrato1": ("moneda", "nivel", "apodo", "bots", "item/dar", "item/quitar"),
 }
 RUTAS_CONTRATO1 = [
     # …las ocho de hoy…
@@ -146,8 +194,16 @@ RUTAS_CONTRATO1 = [
     ("POST", r"apodo", "apodo"),
     ("POST", r"borrar", "borrar"),
     ("POST", r"bots", "bots"),
+    # la ropa («item/dar» e «item/quitar» ya existen en ASIGNABLES)
+    ("GET", r"catalogo", "ver"),
+    ("POST", r"item/dar", "item/dar"),          # {id, item_sn, dias?}: item_sn tal como viene en la fila del catálogo
+    ("POST", r"item/quitar", "item/quitar"),    # {id, uid}
+    ("POST", r"ropa/poner", "item/dar"),        # {id, uids}
+    ("POST", r"cuerpo", "apodo"),               # {id, forma}
 ]
 ```
 
-Y en `CONTRATO_PANEL.md`, las cinco filas de la tabla de arriba. Los cupos siguen siendo por moneda
+Y en `CONTRATO_PANEL.md`, las cinco filas de la tabla de arriba y las de [La ropa](#la-ropa). En la ficha, el
+`inventario` (uid, objeto, parte, puesto y vencimiento) es donde el panel elige qué quitar o qué poner; el
+catálogo (con `id` del personaje) es de donde sale qué dar. Los cupos siguen siendo por moneda
 (`moneda:cash`, `moneda:exp`…); `nivel`, `apodo`, `borrar` y `bots` no gastan cupo.

@@ -1,6 +1,7 @@
 """Gestion desde el panel del Coordinador («contrato1», servidor/gestion/panel.py) y comandos de GM del chat
 (servidor/gestion/comandos.py): la puerta (ficha -> 404, X-R2 -> 403), buscar, ficha, monedas que nunca
-quedan en negativo, nivel, apodo, avisar, echar, borrar, la auditoria y los bots por panel y por .bots.
+quedan en negativo, nivel, apodo, avisar, echar, borrar, la ropa (catalogo, dar, quitar, vestir y cuerpo), la
+auditoria, los bots por panel y por .bots y los permisos de GM que da el Coordinador.
 
 Sin la instalacion del juego: progression se sustituye (como en test_private_server) y las fichas de los
 bots son de prueba (el catalogo de ropa no esta en GitHub).
@@ -129,7 +130,7 @@ class PuertaTests(PanelTestCase):
         status, capacidades = await self.get("capacidades")
         self.assertEqual(status, 200)
         self.assertEqual((capacidades["juego"], capacidades["version"], capacidades["entorno"]), ("loveritmo", 1, "test"))
-        self.assertEqual(capacidades["acciones"], ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots"])
+        self.assertEqual(capacidades["acciones"], ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots", "item/dar", "item/quitar"])
         self.assertEqual([m["id"] for m in capacidades["monedas"]], ["cash", "bonus_cash", "beat", "points", "hearts", "exp"])
         self.assertEqual(Panel(self.server.gestion, FICHA, "prod").capacidades()["entorno"], "live")
         status, salud = await self.get("salud")
@@ -284,6 +285,221 @@ class PersonasTests(PanelTestCase):
         # La cuenta sigue (puede crear otro personaje) y lo que se hizo con ella tambien.
         self.assertEqual((await self.get(f"ficha/{self.alice}"))[1]["campos"], [{"nombre": "Personaje", "valor": "Sin crear"}])
         self.assertEqual(self.auditoria()[-1], (QUIEN, "panel", "borrar", self.alice))
+
+
+def _ropa_de_prueba():
+    """Tablas chicas de ropa (las del juego no estan en GitHub): avatar-items.json y shop-items.json."""
+    tienda, avatar = {}, {}
+
+    def objeto(kind, sn, nombre, clase, parte="", genero=None, condicion="Default"):
+        genero = genero or (clase.rsplit("_", 1)[1] if clase.endswith(("_Male", "_Female")) else "")
+        tienda[f"{kind}:{sn}"] = dict(kind=kind, sn=sn, name=nombre, gender=genero, avatar_class=clase, part=parte,
+                                      condition=condicion, sell=True, currency="Cash", dates="ALL", prices=[1, 2, 3, 4])
+        if kind == 1:
+            avatar[str(sn)] = {"part": parte, "class": clase, "gender": genero}
+
+    for inicio, forma in ((101, "Form_00_Male"), (201, "Form_00_Female"), (301, "Form_01_Male")):
+        for i, parte in enumerate(("Head", "Face", "Tunic", "Pants", "Shoes")):
+            objeto(1, inicio + i, f"Básico {parte} {forma}", forma, parte, condicion="Basic")
+    objeto(1, 110, "Gorra roja", "Form_00_Male", "Head")
+    objeto(1, 111, "Camisa azul", "Form_00_Male", "Tunic")
+    objeto(1, 210, "Moño rosa", "Form_00_Female", "Head")
+    objeto(1, 310, "Gorra adulta", "Form_01_Male", "Head")
+    objeto(7, 110, "Alas del diablo", "Form_00_Male", "Back_Back")          # mismo numero que la gorra
+    objeto(7, 5, "Lentes negros", "Common", "Face_Eye", genero="Male")
+    objeto(7, 6, "Lentes de chica", "Common", "Face_Eye", genero="Female")
+    objeto(7, 7, "Lentes de sol", "Common", "Face_Eye", genero="Male")
+    for n in range(60):
+        objeto(7, 500 + n, f"Pin {n}", "Common", "Chest_Neck", genero="Male")
+    objeto(9, 1, "Traje hip hop", "Form_00_Male")
+    objeto(9, 2, "Vestido largo", "Form_00_Female")
+    objeto(8, 4, "Cuerpo adulto", "Form_01_Male")
+    return tienda, avatar
+
+
+class RopaTestCase(PanelTestCase):
+    """Alicia: chico (Form_00_Male) con la ropa de creacion 101-105; Bob: chica sin personaje."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        from servidor.juego import avatar_inventory, shop_catalog
+        tienda, avatar = _ropa_de_prueba()
+        for patch in (mock.patch.object(shop_catalog, "catalog", lambda: tienda),
+                      mock.patch.object(avatar_inventory, "avatar_items", lambda: avatar)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        avatar_inventory.basic_body_clothing.cache_clear()
+        self.addCleanup(avatar_inventory.basic_body_clothing.cache_clear)
+        self.server.characters.create("Alicia".encode().ljust(20, b"\0") + struct.pack("<5I", 101, 102, 103, 104, 105), self.alice)
+        self.base = self.alice * 1000000 + 2
+
+    def ropa(self):
+        return self.server.characters.current_appearance(self.alice)
+
+    async def inventario(self):
+        return {f["uid"]: f for f in (await self.get(f"ficha/{self.alice}"))[1]["inventario"]}
+
+
+class RopaTests(RopaTestCase):
+    async def test_puerta(self):
+        # Sin ficha: 404 (como si no existiera); POST sin X-R2: 403 y no cambia nada.
+        self.assertEqual((await self.http("GET", f"catalogo?q=gorra&id={self.alice}", headers=cabeceras(ficha="otra")))[0], 404)
+        for ruta, cuerpo in (("item/dar", {"id": self.alice, "item_sn": 110}), ("item/quitar", {"id": self.alice, "uid": self.base}),
+                             ("ropa/poner", {"id": self.alice, "uids": [self.base]}), ("cuerpo", {"id": self.alice, "forma": "Form_00_Female"})):
+            with self.subTest(ruta=ruta):
+                self.assertEqual((await self.http("POST", ruta, cuerpo, cabeceras(ficha=None, **{"X-R2": "1"})))[0], 404)
+                self.assertEqual(await self.http("POST", ruta, cuerpo, cabeceras()), (403, {"error": "Falta la cabecera de confirmación."}))
+        self.assertEqual(self.auditoria(), [])
+        self.assertEqual(self.ropa(), [101, 102, 103, 104, 105])
+
+    async def test_catalogo(self):
+        status, datos = await self.get("catalogo?q=gorra")
+        self.assertEqual(status, 200)
+        self.assertEqual(datos["filas"], [
+            {"item_sn": 310, "nombre": "Gorra adulta", "parte": "Head", "genero": "m", "cuerpo": "Form_01_Male"},
+            {"item_sn": 110, "nombre": "Gorra roja", "parte": "Head", "genero": "m", "cuerpo": "Form_00_Male"}])
+        # Por numero: el 110 es una gorra y unas alas (cada tipo tiene sus numeros).
+        filas = (await self.get("catalogo?q=110"))[1]["filas"]
+        self.assertEqual([(f["item_sn"], f["parte"]) for f in filas], [(7000110, "Accesorio"), (110, "Head")])
+        # El item_sn del panel es unico: accesorios 7 000 000 + SN y conjuntos 9 000 000 + SN.
+        self.assertEqual([f["nombre"] for f in (await self.get("catalogo?q=7000110"))[1]["filas"]], ["Alas del diablo"])
+        self.assertEqual([f["nombre"] for f in (await self.get("catalogo?q=110&parte=Accesorio"))[1]["filas"]], ["Alas del diablo"])
+        # Con id: solo lo que ese personaje puede usar (chico, cuerpo 1): ni lo de chica ni lo del cuerpo adulto.
+        nombres = [f["nombre"] for f in (await self.get(f"catalogo?q=o&id={self.alice}&parte=Head"))[1]["filas"]]
+        self.assertIn("Gorra roja", nombres)
+        self.assertNotIn("Moño rosa", nombres)
+        self.assertNotIn("Gorra adulta", nombres)
+        lentes = [f["nombre"] for f in (await self.get(f"catalogo?q=lentes&id={self.alice}"))[1]["filas"]]
+        self.assertEqual(lentes, ["Lentes de sol", "Lentes negros"])
+        conjuntos = (await self.get(f"catalogo?parte=fullset&id={self.alice}"))[1]["filas"]
+        self.assertEqual(conjuntos, [{"item_sn": 9000001, "nombre": "Traje hip hop", "parte": "Fullset", "genero": "m", "cuerpo": "Form_00_Male"}])
+        # Tope de 50.
+        self.assertEqual(len((await self.get("catalogo?q=pin"))[1]["filas"]), 50)
+        self.assertEqual((await self.get("catalogo?parte=Sombrero"))[0], 400)
+        self.assertEqual((await self.get("catalogo?q=x&id=999"))[0], 404)
+        self.assertEqual((await self.get(f"catalogo?q=x&id={self.bob}"))[0], 409)   # sin personaje
+
+    async def test_dar(self):
+        status, hecho = await self.post("item/dar", {"id": self.alice, "item_sn": 110})
+        self.assertEqual((status, hecho["ok"], hecho["en_vivo"]), (200, True, False))
+        self.assertNotIn("nota", hecho)
+        gorra = hecho["uid"]
+        inventario = await self.inventario()
+        self.assertEqual(inventario[gorra], {"uid": gorra, "item_sn": 110, "nombre": "Gorra roja", "parte": "Head", "puesto": False})
+        self.assertEqual(inventario[self.base], {"uid": self.base, "item_sn": 101, "nombre": "Básico Head Form_00_Male",
+                                                 "parte": "Head", "puesto": True})
+        # Ya la tiene para siempre: 409. Tambien la ropa de creacion.
+        self.assertEqual((await self.post("item/dar", {"id": self.alice, "item_sn": 110}))[0], 409)
+        self.assertEqual((await self.post("item/dar", {"id": self.alice, "item_sn": 101}))[0], 409)
+        # Las alas (accesorio 110) son otra cosa: 7000110.
+        alas = (await self.post("item/dar", {"id": self.alice, "item_sn": 7000110}))[1]["uid"]
+        self.assertEqual((await self.inventario())[alas]["item_sn"], 7000110)
+        # Con plazo: vence.
+        status, hecho = await self.post("item/dar", {"id": self.alice, "item_sn": 9000001, "dias": 7})
+        self.assertEqual(status, 200)
+        vence = (await self.inventario())[hecho["uid"]]["vence"]
+        self.assertAlmostEqual(vence, self.server.gestion.clock() + 7 * 86400, delta=5)
+        self.assertEqual((await self.post("item/dar", {"id": self.alice, "item_sn": 7000005}))[0], 200)
+        for malo, codigo in (({"item_sn": 210}, 400),                         # de chica
+                             ({"item_sn": 310}, 400),                         # de otro cuerpo
+                             ({"item_sn": 7000006}, 400),                     # accesorio de chica
+                             ({"item_sn": 999}, 400), ({"item_sn": 5}, 400),  # no existe como ropa (el 5 es accesorio)
+                             ({"item_sn": 8000004}, 400), ({"item_sn": 9000999}, 400),   # un cuerpo no es ropa
+                             ({"item_sn": 111, "dias": 0}, 400),
+                             ({"item_sn": "x"}, 400), ({}, 400)):
+            with self.subTest(malo=malo):
+                self.assertEqual((await self.post("item/dar", {"id": self.alice, **malo}))[0], codigo)
+        self.assertEqual((await self.post("item/dar", {"id": 999, "item_sn": 111}))[0], 404)
+        self.assertEqual((await self.post("item/dar", {"id": self.bob, "item_sn": 111}))[0], 409)
+        self.assertEqual(self.auditoria(), [(QUIEN, "panel", "item/dar", self.alice)] * 4)
+        self.assertEqual((await self.get(f"ficha/{self.alice}"))[1]["movimientos"][-1]["que"],
+                         f"dar pelo «Gorra roja» (110) permanente, uid {gorra}")
+
+    async def test_poner_y_quitar_lo_puesto(self):
+        gorra = (await self.post("item/dar", {"id": self.alice, "item_sn": 110}))[1]["uid"]
+        traje = (await self.post("item/dar", {"id": self.alice, "item_sn": 9000001}))[1]["uid"]
+        lentes = (await self.post("item/dar", {"id": self.alice, "item_sn": 7000005}))[1]["uid"]
+        sol = (await self.post("item/dar", {"id": self.alice, "item_sn": 7000007}))[1]["uid"]
+        status, hecho = await self.post("ropa/poner", {"id": self.alice, "uids": [gorra, traje, lentes]})
+        self.assertEqual((status, hecho["ok"], hecho["en_vivo"]), (200, True, False))
+        self.assertEqual(set(hecho["puestos"]), {gorra, self.base + 1, self.base + 2, self.base + 3, self.base + 4, traje, lentes})
+        self.assertEqual(self.ropa(), [110, 102, 103, 104, 105])
+        inventario = await self.inventario()
+        self.assertTrue(inventario[gorra]["puesto"] and inventario[traje]["puesto"] and inventario[lentes]["puesto"])
+        self.assertFalse(inventario[self.base]["puesto"])
+        # Otros lentes en el mismo lugar reemplazan a los primeros; el resto sigue puesto.
+        hecho = (await self.post("ropa/poner", {"id": self.alice, "uids": [sol]}))[1]
+        self.assertEqual(set(hecho["puestos"]) & {lentes, sol, traje, gorra}, {sol, traje, gorra})
+        for malo in ([999], [gorra, self.base], ["x"], [], "uid"):
+            with self.subTest(malo=malo):
+                self.assertEqual((await self.post("ropa/poner", {"id": self.alice, "uids": malo}))[0], 400)
+        # Quitar la gorra puesta: vuelve la prenda de creacion de esa parte; nunca queda sin pelo.
+        status, hecho = await self.post("item/quitar", {"id": self.alice, "uid": gorra})
+        self.assertEqual((status, hecho), (200, {"ok": True, "en_vivo": False}))
+        self.assertEqual(self.ropa(), [101, 102, 103, 104, 105])
+        self.assertEqual(self.server.characters.equipped(self.alice), [self.base + slot for slot in range(5)])
+        inventario = await self.inventario()
+        self.assertNotIn(gorra, inventario)
+        self.assertTrue(inventario[self.base]["puesto"])
+        # El conjunto y el accesorio puestos tambien se sacan de lo puesto.
+        await self.post("item/quitar", {"id": self.alice, "uid": traje})
+        await self.post("item/quitar", {"id": self.alice, "uid": sol})
+        self.assertEqual(self.server.characters.equipment(self.alice)[25:30], struct.pack("<IB", 0xFFFFFFFF, 0))
+        # Lo de creacion no se quita; lo que no tiene, 404.
+        self.assertEqual((await self.post("item/quitar", {"id": self.alice, "uid": self.base}))[0], 409)
+        self.assertEqual((await self.post("item/quitar", {"id": self.alice, "uid": gorra}))[0], 404)
+        self.assertEqual((await self.post("item/quitar", {"id": self.alice, "uid": "x"}))[0], 400)
+        acciones = [fila[2] for fila in self.auditoria()]
+        self.assertEqual(acciones, ["item/dar"] * 4 + ["ropa/poner"] * 2 + ["item/quitar"] * 3)
+        self.assertIn("(lo tenía puesto)", (await self.get(f"ficha/{self.alice}"))[1]["movimientos"][0]["que"])
+
+    async def test_en_vivo(self):
+        alice = await self.enter("alice", "secret1", "Alicia")
+        status, hecho = await self.post("item/dar", {"id": self.alice, "item_sn": 111})
+        self.assertEqual((status, hecho["en_vivo"]), (200, True))
+        camisa = hecho["uid"]
+        identificador, cuerpo = await alice.receive()
+        self.assertEqual(identificador, 2006)
+        self.assertEqual(struct.unpack_from("<BBIIBBQ", cuerpo), (1, 1, camisa, 111, 0, 1, 0))
+        self.assertEqual((len(cuerpo), struct.unpack_from("<I", cuerpo, 35)[0]), (39, 1))
+        # Quitar algo que no tiene puesto: el 128 se lo saca al momento.
+        hecho = (await self.post("item/quitar", {"id": self.alice, "uid": camisa}))[1]
+        self.assertEqual(hecho, {"ok": True, "en_vivo": True})
+        self.assertEqual(await alice.receive(), (128, struct.pack("<BBBI", 1, 1, 1, camisa)))
+        # Vestir o quitar lo puesto con el jugador adentro: queda guardado y lo dice.
+        gorra = (await self.post("item/dar", {"id": self.alice, "item_sn": 110}))[1]["uid"]
+        await alice.receive()
+        hecho = (await self.post("ropa/poner", {"id": self.alice, "uids": [gorra]}))[1]
+        self.assertEqual((hecho["en_vivo"], hecho["nota"]), (False, "Quedó guardado: se verá al volver a entrar."))
+        hecho = (await self.post("item/quitar", {"id": self.alice, "uid": gorra}))[1]
+        self.assertEqual(hecho, {"ok": True, "en_vivo": False, "nota": "Quedó guardado: se verá al volver a entrar."})
+        with self.assertRaises(asyncio.TimeoutError):
+            await asyncio.wait_for(read_packet(alice.reader, alice.codec), 0.3)
+        # El cuerpo solo se cambia desconectado.
+        self.assertEqual((await self.post("cuerpo", {"id": self.alice, "forma": "Form_00_Female"}))[0], 409)
+        alice.close()
+
+    async def test_cuerpo(self):
+        gorra = (await self.post("item/dar", {"id": self.alice, "item_sn": 110}))[1]["uid"]
+        await self.post("ropa/poner", {"id": self.alice, "uids": [gorra]})
+        # Con ropa de chico comprada no pasa a chica: quedaria sin poder usarla.
+        status, error = await self.post("cuerpo", {"id": self.alice, "forma": "Form_00_Female"})
+        self.assertEqual(status, 409)
+        self.assertIn(str(gorra), error["error"])
+        await self.post("item/quitar", {"id": self.alice, "uid": gorra})
+        # Con pareja tampoco cambia de genero.
+        with mock.patch.object(self.server.couples, "couple_of", return_value=object()):
+            self.assertEqual((await self.post("cuerpo", {"id": self.alice, "forma": "Form_00_Female"}))[0], 409)
+        status, hecho = await self.post("cuerpo", {"id": self.alice, "forma": "Form_00_Female"})
+        self.assertEqual((status, hecho), (200, {"ok": True, "antes": "Form_00_Male", "despues": "Form_00_Female", "en_vivo": False}))
+        self.assertEqual(self.ropa(), [201, 202, 203, 204, 205])
+        ficha = (await self.get(f"ficha/{self.alice}"))[1]
+        self.assertEqual((ficha["apariencia"]["cuerpo"], ficha["apariencia"]["sexo"]), ("Form_00_Female", "f"))
+        self.assertEqual([f["nombre"] for f in (await self.get(f"catalogo?q=mo%C3%B1o&id={self.alice}"))[1]["filas"]], ["Moño rosa"])
+        self.assertEqual((await self.post("cuerpo", {"id": self.alice, "forma": "Form_00_Female"}))[1]["despues"], "Form_00_Female")
+        for malo in ("Form_09_Male", "", None):
+            self.assertEqual((await self.post("cuerpo", {"id": self.alice, "forma": malo}))[0], 400)
+        self.assertEqual([fila[2] for fila in self.auditoria()][-1], "cuerpo")
 
 
 class BotsTestCase(PanelTestCase):
@@ -515,9 +731,14 @@ class ConfigPanelTests(unittest.TestCase):
         self.assertEqual((cerrado["panel_port"], cerrado["gm_enenos"], cerrado["permisos_url"]), (0, (), ""))
         permisos = server_config.load_environment(platform_env(LR_PERMISOS_URL="http://cuentas:8080/"))
         self.assertEqual(permisos["permisos_url"], "http://cuentas:8080")
+        # R2_CUENTAS_URL (la del compose del Coordinador) gana a su alias.
+        ambas = server_config.load_environment(platform_env(LR_PERMISOS_URL="http://otro:1", R2_CUENTAS_URL="http://cuentas:48195"))
+        self.assertEqual(ambas["permisos_url"], "http://cuentas:48195")
+        self.assertEqual(Permisos(ambas["permisos_url"], FICHA, "loveritmo-prueba").url(ALICE_EID),
+                         f"http://cuentas:48195/cuentas/interno/permisos/{ALICE_EID}?juego=loveritmo-prueba")
         for malo in ({"LR_PUERTO_PANEL": "80"}, {"LR_PUERTO_PANEL": "16101"}, {"LR_PUERTO_PANEL": "panel"},
                      {"LR_GM_ENENOS": "ana"}, {"LR_GM_ENENOS": "0"}, {"LR_PANEL_ESCUCHA": "interno"},
-                     {"LR_PERMISOS_URL": "cuentas:8080"}):
+                     {"LR_PERMISOS_URL": "cuentas:8080"}, {"R2_CUENTAS_URL": "ftp://cuentas"}):
             with self.subTest(malo=malo), self.assertRaises(ValueError):
                 server_config.load_environment(platform_env(**malo))
 

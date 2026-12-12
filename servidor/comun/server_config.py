@@ -72,7 +72,8 @@ DEFAULTS = {
 }
 
 # Variable de entorno -> (opcion, tipo). LR_CLAVE_PUBLICA gana a R2_CUENTAS_CLAVE_PUBLICA (el
-# nombre que comparte la plataforma).
+# nombre que comparte la plataforma). Al reves, R2_CUENTAS_URL (la que pone el compose del Coordinador)
+# gana a su alias LR_PERMISOS_URL: la ultima de la lista es la que queda.
 ENVIRONMENT = (
     ("LR_MODO", "mode", str),
     ("LR_ESCUCHA", "bind_address", str),
@@ -90,6 +91,7 @@ ENVIRONMENT = (
     ("LR_PUERTO_PANEL", "panel_port", int),
     ("LR_PANEL_ESCUCHA", "panel_address", str),
     ("LR_PERMISOS_URL", "permisos_url", str),
+    ("R2_CUENTAS_URL", "permisos_url", str),
     ("LR_GM_ENENOS", "gm_enenos", list),
 )
 ENVIRONMENTS = ("", "prod", "prueba")
@@ -210,7 +212,7 @@ def validate(raw, environ=None):
     permisos = config["permisos_url"]
     if (not isinstance(permisos, str) or len(permisos) > 200
             or (permisos.strip() and not permisos.strip().startswith(("http://", "https://")))):
-        raise ValueError("permisos_url (LR_PERMISOS_URL): URL http:// o https:// del servicio de cuentas (red de adentro)")
+        raise ValueError("permisos_url (R2_CUENTAS_URL o LR_PERMISOS_URL): URL http:// o https:// del servicio de cuentas (red de adentro)")
     config["permisos_url"] = permisos.strip().rstrip("/")
     if config["auth"] not in AUTH_MODES:
         raise ValueError("auth: usa 'local' o 'enenos'")

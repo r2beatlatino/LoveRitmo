@@ -117,7 +117,7 @@ En la plataforma, el servidor corre en un contenedor Linux armado con `despliegu
   | `LR_ENTORNO` (`prod` o `prueba`) | `environment` |
   | `LR_PROXIES` (IPs o CIDR, separados por coma) | `trusted_proxies` |
   | `LR_PUERTO_PANEL`, `LR_PANEL_ESCUCHA` (y la ficha `R2_CUENTAS_FICHA_INTERNA`) | `panel_port`, `panel_address` |
-  | `LR_PERMISOS_URL` (URL interna del servicio de cuentas: a quién preguntarle quién es GM) | `permisos_url` |
+  | `R2_CUENTAS_URL` o su alias `LR_PERMISOS_URL` (URL interna del servicio de cuentas: a quién preguntarle quién es GM) | `permisos_url` |
   | `LR_GM_ENENOS` (Eñeños ID, separados por coma; solo respaldo del laboratorio sin Coordinador) | `gm_enenos` |
 
 - **Panel del Coordinador y GM**: la puerta interna `/interno/panel` («contrato1») para gestionar jugadores (buscar, ficha, monedas, nivel, apodo, avisar, echar, borrar) y poner bots en una sala; los GM (asignados en el panel del Coordinador) ponen bots con `.bots` en el chat. Todo en [PANEL.md](PANEL.md).

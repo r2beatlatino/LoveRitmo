@@ -102,6 +102,9 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 
   *Enviar: probado con el juego.*
 - **Anillos:** se comprueba a quién se manda (237 → 238). La compra responde «no disponible» en vez de colgarse.
+- **Ropa desde el panel del Coordinador** ([PANEL.md](PANEL.md#la-ropa)): catálogo con buscador, dar y quitar
+  prendas, accesorios y conjuntos (al momento si está conectado: 2006 y 128), vestir con lo que tiene y cambiar
+  el género y el cuerpo.
 
 ## 6. Mensajero
 

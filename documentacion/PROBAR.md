@@ -23,6 +23,11 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
   - El Beat que recibes debe coincidir con el que muestra el aviso de venta.
   - No deja vender lo que llevas puesto ni los anillos de pareja.
 - [ ] **Usar un paquete de corazones** desde el inventario. Debe desaparecer y sumar los corazones.
+- [ ] **Ropa desde el panel del Coordinador** ([PANEL.md](PANEL.md#la-ropa)), con el jugador conectado:
+  - `item/dar` de una prenda, un accesorio y un conjunto: aparecen al momento en el inventario (2006) y se pueden
+    poner y guardar en el armario. Probarlo en el lobby, en la tienda y en una sala.
+  - `item/quitar` de algo que no tiene puesto: desaparece al momento (128).
+  - `item/quitar` de algo puesto, `ropa/poner` y `cuerpo`: al volver a entrar se ve lo guardado.
 
 ### Diario
 - [ ] **Horóscopo:** elegir sangre y signo. Gasta 1 corazón y sale el texto. Sin corazones, sale el aviso de error.
