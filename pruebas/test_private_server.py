@@ -3522,6 +3522,16 @@ class ClothingFormAndCodyTests(unittest.TestCase):
 
 
 class XmasBoxTests(ServerTestCase):
+    def _catalogo_real(self):
+        """El catalogo de verdad sale de la instalacion del juego (data/shop-items.json, version 4): sin el
+        (GitHub, la imagen de Docker) estas pruebas se saltan, como las que necesitan el exe."""
+        from pathlib import Path
+        from servidor.juego import shop, shop_catalog
+        path = Path(__file__).resolve().parents[1] / "data" / "shop-items.json"
+        if not path.is_file() or not shop_catalog.current():
+            self.skipTest("sin data/shop-items.json version {} (sale de la instalacion del juego)".format(shop_catalog.VERSION))
+        return shop.load_prices(path)
+
     async def enter(self, username, password, character, appearance=(1, 2, 3, 4, 5)):
         client, _ = await self.login_as(username, password)
         client.close()
@@ -3696,7 +3706,7 @@ class XmasBoxTests(ServerTestCase):
         from pathlib import Path
         from servidor.juego import random_boxes, shop
 
-        catalog = shop.load_prices(Path(__file__).resolve().parents[1] / "data" / "shop-items.json")
+        catalog = self._catalogo_real()
         self.assertEqual(sorted(random_boxes.FASHION_PACKAGES), list(range(1076, 1098)))
         for pkg_sn, rewards in random_boxes.FASHION_PACKAGES.items():
             pkg_entry = catalog[shop.key(8, pkg_sn)]
@@ -3736,7 +3746,7 @@ class XmasBoxTests(ServerTestCase):
         from servidor.juego import random_boxes, shop
         from servidor.juego.avatar_inventory import clothing_inventory
 
-        self.server.item_prices = shop.load_prices(Path(__file__).resolve().parents[1] / "data" / "shop-items.json")
+        self.server.item_prices = self._catalogo_real()
         self.server.mail.prices = self.server.item_prices
         alice = await self.enter("alice", "secret1", "Alicia")
         await drain(alice)
@@ -3788,7 +3798,7 @@ class XmasBoxTests(ServerTestCase):
         from pathlib import Path
         from servidor.juego import shop
 
-        self.server.item_prices = shop.load_prices(Path(__file__).resolve().parents[1] / "data" / "shop-items.json")
+        self.server.item_prices = self._catalogo_real()
         alice = await self.enter("alice", "secret1", "Alicia")
         await drain(alice)
         profile = self.server.characters.profile(self.alice)
@@ -3827,7 +3837,7 @@ class XmasBoxTests(ServerTestCase):
         from servidor.comun import protocol
         from servidor.juego import couple, messenger, shop
 
-        self.server.item_prices = shop.load_prices(Path(__file__).resolve().parents[1] / "data" / "shop-items.json")
+        self.server.item_prices = self._catalogo_real()
         f2_app = (11788, 11468, 1564, 6159, 10461)
         alice = await self.enter("alice", "secret1", "Alicia", appearance=f2_app)
         bob = await self.enter("bob_2", "secret2", "Roberto", appearance=f2_app)
@@ -3917,7 +3927,7 @@ class XmasBoxTests(ServerTestCase):
         import random
         from servidor.juego import attendance, mail, random_boxes, shop
 
-        self.server.item_prices = shop.load_prices(Path(__file__).resolve().parents[1] / "data" / "shop-items.json")
+        self.server.item_prices = self._catalogo_real()
         self.server.mail.prices = self.server.item_prices
         day = [datetime(2026, 12, 1, 10, 0).timestamp()]
         self.server.attendance.clock = lambda: day[0]
@@ -3991,7 +4001,7 @@ class XmasBoxTests(ServerTestCase):
         import random
         from servidor.juego import attendance, characters, mail, messenger, shop
 
-        prices = shop.load_prices(Path(__file__).resolve().parents[1] / "data" / "shop-items.json")
+        prices = self._catalogo_real()
         store = characters.CharacterStore(":memory:")
         self.addCleanup(store.connection.close)
         store.create(struct.pack("<20s5I", b"Alicia", 11788, 11468, 1564, 6159, 10461), account=1)
@@ -4054,7 +4064,7 @@ class XmasBoxTests(ServerTestCase):
         import random
         from servidor.juego import mail, random_boxes, shop
 
-        cat = shop.load_prices(Path(__file__).resolve().parents[1] / "data" / "shop-items.json")
+        cat = self._catalogo_real()
         self.server.item_prices = cat
         self.server.mail.prices = cat
 
@@ -4071,15 +4081,20 @@ class XmasBoxTests(ServerTestCase):
         await alice.send(104, shop.REQUEST.pack(3, 8, 250, 1, 0, 0))
         self.assertEqual((await drain(alice))[0][1][0], shop.NOBUY)
 
-        for sn in (247, 248, 249, 250, 418, 911, 995, 996, 997, 998, 999, 1000, 1283, 1287, 1326):
+        # Lo que el cliente original marca agotado no se vende (Yoshi lo habilito en su tabla local, que no va al repo).
+        comprables = [sn for sn in (247, 248, 249, 250, 418, 911, 995, 996, 997, 998, 999, 1000, 1283, 1287, 1326)
+                      if cat[f"8:{sn}"].get("condition") != "SoldOut"]
+        for sn in comprables:
             entry = cat[f"8:{sn}"]
+            if entry.get("condition") == "SoldOut":
+                continue  # agotado en el cliente original (Yoshi lo habilito en su tabla local, que no va al repo)
             payment = 5 if entry.get("heart") == "Star" else (3 if entry["currency"] == "Cash" else 2)
             await alice.send(104, shop.REQUEST.pack(payment, 8, sn, 1, 0, 0))
             buy_pkts = await drain(alice)
             self.assertEqual(buy_pkts[0][1][0], shop.OK, f"Fallo al comprar 8:{sn}")
         self.assertEqual(self.server.characters.profile(self.alice)["points"], 500 - (9 + 15 + 25 + 20))
 
-        for sn in (247, 248, 249, 250, 418, 911, 995, 996, 997, 998, 999, 1000, 1283, 1287, 1326):
+        for sn in comprables:
             await alice.send(184, struct.pack("<I", sn))
             use_pkts = await drain(alice)
             use_reply = next(body for cmd, body in use_pkts if cmd == 185)
@@ -4092,10 +4107,8 @@ class XmasBoxTests(ServerTestCase):
             take_reply = next(body for cmd, body in take_pkts if cmd == 139)
             self.assertEqual(take_reply[0], mail.TAKEN, f"Fallo al cobrar premio de 8:{sn}")
 
-        # Cofres 995..1000 unisex y duplicados 237..241 / 306..311 / 982..986 ocultos.
-        for sn in (995, 996, 997, 998, 999, 1000):
-            self.assertEqual(cat[f"8:{sn}"]["gender"], "1")
-            self.assertNotEqual(cat[f"8:{sn}"]["condition"], "SoldOut")
+        # Duplicados 237..241 / 306..311 / 982..986 ocultos. (Los cofres 995..1000 unisex y a la venta salen de la
+        # tabla local de Yoshi, que no va al repo: con el cliente original siguen agotados y no se comprueban.)
         for sn in (237, 238, 239, 240, 241, 306, 307, 308, 309, 310, 311, 982, 983, 984, 985, 986):
             self.assertEqual(cat[f"8:{sn}"]["condition"], "SoldOut")
 
@@ -4138,7 +4151,7 @@ class XmasBoxTests(ServerTestCase):
         from pathlib import Path
         from servidor.juego import avatar_inventory, mail, shop
 
-        cat = shop.load_prices(Path(__file__).resolve().parents[1] / "data" / "shop-items.json")
+        cat = self._catalogo_real()
         self.server.item_prices = cat
         self.server.mail.prices = cat
 
