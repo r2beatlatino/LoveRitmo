@@ -5,7 +5,7 @@ import random
 import struct
 import time
 
-from servidor.juego.avatar_inventory import character_gender
+from servidor.juego.avatar_inventory import character_form, character_gender, selected_form
 from servidor.juego.rewards import level_for_experience
 
 CS_REQ_ATTENDANCE = 2031
@@ -57,11 +57,20 @@ EVENT_REWARDS = {
     EVT_EVERYDAY: {
         1: {"All": (8, 15, 1)},
         2: {"All": (8, 246, 1)},
-        3: {"All": (8, 486, 1)},
+        3: {"All": (8, 489, 1)},
         4: {"All": (8, 389, 1)},
         5: {"All": (8, 245, 1)},
-        6: {"All": (8, 124, 1)},
-        7: {"All": (10, 68, 1)},
+        6: {"All": (8, 1406, 1)},
+        7: {
+            "Form_00_Male": (8, 1422, 1),
+            "Form_02_Male": (8, 1423, 1),
+            "Form_03_Male": (8, 1424, 1),
+            "Form_01_Female": (8, 1425, 1),
+            "Form_02_Female": (8, 1426, 1),
+            "Form_03_Female": (8, 1427, 1),
+            "Male": (8, 1422, 1),
+            "Female": (8, 1425, 1),
+        },
     },
 }
 
@@ -220,11 +229,15 @@ class AttendanceStore:
         entry = EVENT_REWARDS[ev_type][step]
         if "All" in entry:
             return entry["All"]
-        gender = character_gender(self.characters.current_appearance(account))
-        if gender is None:
+        app = self.characters.current_appearance(account)
+        form = selected_form(self.characters, account) or character_form(app)
+        if form is None:
             creation = self.characters.get(account)
             if creation is not None and len(creation) >= 40:
-                gender = character_gender(struct.unpack_from("<5I", creation, 20))
+                form = character_form(struct.unpack_from("<5I", creation, 20))
+        if form and form in entry:
+            return entry[form]
+        gender = form.rsplit("_", 1)[1] if form else character_gender(app)
         return entry.get(gender or "Female", entry["Female"])
 
     def handle_event(self, account, body):
