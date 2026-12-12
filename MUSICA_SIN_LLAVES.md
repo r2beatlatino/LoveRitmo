@@ -111,7 +111,7 @@ Se descartó parchear `0x817a10` para que devuelva una entrada falsa. Habría qu
 |---|---|
 | Archivos en `Sound\BKG` | 117 (415 980 871 bytes, unos 397 MiB) |
 | Ogg planos | 116, los 116 **idénticos byte a byte** a los de `validated-ogg` |
-| Copiado tal cual, sin llave | `tutorial_mission.snb`: ningún audio del juego tiene un encabezado compatible ([PENDIENTES.md](PENDIENTES.md)) |
+| Recuperado (12-dic) | `tutorial_mission.snb`: su encabezado se fabricó con libvorbis 1.0 (mono, 44,1 kHz, calidad 0,40); ver [LLAVES_MUSICA.md](LLAVES_MUSICA.md). La herramienta `generar` todavía lo copia tal cual: hay que poner el Ogg recuperado a mano |
 | SoundHashTable | 117 filas regeneradas; ninguna sin archivo |
 | Catálogo plano | 300 entradas sin llaves |
 
@@ -124,7 +124,7 @@ Con el servidor de siempre y el cliente lanzado con `--musica plana`:
 - [ ] **Partida:** la canción suena sincronizada y termina a su tiempo.
 - [ ] **Batalla Fam (modo 22):** la siguiente canción carga sin esperar.
 - [ ] La consola en vivo no muestra ningún `CS_REQ_MUSICDATA` (157).
-- [ ] **Tutorial:** su música no existe en ningún modo. Con este parche el armador le pasa a FMOD el archivo incompleto. Mirar si el tutorial sigue sin música o se traba (antes se quedaba esperando el 158).
+- [x] **Tutorial:** con la música recuperada suena y avanza (probado en local el 12-dic).
 
 ## Riesgos
 
@@ -133,4 +133,4 @@ Con el servidor de siempre y el cliente lanzado con `--musica plana`:
   - el parche con la carpeta cifrada no hace sonar nada (`lanzar_firmado.py` lo evita);
   - la carpeta plana sin el parche, tampoco: el cliente descifraría un Ogg en claro.
 - **Canciones nuevas:** hay que importarlas en las dos carpetas (cifrada y plana) o usar una sola de las dos.
-- **`tutorial_mission.snb`:** sin parche se quedaba esperando el 158. Con el parche, FMOD recibe un Ogg sin encabezados y no se sabe aún qué hace (ver arriba).
+- **`tutorial_mission.snb`:** recuperado; sin él, el tutorial se traba en los dos modos.

@@ -1,0 +1,78 @@
+# Guía para agentes (y personas nuevas) — LoveRitmo Server
+
+Leé esto primero: es el mapa del repositorio, de cómo se trabaja y de dónde está documentado cada tema. El repositorio
+está en español y la documentación también.
+
+## Qué es
+
+Un servidor privado del juego de ritmo LoveRitmo (2008), escrito en Python (asyncio), hecho a partir del protocolo
+leído del propio cliente, con fines de preservación. Además trae herramientas y **parches en memoria** para el cliente
+original, sin tocar nunca el `LoveRitmo.exe` en disco (sha256 `c9d6f39b…`, base fija 0x400000). Forma parte de la
+plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también se puede usar solo.
+
+## Reglas que no se rompen
+
+- **Nada del juego en git**: ni audio, ni tablas extraídas, ni el exe ni imágenes. Tampoco datos personales: nombres,
+  rutas locales, IPs públicas ni correos. Lo controlan `herramientas/audit_release.py` y
+  `pruebas/test_datos_personales.py`. Las llaves de música de Softnyx no existen (ver [MUSICA.md](MUSICA.md)); la de
+  laboratorio `LoveRitmoLab2026` sí es pública.
+- **`release-manifest.json`**: cada vez que se agrega o cambia un archivo versionado hay que regenerarlo. Lleva el
+  sha256 del blob de git de cada archivo de `git ls-files` (sin él mismo), en orden, con 2 espacios de sangría y
+  finales de línea **CRLF**. `.gitattributes` tiene `* -text`: se respetan los finales de línea de cada archivo, así
+  que no conviertas CRLF↔LF al editar.
+- **Pruebas**: `python -m unittest discover -s pruebas` (igual que la CI). Tienen que quedar verdes. Las que necesitan
+  el exe o el juego se saltan solas si no están.
+- **No abrir el juego ni ventanas en la pantalla de nadie sin avisar.** Para probar en vivo, lo lanza una persona o se
+  le pide permiso.
+- **Ramas**: `develop` = servidor de prueba, `main` = prod. La plataforma actualiza cada entorno sola desde su rama, así
+  que lo que llega a `main` llega a los jugadores.
+
+## Mapa
+
+| Carpeta | Qué hay |
+|---|---|
+| `servidor/` | `main.py` (login + game server), `login/` (cuentas, tickets, Cuenta Eñeños), `juego/` (lobby, salas, modos, tienda, mensajero, parejas, Fam, música), `comun/` (protocolo, configuración, rutas), `gestion/` (puerta interna del panel y comandos de GM) |
+| `cliente/` | lanzadores y **parches en memoria**: `lanzar_firmado.py` (abre el exe original suspendido, escribe los parches y lo reanuda), `apply_lab_patch.py` (arma la lista de cambios), `pantalla_libre.py`, `teclas.py`, `musica_plana.py`, `lrmarco/` (franja para mover la ventana sin bordes) |
+| `herramientas/` | `music_porter.py` + `Abrir_Gestor_Musicas.bat` (importar música), `musica_plana.py`, `live_console.py` (paquetes en vivo), `audit_release.py` |
+| `analisis/` | lo leído del ejecutable: paquetes, modos, render (`analisis/pantalla/mapa_render.md`) |
+| `pruebas/` | pruebas automáticas, con clientes simulados |
+| `despliegue/` | Docker, compose y `LEEME.md` de la plataforma |
+| `data/`, `evidence/`, `local-media/`, `client/` | generado en cada PC, **no se sube** |
+
+## Documentos por tema
+
+| Tema | Documento |
+|---|---|
+| Qué funciona, requisitos, inicio rápido | [README.md](README.md) |
+| Montar y administrar el servidor, Docker, seguridad | [SERVIDOR.md](SERVIDOR.md), [despliegue/LEEME.md](despliegue/LEEME.md) |
+| **Música**: formato, llaves, importar, recuperar, publicar | [MUSICA.md](MUSICA.md) → [LLAVES_MUSICA.md](LLAVES_MUSICA.md), [MUSICA_SIN_LLAVES.md](MUSICA_SIN_LLAVES.md) |
+| Cualquier resolución y proporción (parche) | [PANTALLA_LIBRE.md](PANTALLA_LIBRE.md) |
+| Teclas de juego elegidas, como WASD (parche) | [TECLAS.md](TECLAS.md) |
+| Panel del Coordinador, GM y `.bots` | [PANEL.md](PANEL.md) |
+| Lo hecho / lo que falta / lo que falta probar | [HECHO.md](HECHO.md), [PENDIENTES.md](PENDIENTES.md), [PROBAR.md](PROBAR.md) |
+| Testers | [GUIA_TESTERS.md](GUIA_TESTERS.md) |
+
+## Cómo se hace un parche en memoria
+
+Todos siguen el mismo método, para que el launcher de la plataforma (en otro repositorio) aplique **la misma lista de
+cambios** sin DLL:
+
+1. Cada sitio se verifica contra sus bytes originales antes de escribir.
+2. El código nuevo va en una sección propia (`.lrlibre`, `.lrtecla`…) que se reserva con `VirtualAllocEx` en el
+   siguiente múltiplo de 64 KB.
+3. Se documenta en su `.md`, con direcciones, y se prueba con el emulador (unicorn) en `pruebas/`.
+
+Modelo: `cliente/pantalla_libre.py` + [PANTALLA_LIBRE.md](PANTALLA_LIBRE.md). Si un cambio de estos toca
+`apply_lab_patch.py`, `pantalla_libre.py`, `teclas.py` o `musica_plana.py`, hay que avisar al launcher para que
+regenere su base.
+
+## Probar en local
+
+- `Launcher.bat`: preparación inicial (tablas y música) y lanzador de laboratorio.
+- Servidor: `Iniciar_Servidor.bat`, o `python servidor/main.py --config server.json`.
+- Cliente con parches:
+  `python cliente/lanzar_firmado.py --cliente <copia del cliente> --server-ip 127.0.0.1 --fps vsync --interfaz libre [--musica plana] [--teclas izq=A,arr=W,der=D,aba=S,esp=Espacio] -- -windowed`
+- Con Cuenta Eñeños el exe entra con un **ticket de un solo uso** en `NetSetup.ini`: hay que canjear un pase nuevo
+  antes de cada lanzamiento (si no, «Revise su contraseña»).
+- Los comandos de GM del chat empiezan con **punto** (`.bots 3`): la barra `/` la usa el juego para sus atajos.
+  Con Cuenta Eñeños sólo funcionan para los Eñeños ID de `gm_enenos` / `LR_GM_ENENOS`.
