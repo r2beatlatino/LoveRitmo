@@ -4090,7 +4090,7 @@ class XmasBoxTests(ServerTestCase):
         att.sync_on_login(1)
         for ev_type, stack_lsb, expected_sns in (
             (attendance.EVT_NEW_USER, 0x48, [621, 258, 639, 751, 2864, 265, 124]),
-            (attendance.EVT_COMEBACK, 0xDC, [621, 10604]),
+            (attendance.EVT_COMEBACK, 0xDC, [621, 243]),
             (attendance.EVT_EVERYDAY, 0x04, [15, 246, 486, 389, 245, 124, 68]),
         ):
             claim_pkts = att.handle_event(1, bytes((attendance.EVT_SEL_CLAIM, ev_type, stack_lsb)))
@@ -4111,7 +4111,15 @@ class XmasBoxTests(ServerTestCase):
         store.create(struct.pack("<20s5I", b"Roberto", *basic_body_clothing()["Form_00_Male"]), account=2)
         self.assertEqual(
             [att._resolve_event_reward(2, attendance.EVT_NEW_USER, s) for s in range(1, 8)],
-            [(8, 622, 1), (8, 258, 1), (9, 638, 1), (8, 751, 1), (7, 2354, 1), (8, 265, 1), (8, 124, 1)],
+            [(8, 622, 1), (8, 258, 1), (9, 638, 2), (8, 751, 2), (7, 2354, 2), (8, 265, 1), (8, 124, 1)],
+        )
+        self.assertEqual(
+            [att._resolve_event_reward(2, attendance.EVT_COMEBACK, s) for s in range(1, 8)],
+            [(8, 622, 1), (9, 241, 2), (8, 124, 1), (8, 252, 2), (8, 258, 1), (1, 3622, 2), (7, 1365, 2)],
+        )
+        self.assertEqual(
+            [att._resolve_event_reward(1, attendance.EVT_COMEBACK, s) for s in range(1, 8)],
+            [(8, 621, 1), (9, 243, 2), (8, 124, 1), (8, 252, 2), (8, 258, 1), (1, 3623, 2), (7, 1372, 2)],
         )
         for acc in (1, 2):
             for ev_type, steps in attendance.EVENT_REWARDS.items():
