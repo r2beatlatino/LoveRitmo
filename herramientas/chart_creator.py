@@ -11,8 +11,10 @@ from __future__ import annotations
 import argparse
 import array
 import ctypes
+import io
 import json
 import os
+import random
 import re
 import shutil
 import struct
@@ -28,9 +30,35 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from herramientas import music_porter as mp  # noqa: E402
 
+try:
+    from PIL import Image, ImageTk
+    HAS_PIL = True
+except Exception:
+    HAS_PIL = False
+
 AUDIO_EXTS = ("*.mp3", "*.ogg", "*.wav", "*.flac", "*.m4a", "*.aac", "*.wma")
 MISSION_MAX_ID = 625  # 5^4 combinaciones de (0..4)^4 en PARAM/missiontable.slk.spak
 NOTE_GLYPHS = {0: "·", 1: "1", 2: "2", 3: "3", 4: "4"}
+ARROW_NAMES = {
+    1: "left",
+    2: "up",
+    3: "right",
+    4: "down",
+    5: "leftup",
+    6: "rightup",
+    7: "leftdown",
+    8: "rightdown",
+}
+ARROW_UNICODE = {
+    1: "←",
+    2: "↑",
+    3: "→",
+    4: "↓",
+    5: "↖",
+    6: "↗",
+    7: "↙",
+    8: "↘",
+}
 KEYPATTERN_LABELS = {
     1: "1 - Suave (1 tecla)",
     2: "2 - Dobles / alterno",
@@ -38,6 +66,27 @@ KEYPATTERN_LABELS = {
     4: "4 - Completo / intenso",
 }
 DANCE_CAMERA_CYCLE = [0, 111, 0, 111, 0, 201]
+
+_DEFAULT_PATTERNS = {
+    "4key": {
+        pid: {
+            1: [[1], [2], [3], [4]],
+            2: [[1, 3], [2, 4], [1, 2], [3, 4], [1, 1], [4, 4]],
+            3: [[1, 2, 3], [2, 3, 4], [1, 4, 2], [4, 3, 1]],
+            4: [[1, 2, 3, 4], [4, 3, 2, 1], [1, 3, 2, 4], [2, 4, 1, 3]],
+        }
+        for pid in (1, 2, 3, 4)
+    },
+    "8key": {
+        pid: {
+            1: [[1], [2], [3], [4], [5], [6], [7], [8]],
+            2: [[1, 3], [5, 8], [6, 7], [2, 4]],
+            3: [[1, 5, 3], [2, 6, 4], [7, 8, 1]],
+            4: [[1, 5, 2, 6], [3, 8, 4, 7], [5, 6, 7, 8]],
+        }
+        for pid in (1, 2, 3, 4)
+    },
+}
 
 
 # ---------------------------------------------------------------------------
@@ -256,6 +305,138 @@ def analyze_audio_pcm(audio_source: Path | bytes, ffmpeg_path: Path, sample_rate
         "peaks": peaks,
         "peak_dt": step / float(sample_rate),
     }
+
+
+def load_key_patterns(media_root: Path | None = None, executable: Path | None = None) -> dict:
+    """Carga secuencias reales de KeyPatternTable (4Key y 8Key) si el cliente esta disponible."""
+    result = {mode: {pid: {k: list(v) for k, v in d.items()} for pid, d in m.items()} for mode, m in _DEFAULT_PATTERNS.items()}
+    if media_root is None or executable is None or not Path(executable).is_file():
+        return result
+    for mode, rel in (("4key", "PARAM/KeyPattern/keypatterntable_4key.slk.spak"), ("8key", "PARAM/KeyPattern/keypatterntable_8key.slk.spak")):
+        spak = Path(media_root) / rel
+        if not spak.is_file():
+            continue
+        try:
+            _, txt, _ = mp.decode_spak_table(spak, Path(executable))
+            rows = sylk_rows_aware(txt)
+            if len(rows) < 2:
+                continue
+            hdr = rows[0]
+            col_of = {label: col for col, label in hdr.items()}
+            id_col = col_of.get("ID", 1)
+            key_col = col_of.get("Key", 2)
+            note_cols = [col_of[k] for k in ("1st Key", "2nd Key", "3rd Key", "4th Key") if k in col_of]
+            parsed: dict[int, dict[int, list[list[int]]]] = {1: {}, 2: {}, 3: {}, 4: {}}
+            for r in rows[1:]:
+                pid_s, k_s = str(r.get(id_col, "")).strip(), str(r.get(key_col, "")).strip()
+                if not pid_s.isdecimal() or not k_s.isdecimal():
+                    continue
+                pid, n_keys = int(pid_s), int(k_s)
+                if pid not in parsed or not (1 <= n_keys <= 4):
+                    continue
+                seq = [int(r[c]) for c in note_cols[:n_keys] if str(r.get(c, "")).strip().isdecimal()]
+                if len(seq) == n_keys:
+                    parsed[pid].setdefault(n_keys, []).append(seq)
+            for pid in (1, 2, 3, 4):
+                for n_keys, seqs in parsed[pid].items():
+                    if seqs:
+                        result[mode][pid][n_keys] = seqs
+        except Exception:
+            continue
+    return result
+
+
+def sample_bar_arrows(
+    bar: dict,
+    mode: str = "4key",
+    patterns: dict | None = None,
+    seed: int | None = None,
+) -> list[list[int]]:
+    """Genera 4 listas de flechas (1..4 o 1..8) para los 4 tiempos de un bloque usando KeyPatternTable."""
+    pat_map = (patterns or _DEFAULT_PATTERNS).get(mode, _DEFAULT_PATTERNS["4key"])
+    pid = max(1, min(4, int(bar.get("key_pattern", 4))))
+    pool = pat_map.get(pid, pat_map[4])
+    rng = random.Random(seed)
+    beats = beats_from_mission_id(int(bar.get("m1", 1)))
+    slots: list[list[int]] = []
+    for count in beats:
+        if count <= 0:
+            slots.append([])
+        else:
+            cands = pool.get(count) or _DEFAULT_PATTERNS["4key"][4][count]
+            slots.append(list(rng.choice(cands)))
+    return slots
+
+
+def estimate_bpm_from_peaks(peaks: list[float], peak_dt: float = 0.05) -> float:
+    """Estima un BPM sugerido por autocorrelacion de energia sobre la envolvente de picos."""
+    if not peaks or len(peaks) < 80 or peak_dt <= 0:
+        return 120.0
+    # Usar delta positiva (ataques) para detectar pulso incluso en temas comprimidos
+    onset = [max(0.0, peaks[i] - peaks[i - 1]) for i in range(1, len(peaks))]
+    max_samples = min(len(onset), int(60.0 / peak_dt))
+    onset = onset[:max_samples]
+    min_lag = max(2, int(round((60.0 / 195.0) / peak_dt)))
+    max_lag = int(round((60.0 / 70.0) / peak_dt))
+    scores: dict[int, float] = {}
+    for lag in range(min_lag, max_lag + 1):
+        n = len(onset) - 4 * lag
+        if n <= 10:
+            continue
+        # Sumar lag 1x, 2x y 4x (compas) para evitar confusiones armonicas simples
+        s = 0.0
+        for i in range(n):
+            v = onset[i]
+            if v > 0.01:
+                s += v * (onset[i + lag] + 0.75 * onset[i + 2 * lag] + 0.5 * onset[i + 4 * lag])
+        scores[lag] = s
+    if not scores:
+        return 120.0
+    best_lag = max(scores, key=lambda lg: scores[lg])
+    s_l = scores.get(best_lag - 1, 0.0)
+    s_c = scores[best_lag]
+    s_r = scores.get(best_lag + 1, 0.0)
+    denom = s_l - 2.0 * s_c + s_r
+    shift = 0.5 * (s_l - s_r) / denom if denom < -1e-9 else 0.0
+    refined_lag = max(1.0, best_lag + max(-0.5, min(0.5, shift)))
+    return round(max(75.0, min(190.0, 60.0 / (refined_lag * peak_dt))), 1)
+
+
+def note_slot_from_timestamp(pos_sec: float, bars: list[dict], bpm: float, start_delay: float) -> tuple[int, int] | None:
+    """Mapea un instante de audio (s) a (indice_de_bloque, tiempo_0..3) para grabacion en vivo."""
+    times = compute_bar_times(bars, bpm, start_delay)
+    for idx, (t0, t1) in enumerate(times):
+        if t0 <= pos_sec < t1:
+            frac = (pos_sec - t0) / max(0.001, t1 - t0)
+            slot = max(0, min(3, int(frac * 4.0)))
+            return idx, slot
+    return None
+
+
+def split_bar(bar: dict) -> list[dict]:
+    """Divide un bloque de N beats (>= 16) en dos mitades iguales."""
+    length = int(bar.get("length", 16))
+    half = max(4, length // 2)
+    b1 = dict(bar)
+    b2 = dict(bar)
+    b1["length"] = half
+    b2["length"] = max(4, length - half)
+    b2["mcam"] = 0
+    return [b1, b2]
+
+
+def paste_pattern_to_bars(bars: list[dict], indices: list[int], template: dict) -> int:
+    """Copia el patron de notas, KeyPattern y baile de `template` a los bloques indicados."""
+    updated = 0
+    for idx in indices:
+        if 0 <= idx < len(bars):
+            bars[idx]["m1"] = int(template["m1"])
+            bars[idx]["m2"] = int(template.get("m2", 0))
+            bars[idx]["key_pattern"] = int(template["key_pattern"])
+            bars[idx]["dance"] = int(template.get("dance", 501))
+            bars[idx]["dance_ok"] = int(template.get("dance_ok", 601))
+            updated += 1
+    return updated
 
 
 def auto_generate_chart(
@@ -670,8 +851,8 @@ def launch_gui(initial_server: Path | None = None) -> int:
 
     root = tk.Tk()
     root.title("LoveRitmo / Love Bit · Creador Visual de Charts")
-    root.geometry("1260x820")
-    root.minsize(1060, 700)
+    root.geometry("1280x860")
+    root.minsize(1060, 720)
     root.configure(bg="#F1F5F9")
 
     style = ttk.Style(root)
@@ -680,9 +861,9 @@ def launch_gui(initial_server: Path | None = None) -> int:
     style.configure(".", background="#F1F5F9", foreground="#0F172A", font=("Segoe UI", 9))
     style.configure("TLabelframe", background="#FFFFFF", bordercolor="#CBD5E1")
     style.configure("TLabelframe.Label", background="#FFFFFF", foreground="#0F172A", font=("Segoe UI", 9, "bold"))
-    style.configure("Accent.TButton", background="#2563EB", foreground="#FFFFFF", font=("Segoe UI", 9, "bold"), padding=(10, 5))
+    style.configure("Accent.TButton", background="#2563EB", foreground="#FFFFFF", font=("Segoe UI", 9, "bold"), padding=(8, 4))
     style.map("Accent.TButton", background=[("active", "#1D4ED8"), ("disabled", "#94A3B8")])
-    style.configure("Treeview", rowheight=22, background="#FFFFFF", fieldbackground="#FFFFFF")
+    style.configure("Treeview", rowheight=21, background="#FFFFFF", fieldbackground="#FFFFFF")
 
     detected_srv = initial_server or mp.default_server_root()
     detected_ff = mp.default_ffmpeg()
@@ -702,10 +883,14 @@ def launch_gui(initial_server: Path | None = None) -> int:
     file_var = tk.StringVar(value="custom_chart_1")
     sn_var = tk.StringVar(value="5001")
     zoom_var = tk.DoubleVar(value=28.0)  # pixeles por segundo
+    arrow_mode_var = tk.StringVar(value="4key")
+    record_var = tk.BooleanVar(value=False)
+    metro_var = tk.BooleanVar(value=False)
+    follow_play_var = tk.BooleanVar(value=True)
 
     player = MCIAudioPlayer()
     workdir = Path(tempfile.mkdtemp(prefix="lr_chart_"))
-    state = {
+    state: dict = {
         "ogg_bytes": None,
         "wav_path": None,
         "peaks": [],
@@ -714,10 +899,18 @@ def launch_gui(initial_server: Path | None = None) -> int:
         "bars": [default_bar(bar_index=i) for i in range(4)],
         "selected_bar": 0,
         "tap_times": [],
-        "busy": False,
+        "patterns": {m: {pid: {k: list(v) for k, v in d.items()} for pid, d in mp_d.items()} for m, mp_d in _DEFAULT_PATTERNS.items()},
+        "sprites": {"nomal": {}, "focus": {}, "space": None},
+        "preview_seed": 1,
+        "copied_bar": None,
+        "rec_undo": [],
+        "last_metro_beat": -1,
+        "active_beat_slot": -1,
+        "closed": False,
     }
 
     def cleanup():
+        state["closed"] = True
         player.close()
         shutil.rmtree(workdir, ignore_errors=True)
         root.destroy()
@@ -725,8 +918,8 @@ def launch_gui(initial_server: Path | None = None) -> int:
     root.protocol("WM_DELETE_WINDOW", cleanup)
 
     # --- 1. Barra superior de entorno y archivos ---
-    top = ttk.LabelFrame(root, text="Proyecto y Entorno", padding=8)
-    top.pack(fill="x", padx=10, pady=(8, 4))
+    top = ttk.LabelFrame(root, text="Proyecto y Entorno", padding=6)
+    top.pack(fill="x", padx=10, pady=(6, 3))
 
     ttk.Label(top, text="LoveRitmo-Server:", background="#FFFFFF").grid(row=0, column=0, sticky="w")
     ttk.Entry(top, textvariable=srv_var, width=42).grid(row=0, column=1, sticky="ew", padx=6)
@@ -737,67 +930,82 @@ def launch_gui(initial_server: Path | None = None) -> int:
     ttk.Button(top, text="…", width=3, command=lambda: ff_var.set(filedialog.askopenfilename() or ff_var.get())).grid(row=0, column=5, padx=(0, 10))
 
     btn_row = ttk.Frame(top)
-    btn_row.grid(row=1, column=0, columnspan=6, sticky="ew", pady=(6, 0))
+    btn_row.grid(row=1, column=0, columnspan=6, sticky="ew", pady=(5, 0))
     top.columnconfigure(1, weight=1)
     top.columnconfigure(4, weight=1)
 
     # --- 2. Panel de metadatos ---
-    meta_frm = ttk.LabelFrame(root, text="Datos del Chart (musictable.slk)", padding=8)
-    meta_frm.pack(fill="x", padx=10, pady=4)
+    meta_frm = ttk.LabelFrame(root, text="Datos del Chart (musictable.slk)", padding=6)
+    meta_frm.pack(fill="x", padx=10, pady=3)
     fields = [
-        ("ID:", id_var, 7),
-        ("Título:", title_var, 26),
-        ("Artista:", singer_var, 18),
-        ("Dif (1-10):", diff_var, 5),
+        ("ID:", id_var, 6),
+        ("Título:", title_var, 24),
+        ("Artista:", singer_var, 16),
+        ("Dif:", diff_var, 4),
         ("BPM:", bpm_var, 7),
-        ("Delay (s):", delay_var, 8),
-        ("Duración (s):", sec_var, 6),
+        ("Delay (s):", delay_var, 7),
+        ("Dur (s):", sec_var, 5),
         ("Archivo (.snb):", file_var, 16),
-        ("SoundSN:", sn_var, 7),
+        ("SoundSN:", sn_var, 6),
     ]
-    for col_i, (lbl, var, w) in enumerate(fields):
+    for lbl, var, w in fields:
         f = ttk.Frame(meta_frm)
-        f.pack(side="left", padx=(0, 10))
+        f.pack(side="left", padx=(0, 8))
         ttk.Label(f, text=lbl).pack(side="left")
         e = ttk.Entry(f, textvariable=var, width=w)
-        e.pack(side="left", padx=(4, 0))
+        e.pack(side="left", padx=(3, 0))
+        if lbl in ("BPM:", "Delay (s):", "Dur (s):"):
+            e.bind("<Return>", lambda _ev: refresh_tree())
+            e.bind("<FocusOut>", lambda _ev: refresh_tree())
 
-    # --- 3. Linea de tiempo / Onda + Reproductor ---
-    wave_frm = ttk.LabelFrame(root, text="Línea de tiempo, Onda de audio y Rejilla de Compases (clic para saltar)", padding=8)
-    wave_frm.pack(fill="x", padx=10, pady=4)
+    # --- 3. Linea de tiempo / Onda + Controles de ritmo ---
+    wave_frm = ttk.LabelFrame(root, text="Línea de tiempo, Onda de audio y Sincronización (clic en onda para saltar)", padding=6)
+    wave_frm.pack(fill="x", padx=10, pady=3)
 
     ctrl = ttk.Frame(wave_frm)
-    ctrl.pack(fill="x", pady=(0, 6))
-    pos_lbl = ttk.Label(ctrl, text="00:00.00 / 00:00.00", font=("Consolas", 10, "bold"))
+    ctrl.pack(fill="x", pady=(0, 4))
+    pos_lbl = ttk.Label(ctrl, text="00:00.00 / 00:00.00", font=("Consolas", 9, "bold"))
+    metro_led = tk.Label(ctrl, text="●", fg="#475569", bg="#F1F5F9", font=("Segoe UI", 12, "bold"))
 
-    wave_canvas = tk.Canvas(wave_frm, height=135, bg="#0F172A", highlightthickness=1, highlightbackground="#334155")
+    wave_canvas = tk.Canvas(wave_frm, height=98, bg="#0F172A", highlightthickness=1, highlightbackground="#334155")
     wave_hscroll = ttk.Scrollbar(wave_frm, orient="horizontal", command=wave_canvas.xview)
     wave_canvas.configure(xscrollcommand=wave_hscroll.set)
     wave_canvas.pack(fill="x")
     wave_hscroll.pack(fill="x", pady=(2, 0))
 
-    # --- 4. Zona principal: Izquierda (Lista de bloques) + Derecha (Editor visual de beats) ---
-    main_pane = ttk.PanedWindow(root, orient="horizontal")
-    main_pane.pack(fill="both", expand=True, padx=10, pady=4)
+    # --- 4. Vista Previa en Juego (Solo Flechas) + Grabación al ritmo ---
+    preview_frm = ttk.LabelFrame(root, text="Vista Previa en Juego · Solo Flechas (barra de notas real del bloque)", padding=6)
+    preview_frm.pack(fill="x", padx=10, pady=3)
 
-    left_frm = ttk.LabelFrame(main_pane, text="Compases / Bloques del Chart", padding=8)
+    prev_bar = ttk.Frame(preview_frm)
+    prev_bar.pack(fill="x", pady=(0, 4))
+    prev_info_lbl = ttk.Label(prev_bar, text="Bloque #1 · 1-1-1-1", font=("Consolas", 9, "bold"), foreground="#1D4ED8")
+
+    note_canvas = tk.Canvas(preview_frm, height=86, bg="#091022", highlightthickness=1, highlightbackground="#38BDF8")
+    note_canvas.pack(fill="x")
+
+    # --- 5. Zona principal: Izquierda (Bloques multi-selección) + Derecha (Editor visual con scroll) ---
+    main_pane = ttk.PanedWindow(root, orient="horizontal")
+    main_pane.pack(fill="both", expand=True, padx=10, pady=3)
+
+    left_frm = ttk.LabelFrame(main_pane, text="Compases / Bloques del Chart (Ctrl/Shift para seleccionar varios)", padding=6)
     main_pane.add(left_frm, weight=3)
 
-    right_frm = ttk.LabelFrame(main_pane, text="Editor del Bloque Seleccionado", padding=10, width=360)
-    main_pane.add(right_frm, weight=2)
+    right_outer = ttk.LabelFrame(main_pane, text="Editor Visual del Bloque Seleccionado", padding=6, width=410)
+    main_pane.add(right_outer, weight=2)
 
     cols = ("idx", "time", "len", "kp", "m1", "beats", "m2", "dance", "cam")
-    tree = ttk.Treeview(left_frm, columns=cols, show="headings", selectmode="browse")
+    tree = ttk.Treeview(left_frm, columns=cols, show="headings", selectmode="extended")
     for cid, hdr_txt, w in (
-        ("idx", "#", 38),
-        ("time", "Tiempo", 95),
-        ("len", "Beats", 50),
-        ("kp", "KeyPat", 55),
-        ("m1", "M1 ID", 55),
-        ("beats", "1B-2B-3B-4B", 100),
-        ("m2", "Dúo M2", 65),
-        ("dance", "Baile", 55),
-        ("cam", "Cámara", 60),
+        ("idx", "#", 34),
+        ("time", "Tiempo", 90),
+        ("len", "Beats", 46),
+        ("kp", "KeyPat", 52),
+        ("m1", "M1 ID", 50),
+        ("beats", "1B-2B-3B-4B", 92),
+        ("m2", "Dúo M2", 56),
+        ("dance", "Baile", 50),
+        ("cam", "Cámara", 54),
     ):
         tree.heading(cid, text=hdr_txt)
         tree.column(cid, width=w, anchor="center")
@@ -806,47 +1014,170 @@ def launch_gui(initial_server: Path | None = None) -> int:
     tree.pack(side="left", fill="both", expand=True)
     tscroll.pack(side="left", fill="y")
 
-    bar_btns = ttk.Frame(left_frm, padding=(8, 0, 0, 0))
+    bar_btns = ttk.Frame(left_frm, padding=(6, 0, 0, 0))
     bar_btns.pack(side="left", fill="y")
 
-    # Panel derecho: 4 tiempos visuales clickables
-    sel_title_lbl = ttk.Label(right_frm, text="Bloque #1", font=("Segoe UI", 10, "bold"))
-    sel_title_lbl.pack(anchor="w", pady=(0, 6))
+    # Panel derecho con scroll interno para que nada quede cortado en pantallas pequeñas
+    right_canvas = tk.Canvas(right_outer, bg="#FFFFFF", highlightthickness=0)
+    right_vscroll = ttk.Scrollbar(right_outer, orient="vertical", command=right_canvas.yview)
+    right_frm = ttk.Frame(right_canvas)
+    right_frm_id = right_canvas.create_window((0, 0), window=right_frm, anchor="nw")
+    right_canvas.configure(yscrollcommand=right_vscroll.set)
+    right_canvas.pack(side="left", fill="both", expand=True)
+    right_vscroll.pack(side="right", fill="y")
 
-    beats_row = ttk.Frame(right_frm)
-    beats_row.pack(fill="x", pady=4)
+    def _on_right_config(_e=None):
+        right_canvas.configure(scrollregion=right_canvas.bbox("all"))
+
+    def _on_right_canvas_resize(event):
+        right_canvas.itemconfigure(right_frm_id, width=event.width)
+
+    right_frm.bind("<Configure>", _on_right_config)
+    right_canvas.bind("<Configure>", _on_right_canvas_resize)
+
+    sel_title_lbl = ttk.Label(right_frm, text="Bloque #1 (de 4)", font=("Segoe UI", 10, "bold"), background="#FFFFFF")
+    sel_title_lbl.pack(anchor="w", pady=(0, 4))
+
+    # Matriz visual interactiva 4 tiempos x (0..4 notas)
+    matrix_frm = ttk.LabelFrame(right_frm, text="Mapa de notas por Tiempo (clic directo en 0..4 notas)", padding=6)
+    matrix_frm.pack(fill="x", pady=(0, 6))
+
     beat_vars = [tk.IntVar(value=1) for _ in range(4)]
-    beat_buttons = []
+    matrix_btns: list[dict[int, tk.Button]] = []
+    COUNT_COLORS = {
+        0: ("#F1F5F9", "#64748B"),
+        1: ("#DBEAFE", "#1D4ED8"),
+        2: ("#D1FAE5", "#047857"),
+        3: ("#FEF3C7", "#B45309"),
+        4: ("#FCE7F3", "#BE185D"),
+    }
 
-    mid_preview_lbl = ttk.Label(right_frm, text="MissionID1: 157  (1-1-1-1)", font=("Consolas", 10, "bold"), foreground="#1D4ED8")
-    mid_preview_lbl.pack(anchor="w", pady=(4, 8))
+    for col_i in range(4):
+        ttk.Label(matrix_frm, text=f"T{col_i + 1}", font=("Segoe UI", 8, "bold"), background="#FFFFFF", anchor="center").grid(row=0, column=col_i, sticky="ew", padx=3)
+        matrix_frm.columnconfigure(col_i, weight=1)
+        col_map: dict[int, tk.Button] = {}
+        for row_idx, cnt in enumerate((4, 3, 2, 1, 0), start=1):
+            b = tk.Button(
+                matrix_frm,
+                text=f"{cnt} {'●' * cnt if cnt else '·'}",
+                font=("Consolas", 8, "bold"),
+                relief="flat",
+                bd=1,
+                pady=1,
+                command=lambda slot=col_i, val=cnt: set_beat_count(slot, val),
+            )
+            b.grid(row=row_idx, column=col_i, sticky="ew", padx=3, pady=1)
+            col_map[cnt] = b
+        matrix_btns.append(col_map)
 
-    # Presets rapidos
-    presets_frm = ttk.LabelFrame(right_frm, text="Patrones rápidos (clic)", padding=6)
-    presets_frm.pack(fill="x", pady=(0, 8))
+    mid_preview_lbl = ttk.Label(right_frm, text="MissionID1: 157  (1-1-1-1)", font=("Consolas", 9, "bold"), foreground="#1D4ED8", background="#FFFFFF")
+    mid_preview_lbl.pack(anchor="w", pady=(0, 4))
 
-    # Propiedades del bloque (Length, KeyPat, M2, Baile, Camara)
-    prop_frm = ttk.Frame(right_frm)
-    prop_frm.pack(fill="x", pady=4)
+    presets_frm = ttk.LabelFrame(right_frm, text="Patrones rápidos (clic)", padding=4)
+    presets_frm.pack(fill="x", pady=(0, 6))
+
+    prop_frm = ttk.LabelFrame(right_frm, text="Propiedades del bloque", padding=6)
+    prop_frm.pack(fill="x", pady=(0, 4))
     len_var = tk.StringVar(value="16")
     kp_var = tk.StringVar(value=KEYPATTERN_LABELS[4])
     m2_var = tk.StringVar(value="0")
     dance_var = tk.StringVar(value="501")
     cam_var = tk.StringVar(value="0")
 
-    ttk.Label(prop_frm, text="Duración (beats):").grid(row=0, column=0, sticky="w", pady=2)
-    ttk.Combobox(prop_frm, textvariable=len_var, values=["8", "12", "16", "20", "24", "32", "48", "64"], width=10).grid(row=0, column=1, sticky="w", padx=6)
-    ttk.Label(prop_frm, text="KeyPattern:").grid(row=1, column=0, sticky="w", pady=2)
-    ttk.Combobox(prop_frm, textvariable=kp_var, state="readonly", values=[KEYPATTERN_LABELS[i] for i in (1, 2, 3, 4)], width=24).grid(row=1, column=1, sticky="w", padx=6)
-    ttk.Label(prop_frm, text="MissionID2 (0=sin dúo):").grid(row=2, column=0, sticky="w", pady=2)
-    ttk.Entry(prop_frm, textvariable=m2_var, width=12).grid(row=2, column=1, sticky="w", padx=6)
-    ttk.Label(prop_frm, text="Baile (501/511):").grid(row=3, column=0, sticky="w", pady=2)
-    ttk.Combobox(prop_frm, textvariable=dance_var, values=["501", "511"], width=10).grid(row=3, column=1, sticky="w", padx=6)
-    ttk.Label(prop_frm, text="Cámara (0/111/201/241):").grid(row=4, column=0, sticky="w", pady=2)
-    ttk.Combobox(prop_frm, textvariable=cam_var, values=["0", "111", "201", "241"], width=10).grid(row=4, column=1, sticky="w", padx=6)
+    ttk.Label(prop_frm, text="Duración (beats):", background="#FFFFFF").grid(row=0, column=0, sticky="w", pady=2)
+    len_cb = ttk.Combobox(prop_frm, textvariable=len_var, values=["8", "12", "16", "20", "24", "32", "48", "64"], width=10)
+    len_cb.grid(row=0, column=1, sticky="w", padx=6)
+    ttk.Label(prop_frm, text="KeyPattern:", background="#FFFFFF").grid(row=1, column=0, sticky="w", pady=2)
+    kp_cb = ttk.Combobox(prop_frm, textvariable=kp_var, state="readonly", values=[KEYPATTERN_LABELS[i] for i in (1, 2, 3, 4)], width=24)
+    kp_cb.grid(row=1, column=1, sticky="w", padx=6)
+    ttk.Label(prop_frm, text="MissionID2 (0=sin dúo):", background="#FFFFFF").grid(row=2, column=0, sticky="w", pady=2)
+    m2_ent = ttk.Entry(prop_frm, textvariable=m2_var, width=12)
+    m2_ent.grid(row=2, column=1, sticky="w", padx=6)
+    ttk.Label(prop_frm, text="Baile (501/511):", background="#FFFFFF").grid(row=3, column=0, sticky="w", pady=2)
+    dance_cb = ttk.Combobox(prop_frm, textvariable=dance_var, values=["501", "511"], width=10)
+    dance_cb.grid(row=3, column=1, sticky="w", padx=6)
+    ttk.Label(prop_frm, text="Cámara (0/111/201/241):", background="#FFFFFF").grid(row=4, column=0, sticky="w", pady=2)
+    cam_cb = ttk.Combobox(prop_frm, textvariable=cam_var, values=["0", "111", "201", "241"], width=10)
+    cam_cb.grid(row=4, column=1, sticky="w", padx=6)
+
+    ttk.Button(right_frm, text="Aplicar propiedades", command=lambda: apply_editor_to_selected()).pack(fill="x", pady=(4, 2))
 
     # Pie de estado
-    ttk.Label(root, textvariable=status_var, padding=(10, 4, 10, 8), font=("Segoe UI", 9, "bold")).pack(anchor="w")
+    ttk.Label(root, textvariable=status_var, padding=(10, 3, 10, 6), font=("Segoe UI", 9, "bold")).pack(anchor="w")
+
+    # ---------------- Carga de sprites y KeyPatterns reales ----------------
+    def _load_assets_bg(srv_text: str):
+        if not srv_text:
+            return
+        srv_p = Path(srv_text)
+        media_cands: list[Path] = []
+        exe_cands: list[Path] = []
+        try:
+            ctx = mp.load_server_context(srv_p)
+            texe = Path(ctx["target_exe"])
+            exe_cands.append(texe)
+            media_cands.append(texe.parent / "MediaPath")
+        except Exception:
+            pass
+        media_cands.extend([srv_p / "client" / "MediaPath", srv_p / "MediaPath"])
+        media_root = next((p for p in media_cands if p.is_dir()), None)
+        exe_path = next((p for p in exe_cands if p.is_file()), None)
+        if exe_path is None and media_root is not None:
+            for nm in ("LoveRitmo.exe", "LoveRitmoLS.exe", "LoveBit.exe"):
+                cand = media_root.parent / nm
+                if cand.is_file():
+                    exe_path = cand
+                    break
+
+        pats = load_key_patterns(media_root, exe_path)
+        raw_imgs: dict[str, dict[int, bytes] | bytes | None] = {"nomal": {}, "focus": {}, "space": None}
+        if media_root is not None and HAS_PIL:
+            nk = media_root / "Game2D" / "NewKeyNote"
+            for folder in ("nomal", "focus"):
+                for code, name in ARROW_NAMES.items():
+                    sp = nk / folder / f"note2_key_{name}.png.spak"
+                    if sp.is_file():
+                        try:
+                            ents = mp.qpack_entries(sp)
+                            if ents:
+                                raw_imgs[folder][code] = mp.read_member(sp, ents[0])
+                        except Exception:
+                            pass
+            sp_space = nk / "note2_key_space.png.spak"
+            if sp_space.is_file():
+                try:
+                    ents = mp.qpack_entries(sp_space)
+                    if ents:
+                        raw_imgs["space"] = mp.read_member(sp_space, ents[0])
+                except Exception:
+                    pass
+
+        def _apply_assets():
+            if state["closed"]:
+                return
+            state["patterns"] = pats
+            if HAS_PIL:
+                for folder in ("nomal", "focus"):
+                    for code, raw in raw_imgs[folder].items():
+                        try:
+                            im = Image.open(io.BytesIO(raw)).convert("RGBA").resize((24, 24), Image.LANCZOS)
+                            state["sprites"][folder][code] = ImageTk.PhotoImage(im)
+                        except Exception:
+                            pass
+                if raw_imgs["space"]:
+                    try:
+                        im = Image.open(io.BytesIO(raw_imgs["space"])).convert("RGBA").resize((46, 22), Image.LANCZOS)
+                        state["sprites"]["space"] = ImageTk.PhotoImage(im)
+                    except Exception:
+                        pass
+            redraw_arrow_preview()
+
+        try:
+            root.after(0, _apply_assets)
+        except Exception:
+            pass
+
+    threading.Thread(target=_load_assets_bg, args=(srv_var.get().strip(),), daemon=True).start()
 
     # ---------------- Logica interactiva ----------------
     def safe_float(val: str, fallback: float) -> float:
@@ -855,6 +1186,86 @@ def launch_gui(initial_server: Path | None = None) -> int:
         except ValueError:
             return fallback
 
+    def update_matrix_styles():
+        for col_i, var in enumerate(beat_vars):
+            cur = var.get()
+            for cnt, btn in matrix_btns[col_i].items():
+                bg_c, fg_c = COUNT_COLORS[cnt]
+                if cnt == cur:
+                    btn.configure(bg=fg_c, fg="#FFFFFF", relief="solid")
+                else:
+                    btn.configure(bg=bg_c, fg=fg_c, relief="flat")
+
+    def redraw_arrow_preview(active_slot: int | None = None, play_frac: float | None = None):
+        if active_slot is None:
+            active_slot = state["active_beat_slot"]
+        note_canvas.delete("all")
+        w = max(720, note_canvas.winfo_width())
+        h = 86
+        idx = state["selected_bar"]
+        if not (0 <= idx < len(state["bars"])):
+            return
+        bar = state["bars"][idx]
+        mode = arrow_mode_var.get()
+        arrows_per_beat = sample_bar_arrows(bar, mode=mode, patterns=state["patterns"], seed=state["preview_seed"] + idx)
+        bts = beats_from_mission_id(bar["m1"])
+        prev_info_lbl.configure(
+            text=f"Bloque #{idx + 1} · { '-'.join(str(x) for x in bts) } · KeyPat {bar['key_pattern']} ({mode.upper()})"
+        )
+
+        margin_l = 16
+        space_w = 64
+        track_w = max(480, w - margin_l - space_w - 20)
+        slot_w = track_w / 4.0
+
+        # Barra base estilo LoveRitmo
+        note_canvas.create_rectangle(margin_l, 12, margin_l + track_w, h - 12, fill="#111C3A", outline="#38BDF8", width=2)
+        for s in range(4):
+            sx0 = margin_l + s * slot_w
+            sx1 = sx0 + slot_w
+            is_act = (s == active_slot)
+            if is_act:
+                note_canvas.create_rectangle(sx0 + 1, 14, sx1 - 1, h - 14, fill="#1E3A8A", outline="")
+            if s > 0:
+                note_canvas.create_line(sx0, 10, sx0, h - 10, fill="#475569", width=1, dash=(3, 2))
+            note_canvas.create_text(sx0 + 6, 15, anchor="nw", text=f"T{s + 1} ({len(arrows_per_beat[s])})", fill="#94A3B8", font=("Consolas", 8, "bold"))
+
+            seq = arrows_per_beat[s]
+            n_seq = len(seq)
+            if n_seq == 0:
+                note_canvas.create_text((sx0 + sx1) / 2, h / 2 + 4, text="· pausa ·", fill="#475569", font=("Segoe UI", 8, "italic"))
+                continue
+
+            step = min(34.0, (slot_w - 18) / max(1, n_seq))
+            start_x = (sx0 + sx1) / 2 - ((n_seq - 1) * step) / 2
+            cy = h / 2 + 5
+            folder = "focus" if is_act else "nomal"
+            for ni, code in enumerate(seq):
+                nx = start_x + ni * step
+                spr = state["sprites"][folder].get(code) or state["sprites"]["nomal"].get(code)
+                if spr is not None:
+                    note_canvas.create_image(nx, cy, image=spr)
+                else:
+                    is_diag = code >= 5
+                    fill_c = "#FACC15" if is_act else ("#EC4899" if is_diag else "#0EA5E9")
+                    out_c = "#FEF08A" if is_act else "#BAE6FD"
+                    r = 12
+                    note_canvas.create_oval(nx - r, cy - r, nx + r, cy + r, fill=fill_c, outline=out_c, width=2)
+                    note_canvas.create_text(nx, cy, text=ARROW_UNICODE.get(code, "?"), fill="#0F172A" if is_act else "#FFFFFF", font=("Segoe UI", 11, "bold"))
+
+        # Bloque SPACE al final del compas
+        spx = margin_l + track_w + space_w / 2 + 6
+        note_canvas.create_rectangle(margin_l + track_w + 8, 22, margin_l + track_w + space_w, h - 22, fill="#1E293B", outline="#FACC15", width=2)
+        if state["sprites"]["space"] is not None:
+            note_canvas.create_image(spx, h / 2, image=state["sprites"]["space"])
+        else:
+            note_canvas.create_text(spx, h / 2, text="SPACE", fill="#FACC15", font=("Segoe UI", 8, "bold"))
+
+        # Cursor de progreso dentro del bloque si esta sonando
+        if play_frac is not None and 0.0 <= play_frac <= 1.0:
+            cx = margin_l + play_frac * track_w
+            note_canvas.create_line(cx, 6, cx, h - 6, fill="#FACC15", width=2)
+
     def redraw_waveform(*_):
         wave_canvas.delete("all")
         bpm = max(20.0, safe_float(bpm_var.get(), 120.0))
@@ -862,11 +1273,10 @@ def launch_gui(initial_server: Path | None = None) -> int:
         dur = max(state["duration"], safe_float(sec_var.get(), 10.0), 10.0)
         pps = zoom_var.get()
         total_w = max(800, int(dur * pps) + 60)
-        h = 135
+        h = 98
         mid_y = h // 2
         wave_canvas.configure(scrollregion=(0, 0, total_w, h))
 
-        # Onda PCM
         peaks = state["peaks"]
         dt = state["peak_dt"]
         if peaks:
@@ -874,10 +1284,9 @@ def launch_gui(initial_server: Path | None = None) -> int:
             for i in range(0, len(peaks), step_x):
                 t = i * dt
                 x = t * pps
-                amp = peaks[i] * (mid_y - 18)
+                amp = peaks[i] * (mid_y - 12)
                 wave_canvas.create_line(x, mid_y - amp, x, mid_y + amp, fill="#38BDF8")
 
-        # Rejilla de compases
         try:
             times = compute_bar_times(state["bars"], bpm, delay)
         except ValueError:
@@ -887,16 +1296,19 @@ def launch_gui(initial_server: Path | None = None) -> int:
             is_sel = idx == state["selected_bar"]
             if is_sel:
                 wave_canvas.create_rectangle(x0, 2, x1, h - 2, fill="#1D4ED8", stipple="gray25", outline="#FACC15", width=2)
+                for sub in range(1, 4):
+                    sx = x0 + (x1 - x0) * (sub / 4.0)
+                    wave_canvas.create_line(sx, 18, sx, h - 4, fill="#93C5FD", width=1, dash=(2, 2))
             wave_canvas.create_line(x0, 0, x0, h, fill="#FACC15" if is_sel else "#64748B", width=2 if is_sel else 1)
             b = state["bars"][idx]
             bts = beats_from_mission_id(b["m1"])
-            wave_canvas.create_text(x0 + 4, 10, anchor="nw", text=f"#{idx+1} {''.join(NOTE_GLYPHS[v] for v in bts)}", fill="#F8FAFC", font=("Consolas", 8, "bold"))
+            wave_canvas.create_text(x0 + 4, 6, anchor="nw", text=f"#{idx+1} {''.join(NOTE_GLYPHS[v] for v in bts)}", fill="#F8FAFC", font=("Consolas", 8, "bold"))
 
-        # Cabezal de reproduccion
         px = player.position_sec() * pps
         wave_canvas.create_line(px, 0, px, h, fill="#EF4444", width=2, tags="playhead")
 
     def refresh_tree(keep_selection: bool = True):
+        sel_indices = [int(s) for s in tree.selection() if s.isdigit()]
         sel_idx = state["selected_bar"]
         tree.delete(*tree.get_children())
         bpm = max(20.0, safe_float(bpm_var.get(), 120.0))
@@ -908,7 +1320,7 @@ def launch_gui(initial_server: Path | None = None) -> int:
             b_str = "-".join(str(x) for x in bts)
             tree.insert("", "end", iid=str(idx), values=(
                 idx + 1,
-                f"{t0:5.1f}s - {t1:5.1f}s",
+                f"{t0:5.1f}s-{t1:5.1f}s",
                 b["length"],
                 b["key_pattern"],
                 b["m1"],
@@ -917,10 +1329,15 @@ def launch_gui(initial_server: Path | None = None) -> int:
                 b["dance"],
                 b["dcam"],
             ))
-        if keep_selection and 0 <= sel_idx < len(state["bars"]):
-            tree.selection_set(str(sel_idx))
-            tree.see(str(sel_idx))
+        if keep_selection and state["bars"]:
+            valid = [str(i) for i in sel_indices if 0 <= i < len(state["bars"])]
+            if not valid and 0 <= sel_idx < len(state["bars"]):
+                valid = [str(sel_idx)]
+            if valid:
+                tree.selection_set(valid)
+                tree.see(valid[0])
         redraw_waveform()
+        redraw_arrow_preview()
 
     def load_selected_bar_to_editor():
         idx = state["selected_bar"]
@@ -931,13 +1348,14 @@ def launch_gui(initial_server: Path | None = None) -> int:
         bts = beats_from_mission_id(b["m1"])
         for i, val in enumerate(bts):
             beat_vars[i].set(val)
-            beat_buttons[i].configure(text=f"Tiempo {i+1}\n[{val}] notas")
+        update_matrix_styles()
         mid_preview_lbl.configure(text=f"MissionID1: {b['m1']}  ({'-'.join(str(x) for x in bts)})")
         len_var.set(str(b["length"]))
         kp_var.set(KEYPATTERN_LABELS.get(b["key_pattern"], KEYPATTERN_LABELS[4]))
         m2_var.set(str(b["m2"]))
         dance_var.set(str(b["dance"]))
         cam_var.set(str(b["dcam"]))
+        redraw_arrow_preview()
 
     def apply_editor_to_selected(*_):
         idx = state["selected_bar"]
@@ -967,29 +1385,18 @@ def launch_gui(initial_server: Path | None = None) -> int:
             b["dcam"] = int(cam_var.get())
         except ValueError:
             pass
-        for i, v in enumerate(bts):
-            beat_buttons[i].configure(text=f"Tiempo {i+1}\n[{v}] notas")
+        update_matrix_styles()
         mid_preview_lbl.configure(text=f"MissionID1: {b['m1']}  ({'-'.join(str(x) for x in bts)})")
         refresh_tree()
 
-    def on_beat_click(i: int):
-        beat_vars[i].set((beat_vars[i].get() + 1) % 5)
+    def set_beat_count(slot: int, val: int):
+        beat_vars[slot].set(max(0, min(4, val)))
         apply_editor_to_selected()
 
-    for i in range(4):
-        btn = tk.Button(
-            beats_row,
-            text=f"Tiempo {i+1}\n[1] notas",
-            width=11,
-            height=3,
-            bg="#EFF6FF",
-            fg="#1E3A8A",
-            font=("Segoe UI", 9, "bold"),
-            relief="groove",
-            command=lambda i=i: on_beat_click(i),
-        )
-        btn.pack(side="left", expand=True, fill="x", padx=3)
-        beat_buttons.append(btn)
+    for cb in (len_cb, kp_cb, dance_cb, cam_cb):
+        cb.bind("<<ComboboxSelected>>", apply_editor_to_selected)
+    m2_ent.bind("<Return>", apply_editor_to_selected)
+    m2_ent.bind("<FocusOut>", apply_editor_to_selected)
 
     def apply_preset(bts: tuple[int, int, int, int]):
         for i, val in enumerate(bts):
@@ -1004,12 +1411,23 @@ def launch_gui(initial_server: Path | None = None) -> int:
         ("Rápido 2-2-2-2", (2, 2, 2, 2)),
         ("Intenso 3-3-2-4", (3, 3, 2, 4)),
         ("Clímax 4-4-4-4", (4, 4, 4, 4)),
+        ("Relleno 0-2-2-4", (0, 2, 2, 4)),
     ]):
-        ttk.Button(presets_frm, text=plabel, command=lambda b=pbts: apply_preset(b)).grid(row=p_idx // 2, column=p_idx % 2, sticky="ew", padx=2, pady=2)
+        ttk.Button(presets_frm, text=plabel, command=lambda b=pbts: apply_preset(b)).grid(row=p_idx // 2, column=p_idx % 2, sticky="ew", padx=2, pady=1)
     presets_frm.columnconfigure(0, weight=1)
     presets_frm.columnconfigure(1, weight=1)
 
-    ttk.Button(right_frm, text="Aplicar cambios de propiedades", command=apply_editor_to_selected).pack(fill="x", pady=(6, 0))
+    def on_note_canvas_click(event):
+        w = max(720, note_canvas.winfo_width())
+        margin_l = 16
+        space_w = 64
+        track_w = max(480, w - margin_l - space_w - 20)
+        if margin_l <= event.x <= margin_l + track_w:
+            slot = max(0, min(3, int(((event.x - margin_l) / track_w) * 4.0)))
+            set_beat_count(slot, (beat_vars[slot].get() + 1) % 5)
+
+    note_canvas.bind("<Button-1>", on_note_canvas_click)
+    note_canvas.bind("<Configure>", lambda _e: redraw_arrow_preview())
 
     def on_tree_select(_e=None):
         sel = tree.selection()
@@ -1021,7 +1439,7 @@ def launch_gui(initial_server: Path | None = None) -> int:
 
     tree.bind("<<TreeviewSelect>>", on_tree_select)
 
-    # Botones de bloque (agregar / duplicar / subir / bajar / borrar / autogenerar)
+    # Botones de bloque (agregar / duplicar / dividir / subir / bajar / copiar-pegar / borrar / autogenerar)
     def add_bar(copy_current: bool = False):
         idx = state["selected_bar"]
         if copy_current and 0 <= idx < len(state["bars"]):
@@ -1036,14 +1454,61 @@ def launch_gui(initial_server: Path | None = None) -> int:
         load_selected_bar_to_editor()
 
     def del_bar():
-        if len(state["bars"]) <= 1:
+        sel = sorted({int(s) for s in tree.selection() if s.isdigit()}, reverse=True)
+        if not sel:
+            sel = [state["selected_bar"]]
+        if len(state["bars"]) - len(sel) < 1:
             messagebox.showwarning("Mínimo 1 bloque", "El chart debe tener al menos 1 bloque.")
             return
+        for idx in sel:
+            if 0 <= idx < len(state["bars"]):
+                state["bars"].pop(idx)
+        state["selected_bar"] = max(0, min(state["selected_bar"], len(state["bars"]) - 1))
+        refresh_tree(keep_selection=False)
+        tree.selection_set(str(state["selected_bar"]))
+        load_selected_bar_to_editor()
+
+    def split_selected_bar():
         idx = state["selected_bar"]
-        state["bars"].pop(idx)
-        state["selected_bar"] = max(0, min(idx, len(state["bars"]) - 1))
+        if not (0 <= idx < len(state["bars"])):
+            return
+        if state["bars"][idx]["length"] < 8:
+            messagebox.showinfo("No divisible", "El bloque ya tiene menos de 8 beats.")
+            return
+        halves = split_bar(state["bars"][idx])
+        state["bars"][idx : idx + 1] = halves
         refresh_tree()
         load_selected_bar_to_editor()
+        status_var.set(f"Bloque #{idx + 1} dividido en {halves[0]['length']} + {halves[1]['length']} beats.")
+
+    def move_bar(delta: int):
+        idx = state["selected_bar"]
+        new_idx = idx + delta
+        if not (0 <= idx < len(state["bars"]) and 0 <= new_idx < len(state["bars"])):
+            return
+        state["bars"][idx], state["bars"][new_idx] = state["bars"][new_idx], state["bars"][idx]
+        state["selected_bar"] = new_idx
+        refresh_tree(keep_selection=False)
+        tree.selection_set(str(new_idx))
+        load_selected_bar_to_editor()
+
+    def copy_pattern():
+        idx = state["selected_bar"]
+        if 0 <= idx < len(state["bars"]):
+            state["copied_bar"] = dict(state["bars"][idx])
+            bts = beats_from_mission_id(state["copied_bar"]["m1"])
+            status_var.set(f"Patrón copiado: {'-'.join(str(x) for x in bts)} (KeyPat {state['copied_bar']['key_pattern']}).")
+
+    def paste_pattern():
+        tmpl = state["copied_bar"]
+        if tmpl is None:
+            messagebox.showinfo("Sin patrón copiado", "Primero selecciona un bloque y pulsa 'Copiar patrón'.")
+            return
+        indices = [int(s) for s in tree.selection() if s.isdigit()] or [state["selected_bar"]]
+        count = paste_pattern_to_bars(state["bars"], indices, tmpl)
+        refresh_tree()
+        load_selected_bar_to_editor()
+        status_var.set(f"Patrón pegado en {count} bloque(s).")
 
     def run_autogen():
         try:
@@ -1056,17 +1521,86 @@ def launch_gui(initial_server: Path | None = None) -> int:
             return
         state["bars"] = auto_generate_chart(dur, bpm, delay, diff, state["peaks"], state["peak_dt"])
         state["selected_bar"] = 0
-        refresh_tree()
+        refresh_tree(keep_selection=False)
+        tree.selection_set("0")
         load_selected_bar_to_editor()
         status_var.set(f"Chart auto-generado: {len(state['bars'])} bloques (Dificultad {diff}).")
 
-    ttk.Button(bar_btns, text="+ Nuevo bloque", command=lambda: add_bar(False)).pack(fill="x", pady=2)
-    ttk.Button(bar_btns, text="Duplicar bloque", command=lambda: add_bar(True)).pack(fill="x", pady=2)
-    ttk.Button(bar_btns, text="Eliminar bloque", command=del_bar).pack(fill="x", pady=2)
-    ttk.Separator(bar_btns, orient="horizontal").pack(fill="x", pady=8)
-    ttk.Button(bar_btns, text="⚡ Auto-generar chart", style="Accent.TButton", command=run_autogen).pack(fill="x", pady=4)
+    ttk.Button(bar_btns, text="+ Nuevo bloque", command=lambda: add_bar(False)).pack(fill="x", pady=1)
+    ttk.Button(bar_btns, text="Duplicar", command=lambda: add_bar(True)).pack(fill="x", pady=1)
+    ttk.Button(bar_btns, text="Dividir (÷2)", command=split_selected_bar).pack(fill="x", pady=1)
+    ttk.Button(bar_btns, text="▲ Subir", command=lambda: move_bar(-1)).pack(fill="x", pady=1)
+    ttk.Button(bar_btns, text="▼ Bajar", command=lambda: move_bar(1)).pack(fill="x", pady=1)
+    ttk.Button(bar_btns, text="Copiar patrón", command=copy_pattern).pack(fill="x", pady=1)
+    ttk.Button(bar_btns, text="Pegar en sel.", command=paste_pattern).pack(fill="x", pady=1)
+    ttk.Button(bar_btns, text="Eliminar sel.", command=del_bar).pack(fill="x", pady=1)
+    ttk.Separator(bar_btns, orient="horizontal").pack(fill="x", pady=5)
+    ttk.Button(bar_btns, text="⚡ Auto-generar chart", style="Accent.TButton", command=run_autogen).pack(fill="x", pady=2)
 
-    # Reproductor y Tap BPM
+    # Grabación en vivo al ritmo y controles de vista previa
+    def record_hit(_event=None):
+        bpm = max(20.0, safe_float(bpm_var.get(), 120.0))
+        delay = max(0.0, safe_float(delay_var.get(), 0.0))
+        pos = player.position_sec() if player.playing else None
+        if pos is None:
+            idx, slot = state["selected_bar"], 0
+        else:
+            hit = note_slot_from_timestamp(pos, state["bars"], bpm, delay)
+            if hit is None:
+                status_var.set("Posición fuera de los bloques del chart.")
+                return
+            idx, slot = hit
+        b = state["bars"][idx]
+        state["rec_undo"].append((idx, b["m1"]))
+        bts = list(beats_from_mission_id(b["m1"]))
+        bts[slot] = min(4, bts[slot] + 1)
+        b["m1"] = mission_id_from_beats(*bts)
+        state["selected_bar"] = idx
+        refresh_tree(keep_selection=False)
+        tree.selection_set(str(idx))
+        load_selected_bar_to_editor()
+        redraw_arrow_preview(active_slot=slot)
+        status_var.set(f"Golpe grabado en Bloque #{idx + 1} Tiempo {slot + 1} -> {'-'.join(str(x) for x in bts)}")
+
+    def undo_hit():
+        if not state["rec_undo"]:
+            return
+        idx, prev_m1 = state["rec_undo"].pop()
+        if 0 <= idx < len(state["bars"]):
+            state["bars"][idx]["m1"] = prev_m1
+            state["selected_bar"] = idx
+            refresh_tree(keep_selection=False)
+            tree.selection_set(str(idx))
+            load_selected_bar_to_editor()
+
+    def clear_current_bar():
+        idx = state["selected_bar"]
+        if 0 <= idx < len(state["bars"]):
+            state["rec_undo"].append((idx, state["bars"][idx]["m1"]))
+            apply_preset((0, 0, 0, 0))
+
+    def on_key_hit(event):
+        if not record_var.get():
+            return
+        wcls = event.widget.winfo_class() if event.widget else ""
+        if wcls in ("Entry", "TEntry", "TCombobox"):
+            return
+        record_hit()
+
+    for key_sym in ("<Left>", "<Right>", "<Up>", "<Down>", "1", "2", "3", "4", "z", "x", "c", "v", "<space>"):
+        root.bind(key_sym, on_key_hit)
+
+    ttk.Radiobutton(prev_bar, text="4 Flechas", value="4key", variable=arrow_mode_var, command=redraw_arrow_preview).pack(side="left", padx=(0, 6))
+    ttk.Radiobutton(prev_bar, text="8 Flechas", value="8key", variable=arrow_mode_var, command=redraw_arrow_preview).pack(side="left", padx=(0, 8))
+    ttk.Button(prev_bar, text="🎲 Cambiar ejemplo", command=lambda: (state.__setitem__("preview_seed", state["preview_seed"] + 1), redraw_arrow_preview())).pack(side="left", padx=(0, 10))
+    ttk.Checkbutton(prev_bar, text="🔴 Grabar al ritmo (1-4 / ZXCV / Flechas)", variable=record_var).pack(side="left", padx=(0, 6))
+    ttk.Button(prev_bar, text="¡Marcar golpe!", command=record_hit).pack(side="left", padx=2)
+    ttk.Button(prev_bar, text="Deshacer", command=undo_hit).pack(side="left", padx=2)
+    ttk.Button(prev_bar, text="Limpiar compás", command=clear_current_bar).pack(side="left", padx=(2, 8))
+    ttk.Checkbutton(prev_bar, text="Seguir bloque", variable=follow_play_var).pack(side="left")
+    prev_info_lbl.pack(side="right")
+
+    # Reproductor, BPM y Delay
     def on_wave_click(event):
         if state["duration"] <= 0:
             return
@@ -1088,7 +1622,11 @@ def launch_gui(initial_server: Path | None = None) -> int:
 
     def stop_audio():
         player.stop()
+        state["last_metro_beat"] = -1
+        state["active_beat_slot"] = -1
+        metro_led.configure(fg="#475569")
         redraw_waveform()
+        redraw_arrow_preview(active_slot=-1, play_frac=None)
 
     def tap_bpm():
         now = time.perf_counter()
@@ -1097,27 +1635,63 @@ def launch_gui(initial_server: Path | None = None) -> int:
             taps.clear()
         taps.append(now)
         if len(taps) >= 2:
-            diffs = [taps[i] - taps[i - 1] for i in range(1, len(taps[-8:]))] if len(taps) <= 8 else [taps[i] - taps[i - 1] for i in range(len(taps) - 7, len(taps))]
+            diffs = [taps[i] - taps[i - 1] for i in range(max(1, len(taps) - 7), len(taps))]
             avg = sum(diffs) / len(diffs)
             if avg > 0:
                 bpm_var.set(f"{60.0 / avg:.1f}")
                 refresh_tree()
 
-    def set_delay_from_playhead():
-        sec = player.position_sec()
-        delay_var.set(f"{sec:.3f}")
+    def detect_bpm_action():
+        if not state["peaks"]:
+            messagebox.showinfo("Sin audio", "Carga primero un audio para analizar su BPM.")
+            return
+        bpm_est = estimate_bpm_from_peaks(state["peaks"], state["peak_dt"])
+        bpm_var.set(f"{bpm_est:.0f}")
+        refresh_tree()
+        status_var.set(f"BPM estimado automáticamente: {bpm_est:.0f} BPM.")
+
+    def scale_bpm(factor: float):
+        bpm = max(20.0, min(300.0, safe_float(bpm_var.get(), 120.0) * factor))
+        bpm_var.set(f"{bpm:.1f}")
         refresh_tree()
 
-    ttk.Button(ctrl, text="▶ Play / Pausa", command=toggle_play).pack(side="left", padx=(0, 4))
-    ttk.Button(ctrl, text="■ Stop", command=stop_audio).pack(side="left", padx=(0, 8))
-    ttk.Button(ctrl, text="♪ Tap BPM", command=tap_bpm).pack(side="left", padx=(0, 4))
-    ttk.Button(ctrl, text="⏱ Delay = posición actual", command=set_delay_from_playhead).pack(side="left", padx=(0, 12))
+    def nudge_delay(delta_s: float):
+        d = max(0.0, safe_float(delay_var.get(), 0.0) + delta_s)
+        delay_var.set(f"{d:.3f}")
+        refresh_tree()
+
+    def set_delay_from_playhead():
+        delay_var.set(f"{player.position_sec():.3f}")
+        refresh_tree()
+
+    ttk.Button(ctrl, text="▶ Play / Pausa", command=toggle_play).pack(side="left", padx=(0, 3))
+    ttk.Button(ctrl, text="■ Stop", command=stop_audio).pack(side="left", padx=(0, 6))
+    ttk.Button(ctrl, text="♪ Tap", command=tap_bpm).pack(side="left", padx=(0, 2))
+    ttk.Button(ctrl, text="⚡ Auto BPM", command=detect_bpm_action).pack(side="left", padx=(0, 2))
+    ttk.Button(ctrl, text="÷2", width=3, command=lambda: scale_bpm(0.5)).pack(side="left", padx=1)
+    ttk.Button(ctrl, text="×2", width=3, command=lambda: scale_bpm(2.0)).pack(side="left", padx=(1, 6))
+    ttk.Button(ctrl, text="⏱ Delay=pos", command=set_delay_from_playhead).pack(side="left", padx=(0, 2))
+    for lbl_d, d_val in (("-50ms", -0.05), ("-10ms", -0.01), ("+10ms", 0.01), ("+50ms", 0.05)):
+        ttk.Button(ctrl, text=lbl_d, width=5, command=lambda v=d_val: nudge_delay(v)).pack(side="left", padx=1)
+    ttk.Checkbutton(ctrl, text="Metrónomo", variable=metro_var).pack(side="left", padx=(6, 2))
+    metro_led.pack(side="left", padx=(0, 8))
     ttk.Label(ctrl, text="Zoom:").pack(side="left")
-    ttk.Button(ctrl, text="-", width=3, command=lambda: (zoom_var.set(max(8.0, zoom_var.get() / 1.3)), redraw_waveform())).pack(side="left", padx=2)
-    ttk.Button(ctrl, text="+", width=3, command=lambda: (zoom_var.set(min(140.0, zoom_var.get() * 1.3)), redraw_waveform())).pack(side="left", padx=2)
+    ttk.Button(ctrl, text="-", width=2, command=lambda: (zoom_var.set(max(8.0, zoom_var.get() / 1.3)), redraw_waveform())).pack(side="left", padx=1)
+    ttk.Button(ctrl, text="+", width=2, command=lambda: (zoom_var.set(min(140.0, zoom_var.get() * 1.3)), redraw_waveform())).pack(side="left", padx=1)
     pos_lbl.pack(side="right")
 
+    def _metro_click(downbeat: bool):
+        if sys.platform != "win32":
+            return
+        try:
+            import winsound
+            winsound.Beep(1040 if downbeat else 740, 24)
+        except Exception:
+            pass
+
     def tick_playhead():
+        if state["closed"]:
+            return
         if state["wav_path"] is not None:
             pos = player.position_sec()
             dur = state["duration"]
@@ -1126,10 +1700,47 @@ def launch_gui(initial_server: Path | None = None) -> int:
             pos_lbl.configure(text=f"{int(pm):02d}:{ps:05.2f} / {int(dm):02d}:{ds:05.2f}")
             wave_canvas.delete("playhead")
             px = pos * zoom_var.get()
-            wave_canvas.create_line(px, 0, px, 135, fill="#EF4444", width=2, tags="playhead")
-        root.after(60, tick_playhead)
+            wave_canvas.create_line(px, 0, px, 98, fill="#EF4444", width=2, tags="playhead")
 
-    root.after(100, tick_playhead)
+            if player.playing:
+                bpm = max(20.0, safe_float(bpm_var.get(), 120.0))
+                delay = max(0.0, safe_float(delay_var.get(), 0.0))
+                beat_pos = (pos - delay) * (bpm / 60.0)
+                if beat_pos >= 0:
+                    cur_beat = int(beat_pos)
+                    if cur_beat != state["last_metro_beat"]:
+                        state["last_metro_beat"] = cur_beat
+                        metro_led.configure(fg="#22C55E" if (cur_beat % 4 == 0) else "#38BDF8")
+                        if metro_var.get():
+                            threading.Thread(target=_metro_click, args=(cur_beat % 4 == 0,), daemon=True).start()
+                    elif beat_pos - cur_beat > 0.25:
+                        metro_led.configure(fg="#475569")
+
+                try:
+                    times = compute_bar_times(state["bars"], bpm, delay)
+                except ValueError:
+                    times = []
+                active_bar = None
+                frac = None
+                for i, (t0, t1) in enumerate(times):
+                    if t0 <= pos < t1:
+                        active_bar = i
+                        frac = (pos - t0) / max(0.001, t1 - t0)
+                        break
+                if active_bar is not None:
+                    slot = max(0, min(3, int(frac * 4.0)))
+                    state["active_beat_slot"] = slot
+                    if follow_play_var.get() and active_bar != state["selected_bar"]:
+                        state["selected_bar"] = active_bar
+                        tree.selection_set(str(active_bar))
+                        tree.see(str(active_bar))
+                        load_selected_bar_to_editor()
+                        redraw_waveform()
+                    elif active_bar == state["selected_bar"]:
+                        redraw_arrow_preview(active_slot=slot, play_frac=frac)
+        root.after(45, tick_playhead)
+
+    root.after(80, tick_playhead)
 
     # Carga de audio y canciones existentes
     def load_new_audio():
@@ -1178,6 +1789,8 @@ def launch_gui(initial_server: Path | None = None) -> int:
                 state["peak_dt"] = info["peak_dt"]
                 state["duration"] = info["duration"]
                 sec_var.set(str(int(round(info["duration"]))))
+                bpm_est = estimate_bpm_from_peaks(info["peaks"], info["peak_dt"])
+                bpm_var.set(f"{bpm_est:.0f}")
                 safe_stem = "".join(c if c.isalnum() or c == "_" else "_" for c in src.stem.lower()).strip("_") or "custom_song"
                 file_var.set(f"custom_{safe_stem[:20]}")
                 title_var.set(src.stem)
@@ -1185,7 +1798,7 @@ def launch_gui(initial_server: Path | None = None) -> int:
                     id_var.set(str(next_id))
                     sn_var.set(str(next_id))
                 refresh_tree()
-                status_var.set(f"Audio cargado ({info['duration']:.1f}s). Ajusta BPM/Delay o pulsa Auto-generar chart.")
+                status_var.set(f"Audio cargado ({info['duration']:.1f}s · ~{bpm_est:.0f} BPM). Pulsa Auto-generar o graba notas en vivo.")
 
             root.after(0, finish)
 
@@ -1251,7 +1864,6 @@ def launch_gui(initial_server: Path | None = None) -> int:
             state["bars"] = parse_bars_from_record(d)
             state["selected_bar"] = 0
 
-            # Cargar tambien el audio real si FFmpeg esta disponible
             if ff_text and Path(ff_text).is_file():
                 try:
                     ogg_b = extract_ogg_from_overlay_song(ctx, sid)

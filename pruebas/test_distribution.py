@@ -903,5 +903,58 @@ class ChartCreatorTests(unittest.TestCase):
                 self.assertEqual(len(insp["songs"]), 1)
                 self.assertEqual(insp["songs"][0]["row"]["2"], "Tema Custom")
 
+    def test_arrow_preview_bpm_recording_and_editing_helpers(self):
+        from herramientas import chart_creator as cc, music_porter as mp
+
+        bar = cc.default_bar(bar_index=0, m1_beats=(2, 0, 3, 4))
+        bar["key_pattern"] = 3
+        a4 = cc.sample_bar_arrows(bar, mode="4key", seed=42)
+        self.assertEqual([len(x) for x in a4], [2, 0, 3, 4])
+        self.assertTrue(all(1 <= code <= 4 for slot in a4 for code in slot))
+        self.assertEqual(a4, cc.sample_bar_arrows(bar, mode="4key", seed=42))
+
+        a8 = cc.sample_bar_arrows(bar, mode="8key", seed=9)
+        self.assertEqual([len(x) for x in a8], [2, 0, 3, 4])
+        self.assertTrue(all(1 <= code <= 8 for slot in a8 for code in slot))
+
+        # Simular KeyPatternTable real del cliente
+        with tempfile.TemporaryDirectory() as d:
+            media = Path(d) / "MediaPath"
+            (media / "PARAM/KeyPattern").mkdir(parents=True)
+            exe = Path(d) / "LoveRitmo.exe"
+            exe.write_bytes(b"exe")
+            (media / "PARAM/KeyPattern/keypatterntable_4key.slk.spak").write_text("dummy", encoding="utf-8")
+            (media / "PARAM/KeyPattern/keypatterntable_8key.slk.spak").write_text("dummy", encoding="utf-8")
+            slk_8 = "\r\n".join([
+                "ID;PWXL;N;E",
+                'C;Y1;X1;K"ID"', 'C;X2;K"Key"', 'C;X3;K"1st Key"', 'C;X4;K"2nd Key"', 'C;X5;K"3rd Key"', 'C;X6;K"4th Key"',
+                "C;Y2;X1;K2", "C;X2;K2", "C;X3;K7", "C;X4;K8",
+                "E",
+            ])
+            with patch.object(mp, "decode_spak_table", lambda p, e: (bytearray(), slk_8, "utf-8")):
+                pats = cc.load_key_patterns(media, exe)
+            self.assertIn([7, 8], pats["8key"][2][2])
+
+        # Deteccion aproximada de 120 BPM (pulso cada 10 pasos de 0.05s)
+        peaks = [1.0 if i % 10 == 0 else 0.05 for i in range(400)]
+        self.assertAlmostEqual(cc.estimate_bpm_from_peaks(peaks, peak_dt=0.05), 120.0, delta=3.0)
+
+        # Mapeo timestamp -> (bloque, tiempo 0..3) para grabacion en vivo
+        bars = [cc.default_bar(bar_index=0), cc.default_bar(bar_index=1)]
+        # A 120 BPM, 16 beats = 8.0s por bloque; delay=2.0s => bloque 0 en [2..10), bloque 1 en [10..18)
+        self.assertIsNone(cc.note_slot_from_timestamp(1.0, bars, 120.0, 2.0))
+        self.assertEqual(cc.note_slot_from_timestamp(2.5, bars, 120.0, 2.0), (0, 0))
+        self.assertEqual(cc.note_slot_from_timestamp(7.0, bars, 120.0, 2.0), (0, 2))
+        self.assertEqual(cc.note_slot_from_timestamp(16.5, bars, 120.0, 2.0), (1, 3))
+
+        # Dividir bloque y pegar patron en multiples bloques
+        halves = cc.split_bar(bars[0])
+        self.assertEqual([h["length"] for h in halves], [8, 8])
+        tmpl = cc.default_bar(bar_index=0, m1_beats=(3, 2, 3, 2))
+        tmpl["key_pattern"] = 4
+        changed = cc.paste_pattern_to_bars(bars, [0, 1], tmpl)
+        self.assertEqual(changed, 2)
+        self.assertTrue(all(b["m1"] == tmpl["m1"] and b["key_pattern"] == 4 for b in bars))
+
 
 if __name__ == "__main__": unittest.main()
