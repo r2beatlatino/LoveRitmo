@@ -87,6 +87,7 @@ En la plataforma Eñeños el servidor corre en Linux con Docker: `despliegue/Doc
 - `LR_ENTORNO` (`prod` o `prueba`), `LR_MODO`, `LR_ESCUCHA`, `LR_IP_PUBLICA` y los puertos `LR_PUERTO_LOGIN`, `LR_PUERTO_JUEGO` y `LR_PUERTO_CANJE`.
 - `LR_AUTH`, `LR_PASE_JUEGO` (`loveritmo` o `loveritmo-prueba`), `LR_PORTERO_URL` y `LR_CLAVE_PUBLICA` (o `R2_CUENTAS_CLAVE_PUBLICA`).
 - `LR_PROXIES`: proxies de confianza para tomar la IP real del jugador.
+- `LR_PUERTO_PANEL` y `R2_CUENTAS_FICHA_INTERNA`: la puerta interna del panel del Coordinador; `LR_GM_ENENOS`: los GM que pueden usar `/bots` en el chat ([PANEL.md](PANEL.md)).
 - `LR_TABLAS` (tablas del juego, solo lectura) y `LR_ESTADO` (bases y copias).
 
 `GET /salud` en el puerto del canje dice si anda y cuántos jugadores hay en línea. Los pasos y el detalle están en [despliegue/LEEME.md](despliegue/LEEME.md) y [SERVIDOR.md](SERVIDOR.md#docker-y-la-plataforma-eñeños).

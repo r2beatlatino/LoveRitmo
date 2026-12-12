@@ -115,6 +115,10 @@ En la plataforma, el servidor corre en un contenedor Linux armado con `despliegu
   | `LR_CLAVE_PUBLICA` o `R2_CUENTAS_CLAVE_PUBLICA` | `enenos_public_key` (base64url, hex o JWKS) |
   | `LR_ENTORNO` (`prod` o `prueba`) | `environment` |
   | `LR_PROXIES` (IPs o CIDR, separados por coma) | `trusted_proxies` |
+  | `LR_PUERTO_PANEL`, `LR_PANEL_ESCUCHA` (y la ficha `R2_CUENTAS_FICHA_INTERNA`) | `panel_port`, `panel_address` |
+  | `LR_GM_ENENOS` (Eñeños ID, separados por coma) | `gm_enenos` |
+
+- **Panel del Coordinador y GM**: la puerta interna `/interno/panel` («contrato1») para gestionar jugadores (buscar, ficha, monedas, nivel, apodo, avisar, echar, borrar) y poner bots en una sala; los GM ponen bots con `/bots` en el chat. Todo en [PANEL.md](PANEL.md).
 
 - **Entorno**: con `prueba`, el pase que se acepta es el de `aud` `loveritmo-prueba` (salvo que `LR_PASE_JUEGO` diga otro). El canje acepta `/canje` y `/<aud>/canje` (lo mismo con `/info` y `/entrar`).
 - **Raíces**: `LR_TABLAS` es la carpeta (de solo lectura) con `levels.json`, `avatar-items.json`, `shop-items.json` y `.version`, `bots.json`, `music-catalog.json` y `songs.json`. `LR_ESTADO` es la carpeta de las bases (`accounts.sqlite`, `characters.sqlite`), sus copias (`backups/`) y la captura `login-layout.ndjson`; las rutas relativas de `server.json` (`data/...`) quedan dentro de ella.
@@ -168,7 +172,7 @@ Hecho:
   - Ocupación real de los canales (todos los canales comparten un único lobby por ahora).
   - Ver la ficha de otro jugador por su nombre.
   - El hash de contraseñas se calcula en otro hilo: un login no congela al resto.
-- Fase 3 (salas multijugador, preparada): hasta 8 jugadores por sala, dueño y traspaso, chat, canción e inicio solo del dueño, puntuaciones visibles para todos y resultados conjuntos (o 15 s después de que el último jugador que falta deje de tocar notas). En los modos por equipos, quien entra va al equipo con menos gente. Sin bots en modo público.
+- Fase 3 (salas multijugador, preparada): hasta 8 jugadores por sala, dueño y traspaso, chat, canción e inicio solo del dueño, puntuaciones visibles para todos y resultados conjuntos (o 15 s después de que el último jugador que falta deje de tocar notas). En los modos por equipos, quien entra va al equipo con menos gente. En modo público las salas se crean sin bots: solo los pone un GM (`/bots`) o el panel ([PANEL.md](PANEL.md)).
 - Espectadores (grupo 1, análisis en `analisis/paquetes/espectadores.md`): la sala del juego son 3 grupos × 8 puestos; el grupo 1 son 8 puestos para mirar.
   - Quien entra en una sala sin puesto de jugador libre entra a mirar (34 con el byte 5 = 1); con los 8 de espectador ocupados, sala llena. No se entra a mitad de partida.
   - 36 (uno mismo) o 175 sub 2 (el dueño, a otro): pasar a mirar o volver a jugar, solo en la sala de espera. El 37 `(1, puesto viejo, grupo viejo, puesto nuevo, grupo nuevo)` llega a toda la sala; sin sitio, o si el dueño intenta pasar a mirar, 37 con ceros (WAITROOM_NOSLOT) solo a quien pidió.

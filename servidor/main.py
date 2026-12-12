@@ -43,6 +43,8 @@ from servidor.juego import ranking
 from servidor.juego import shout
 from servidor.juego import wedding
 from servidor.juego import fam
+from servidor.gestion import comandos as gm_comandos
+from servidor.gestion.operaciones import Gestion
 CS_HOROSCOPE, SC_HOROSCOPE, HOROSCOPE_HEARTS = 298, 299, 1
 CS_SN_EMOTION, SC_SN_EMOTION = 1504, 1505
 CS_EVENT_REWARD, SC_EVENT_REWARD = 211, 212
@@ -164,6 +166,12 @@ class LabServer:
             raise ValueError("room_stage must be 'info' or 'full'")
         self.room_stage = room_stage
         self.room_theme = room_theme
+        # Panel del Coordinador y comandos de GM del chat (servidor/gestion/, PANEL.md).
+        self.gestion = Gestion(self, version=BUILD)
+
+    def bot_profiles(self):
+        """Fichas de los bots (bots.json o las de siempre) para los que pone un GM o el panel."""
+        return load_bots(Path(__file__).resolve().parents[1])["profiles"]
 
     def resolve_room_theme(self, account, requested=0):
         """Tema VIP elegido al crear o editar la sala (si el jugador posee ese objeto general)."""
@@ -1386,6 +1394,9 @@ class LabServer:
                     # lee lo mismo y marca el estado (3 o 4 en el ultimo byte). Sin respuesta la sala se
                     # queda bloqueada (no se puede ni salir); se reenvia a todos para que lo vean igual.
                     await room.deliver(room.members(), [(2010, bytes(body))])
+                elif identifier == 47 and logged_in and gm_comandos.es_comando(body):
+                    # Comandos de GM (/bots): nunca llegan al chat de los demas; responde un mensaje de sistema.
+                    await send(48, await gm_comandos.ejecutar(self, account, body))
                 elif identifier == 47 and room is not None and logged_in and not self.lobby.allow_chat(account):
                     event("chat_rejected", detail="antispam", in_room=True)
                 elif room is not None and logged_in and (identifier in (186, 111, 134, 149, 153, 161, 2004, 163, 165, 179, rooms.CS_REQ_MONSTERHUNT, rooms.CS_REQ_BAN, rooms.CS_DUAL_EMOTION, rooms.CS_DUAL_EMOTION_ANSWER, rooms.CS_MULTI_EMOTION, 38, 68, 42, 70, 45, 49, 201, 159, 40, 89, 47, 72, 74, 80, 84, 56, 36, rooms.CS_REQ_SLOT, rooms.CS_REQ_MASTERPOWER) or (identifier == 749 and len(body) == 3 and body[0] == 2)):
@@ -1759,6 +1770,17 @@ async def run(args, stop=None):
             servers.append(await asyncio.start_server(canje.handle, bind, config["canje_port"], limit=16384))
             implementation.event("listening", address=bind, port=config["canje_port"], scope="tickets", auth=config["auth"], keys=len(keys),
                                  audience=config["enenos_game"], environment=config["environment"] or "local", trusted_proxies=len(config["trusted_proxies"]))
+        if config is not None and args.role != "login" and config["panel_port"]:
+            # Puerta interna del panel del Coordinador: solo con puerto y ficha (servidor/gestion/panel.py).
+            from servidor.gestion.panel import Panel
+            ficha = os.environ.get("R2_CUENTAS_FICHA_INTERNA", "").strip()
+            if ficha:
+                implementation.gestion.copia = make_backups
+                panel = Panel(implementation.gestion, ficha, config["environment"])
+                servers.append(await asyncio.start_server(panel.handle, config["panel_address"], config["panel_port"]))
+                implementation.event("listening", address=config["panel_address"], port=config["panel_port"], scope="panel-interno")
+            else:
+                implementation.event("panel_closed", reason="sin_ficha_interna")
         for port in dict.fromkeys(ports):
             server = await asyncio.start_server(implementation.handle, bind, port)
             servers.append(server)

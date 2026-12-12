@@ -44,6 +44,10 @@ curl http://127.0.0.1:16103/salud
 | `LR_CLAVE_PUBLICA` (o `R2_CUENTAS_CLAVE_PUBLICA`) | `enenos_public_key` | clave pública del portero: base64url, hex o JWKS |
 | `LR_PROXIES` | `trusted_proxies` | IPs o redes (CIDR) de los proxies de confianza |
 | `LR_TABLAS` · `LR_ESTADO` | — | carpetas de las tablas y del estado |
+| `LR_PUERTO_PANEL` | `panel_port` | puerta interna del panel del Coordinador: **16104** prod, **17104** prueba (vacío = cerrada) |
+| `R2_CUENTAS_FICHA_INTERNA` | — | la ficha (secreta) que comparte con el Coordinador; sin ella la puerta no se abre |
+| `LR_PANEL_ESCUCHA` | `panel_address` | IP de la puerta (vacía = la de `LR_ESCUCHA`, `0.0.0.0` en el contenedor) |
+| `LR_GM_ENENOS` | `gm_enenos` | Eñeños ID de los GM (`/bots` en el chat), separados por coma. Vacío = nadie |
 
 ## Afuera
 
@@ -58,6 +62,13 @@ curl http://127.0.0.1:16103/salud
   `X-Forwarded-For`, solo cuando la conexión viene de un proxy de confianza. Esa misma IP cuenta para el freno
   por minuto y los bloqueos. El juego entra por IPv4: el jugador tiene que llegar al canje por IPv4.
 - El servidor de música (16180) no se abre en un contenedor: cada jugador usa su copia local.
+- El **panel del Coordinador** (16104 / 17104, `PANEL.md`) es solo de la red de adentro: **no va en `ports:`**
+  ni en el firewall. El Coordinador entra por la red de Docker: con los dos contenedores en una red común
+  (`docker network connect <red-del-coordinador> loveritmo-prod`) la dirección es
+  `http://loveritmo-prod:16104/interno/panel` (prueba: `http://loveritmo-prueba:17104/interno/panel`), y en el
+  Coordinador `R2_PANEL_GESTION=…;loveritmo=contrato1:http://loveritmo-prod:16104/interno/panel`. Si no comparten
+  red, se publica solo en el puente de Docker (`172.17.0.1:16104:16104`, comentado en el compose), nunca en
+  `0.0.0.0`. Sin `R2_CUENTAS_FICHA_INTERNA` la puerta no se abre; con una ficha equivocada responde 404.
 
 ## Administrar cuentas
 

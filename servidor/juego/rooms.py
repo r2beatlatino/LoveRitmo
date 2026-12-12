@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, encode_room_info, encode_room_master, encode_room_player
 from servidor.juego import lucky_box
 from servidor.juego.avatar_inventory import character_gender
-from servidor.juego.room_runtime import MONSTER_COST, PAIR_FLUSH_S, encode_chat
+from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, encode_chat
 
 CS_JOIN_ROOM = 27
 SC_JOIN_ROOM_RESULT = 29
@@ -88,6 +88,10 @@ def decode_join_request(body):
 def encode_join_result(code):
     """SC_JOIN_ROOM (29), receptor 0x005d6e31: un byte (JOIN_OK o un codigo de error)."""
     return bytes((code,))
+
+
+class BotsRefused(Exception):
+    """Por que no se pueden poner o sacar bots en la sala (texto para el GM o el panel)."""
 
 
 class JoinRefused(Exception):
@@ -543,6 +547,42 @@ class Room:
             for slot, hearts in charges:
                 await self.charge(slot, 0, hearts)
         return True
+
+    # --- bots que pone un GM o el panel ----------------------------------------------------------
+    def set_bots(self, count, profiles, accuracy=None):
+        """Deja la sala de espera con `count` bots (agrega o saca; los que ya estaban se quedan).
+        `profiles`: las fichas de bots.json. `accuracy` (0-100): la precision de todos. Devuelve los
+        paquetes para la sala. Solo en la sala de espera, en los modos donde los bots juegan y en
+        puestos libres y abiertos."""
+        session = self.session
+        if session.started:
+            raise BotsRefused("La partida ya empezó: los bots solo se ponen o se sacan en la sala de espera.")
+        if count and session.mode not in BOT_MODES:
+            raise BotsRefused("En este modo de juego los bots no juegan.")
+        current = sorted(session.bots)
+        packets = []
+        if count > len(current):
+            need = count - len(current)
+            free = [slot for slot in range(session.CAPACITY) if slot not in self.occupied() and slot not in self.closed]
+            if len(free) < need:
+                raise BotsRefused(f"No hay lugar: quedan {len(free)} puestos libres en la sala.")
+            taken = {profile["name"].casefold() for profile in session.bots.values()}
+            available = [profile for profile in profiles if profile["name"].casefold() not in taken]
+            if len(available) < need:
+                raise BotsRefused(f"Hay {len(current) + len(available)} bots como mucho por sala.")
+            for slot, profile in zip(free[:need], available[:need]):
+                packets += session.add_bot(slot, profile)
+        else:
+            for slot in current[count:]:
+                session.remove_bot(slot)
+                packets += [(SC_BROADCAST_LEAVE_ROOM, bytes((slot, 0))),
+                            (SC_BROADCAST_SLOT, bytes((slot, 0, SLOT_CLOSED if slot in self.closed else SLOT_OPEN)))]
+        if accuracy is not None:
+            for profile in session.bots.values():
+                profile["accuracy"] = accuracy
+        if session.bots and (self.bot_task is None or self.bot_task.done()):
+            self.bot_task = asyncio.create_task(self._run_bots())
+        return packets
 
     # --- expulsar y emociones de dos -----------------------------------------------------------
     async def kick(self, seat, slot, group):

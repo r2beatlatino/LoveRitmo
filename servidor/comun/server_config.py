@@ -59,6 +59,12 @@ DEFAULTS = {
     "environment": "",
     "trusted_proxies": [],
     "enenos_public_key": "",
+    # Puerta interna del panel del Coordinador (servidor/gestion/panel.py, PANEL.md): 0 = cerrada. Solo para la
+    # red de adentro; ademas hace falta la ficha R2_CUENTAS_FICHA_INTERNA. "" = la misma IP que bind_address.
+    "panel_port": 0,
+    "panel_address": "",
+    # Eñeños ID de los GM: pueden usar los comandos del chat del juego (/bots). Vacia = nadie.
+    "gm_enenos": [],
 }
 
 # Variable de entorno -> (opcion, tipo). LR_CLAVE_PUBLICA gana a R2_CUENTAS_CLAVE_PUBLICA (el
@@ -77,6 +83,9 @@ ENVIRONMENT = (
     ("LR_CLAVE_PUBLICA", "enenos_public_key", str),
     ("LR_ENTORNO", "environment", str),
     ("LR_PROXIES", "trusted_proxies", list),
+    ("LR_PUERTO_PANEL", "panel_port", int),
+    ("LR_PANEL_ESCUCHA", "panel_address", str),
+    ("LR_GM_ENENOS", "gm_enenos", list),
 )
 ENVIRONMENTS = ("", "prod", "prueba")
 # Audiencia del pase (aud) cuando no se elige con LR_PASE_JUEGO o enenos_game.
@@ -135,6 +144,23 @@ def _networks(value):
     return tuple(networks)
 
 
+def _enenos_ids(value):
+    """Eñeños ID de los GM: lista de enteros positivos (o texto separado por comas)."""
+    if isinstance(value, (list, tuple)):
+        value = ",".join(str(item) if not isinstance(item, bool) else "-" for item in value)
+    if isinstance(value, str):
+        value = [part for part in value.replace(";", ",").replace(" ", ",").split(",") if part.strip()]
+    if not isinstance(value, list) or len(value) > 200:
+        raise ValueError("gm_enenos (LR_GM_ENENOS): lista de Eñeños ID separados por coma")
+    ids = []
+    for item in value:
+        text = str(item).strip()
+        if not text.isdigit() or not 0 < int(text) < 10 ** 12:
+            raise ValueError(f"gm_enenos (LR_GM_ENENOS): {text!r} no es un Eñeños ID")
+        ids.append(int(text))
+    return tuple(sorted(set(ids)))
+
+
 def validate(raw, environ=None):
     """environ solo se usa para LR_ESTADO (donde quedan las bases); por defecto, os.environ."""
     unknown = set(raw) - set(DEFAULTS) - {"_comentario"}
@@ -165,6 +191,17 @@ def validate(raw, environ=None):
     _integer(config["canje_port"], "canje_port", 1024, 65535)
     if len({config["login_port"], config["game_port"], config["bkg_port"], config["canje_port"]}) != 4:
         raise ValueError("login_port, game_port, bkg_port y canje_port deben ser distintos")
+    if config["panel_port"] != 0:
+        _integer(config["panel_port"], "panel_port (LR_PUERTO_PANEL)", 1024, 65535)
+        if config["panel_port"] in (config["login_port"], config["game_port"], config["bkg_port"], config["canje_port"]):
+            raise ValueError("panel_port (LR_PUERTO_PANEL) debe ser distinto de los demas puertos")
+    elif type(config["panel_port"]) is not int:
+        raise ValueError("panel_port (LR_PUERTO_PANEL): 0 (cerrada) o un puerto entre 1024 y 65535")
+    if not isinstance(config["panel_address"], str):
+        raise ValueError("panel_address (LR_PANEL_ESCUCHA): una IPv4")
+    config["panel_address"] = (_address(config["panel_address"], "panel_address (LR_PANEL_ESCUCHA)")
+                               if config["panel_address"].strip() else config["bind_address"])
+    config["gm_enenos"] = _enenos_ids(config["gm_enenos"])
     if config["auth"] not in AUTH_MODES:
         raise ValueError("auth: usa 'local' o 'enenos'")
     if config["auth"] == "enenos" and config["mode"] != "public":
