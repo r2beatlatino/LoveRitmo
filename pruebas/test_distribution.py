@@ -968,5 +968,25 @@ class ChartCreatorTests(unittest.TestCase):
         self.assertEqual(idx_pre, 0)
         self.assertAlmostEqual(d_pre, 0.0, delta=0.1)
 
+        # Grabacion exacta de flechas desde teclado + preservacion en preview
+        kb_bar = cc.default_bar(bar_index=0, m1_beats=(0, 0, 0, 0))
+        cc.record_arrow_in_bar(kb_bar, 0, 1, mode="4key")  # Left
+        cc.record_arrow_in_bar(kb_bar, 0, 3, mode="4key")  # Right
+        cc.record_arrow_in_bar(kb_bar, 2, 2, mode="4key")  # Up
+        self.assertEqual(cc.beats_from_mission_id(kb_bar["m1"]), (2, 0, 1, 0))
+        self.assertEqual(cc.sample_bar_arrows(kb_bar, mode="4key"), [[1, 3], [], [2], []])
+
+        # Deteccion de primer pulso fuerte y auto-generacion con pausas sin flechas (0-0-0-0)
+        silent_then_beat = [0.0] * 360 + [1.0 if i % 20 == 0 else 0.1 for i in range(640)]  # 9s silencio @ 0.025s (cubre compas 0 completo)
+        d_est = cc.detect_beat_delay(silent_then_beat, peak_dt=0.025, bpm=120.0)
+        self.assertGreaterEqual(d_est, 8.4)
+        self.assertLessEqual(d_est, 9.6)
+
+        with_rest = cc.auto_generate_chart(30.0, 120.0, 0.0, difficulty=5, peaks=silent_then_beat, peak_dt=0.025, include_rests=True)
+        self.assertEqual(with_rest[0]["m1"], 1)  # Bloque intro silencioso sin flechas ni espacio
+        no_rest = cc.auto_generate_chart(30.0, 120.0, 0.0, difficulty=5, peaks=silent_then_beat, peak_dt=0.025, include_rests=False)
+        self.assertGreater(no_rest[0]["m1"], 1)
+        self.assertTrue(len(cc.extract_game_chart_templates(None, difficulty=5)) >= 5)
+
 
 if __name__ == "__main__": unittest.main()
