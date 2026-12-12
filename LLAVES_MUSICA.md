@@ -183,3 +183,26 @@ Paso a paso:
   - `servidor/juego/musicdata.py`: `Blowfish`, `pi_tables`, `ogg_from_snb` y `snb_from_ogg`.
   - `herramientas/musica_plana.py`: `armar`, `desarmar`, `ejemplo` y `evidencia`.
   - Pruebas en `pruebas/test_musica_plana.py`.
+
+## Recuperar una canción cuyo diccionario no tiene donador (caso `tutorial_mission.snb`)
+
+El encabezado *setup* de Vorbis (el «diccionario»: codebooks, pisos, residuos, mapeos y modos) no es propio de cada canción.
+Lo genera el codificador, y es idéntico byte a byte para la misma **versión de libvorbis + canales + frecuencia + calidad**.
+Por eso, cuando ningún audio del cliente sirve de donador, se puede **fabricar** el diccionario y comprobarlo contra la
+parte que el `.snb` deja en claro (de `0x300` hasta la primera página `OggS`): si el diccionario fabricado *termina* en
+exactamente esos bytes, es el original.
+
+Procedimiento usado (12-dic-2026):
+
+1. Comparar bit a bit (Vorbis empaqueta del bit menos significativo al más significativo) el final del sufijo en claro
+   con diccionarios conocidos. Los más parecidos comparten sólo la cola (mapeos y modos), lo que da una pista sobre la
+   configuración: en el tutorial, mono con calidad cercana a 4.
+2. Compilar las versiones oficiales de libvorbis (`downloads.xiph.org/releases/vorbis/`: 1.0, 1.0.1, 1.1.0, 1.1.1,
+   1.1.2, 1.2.0, 1.2.3 y 1.3.1, con libogg 1.1.3) junto con un programa mínimo. Ese programa llama a
+   `vorbis_encode_init_vbr(canales, frecuencia, calidad)` + `vorbis_analysis_headerout` y guarda los tres encabezados,
+   sin codificar audio. Barrido: 1–2 canales × 8 frecuencias × calidad −0,20…1,00 en pasos de 0,05.
+3. Resultado: **libvorbis 1.0 / 1.0.1, mono, 44 100 Hz, calidad 0,40** da un *setup* de 3466 bytes que termina
+   exactamente en los 2649 bytes en claro del tutorial. Con ese setup y su encabezado de identificación,
+   `music_porter.rebuild_ogg` arma el Ogg y FFmpeg lo decodifica entero sin errores: 19,195 s, mono, 44,1 kHz.
+
+Ninguna llave hace falta para esto: lo que se reconstruye es el principio del Ogg, no el cifrado.
