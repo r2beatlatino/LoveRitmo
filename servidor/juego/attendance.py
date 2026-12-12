@@ -212,7 +212,9 @@ class AttendanceStore:
                 f"SELECT {col}_count, {col}_claimed FROM attendance_events WHERE account = ?",
                 (account,),
             ).fetchone()
-        return row[0], row[1]
+        count = max(0, min(7, int(row[0])))
+        claimed = max(0, min(count, int(row[1])))
+        return count, claimed
 
     def _resolve_event_reward(self, account, ev_type, step):
         entry = EVENT_REWARDS[ev_type][step]
@@ -231,27 +233,31 @@ class AttendanceStore:
             count, claimed = self._event_state(account, ev_type)
             return [(SC_SEND_ATTENDANCE, bytes((EVT_SEL_INFO, ev_type, 1, count, claimed)))]
         if len(body) == 3 and body[0] == EVT_SEL_CLAIM and body[1] in EVENT_REWARDS:
-            ev_type, step = body[1], body[2]
+            ev_type = body[1]
             col = {EVT_NEW_USER: "new", EVT_COMEBACK: "comeback", EVT_EVERYDAY: "everyday"}[ev_type]
-            count, claimed = self._event_state(account, ev_type)
-            if not (1 <= step <= 7) or step != count or claimed >= count:
-                return [(SC_SEND_ATTENDANCE, bytes((EVT_SEL_CLAIM, ev_type, 0)))]
-            kind, sn, duration = self._resolve_event_reward(account, ev_type, step)
-            packets = []
+            # En LoveRitmo.exe (CLBEvent::OnSend_CS, 0x4fef75), body[2] lleva el byte bajo del puntero
+            # de pila de &uid en lugar de 1..7, y OnRecv_SC (0x502e09) fija claimed = count al recibir
+            # [3, ev_type, 1]. Por eso entregamos todos los pasos pendientes (claimed + 1 .. count).
             with self.connection:
+                count, claimed = self._event_state(account, ev_type)
+                if count <= 0 or claimed >= count:
+                    return [(SC_SEND_ATTENDANCE, bytes((EVT_SEL_CLAIM, ev_type, 0)))]
                 changed = self.connection.execute(
                     f"UPDATE attendance_events SET {col}_claimed = ? "
-                    f"WHERE account = ? AND {col}_count = ? AND {col}_claimed < ?",
-                    (step, account, step, step),
+                    f"WHERE account = ? AND {col}_claimed < ?",
+                    (count, account, count),
                 ).rowcount
                 if not changed:
                     return [(SC_SEND_ATTENDANCE, bytes((EVT_SEL_CLAIM, ev_type, 0)))]
-            if self.mail is not None:
-                mail_packet = self.mail.system_mail(
-                    account, EVENT_MAIL_TITLE, EVENT_MAIL_TEXT, kind, sn, duration
-                )
-                if mail_packet is not None:
-                    packets.append(mail_packet)
+            packets = []
+            for step in range(claimed + 1, count + 1):
+                kind, sn, duration = self._resolve_event_reward(account, ev_type, step)
+                if self.mail is not None:
+                    mail_packet = self.mail.system_mail(
+                        account, EVENT_MAIL_TITLE, EVENT_MAIL_TEXT, kind, sn, duration
+                    )
+                    if mail_packet is not None:
+                        packets.append(mail_packet)
             packets.append((SC_SEND_ATTENDANCE, bytes((EVT_SEL_CLAIM, ev_type, 1))))
             return packets
         return []

@@ -4045,6 +4045,29 @@ class XmasBoxTests(ServerTestCase):
         cb_info = att.handle_event(1, bytes((2, 2)))[0][1]
         self.assertEqual(cb_info, bytes((2, 2, 1, 1, 0)))
 
+        # El cliente real envia un byte de direccion de pila en body[2] al pulsar RECIBIR, y si hay
+        # varios dias acumulados sin reclamar (p. ej. 2 Vez con claimed=0), entrega todos hasta count.
+        current[0] = datetime(2027, 1, 21, 9, 0)
+        att.sync_on_login(1)
+        for ev_type, stack_lsb, expected_sns in (
+            (attendance.EVT_NEW_USER, 0x48, [621, 258, 10516, 9, 10606, 265, 124]),
+            (attendance.EVT_COMEBACK, 0xDC, [621, 10604]),
+            (attendance.EVT_EVERYDAY, 0x04, [15, 246, 486, 389, 245, 124, 68]),
+        ):
+            claim_pkts = att.handle_event(1, bytes((attendance.EVT_SEL_CLAIM, ev_type, stack_lsb)))
+            self.assertEqual(claim_pkts[-1], (2032, bytes((attendance.EVT_SEL_CLAIM, ev_type, 1))))
+            mail_ids = [struct.unpack_from("<Q", body, 0)[0] for cmd, body in claim_pkts if cmd == mail.SC_MSN_MAIL]
+            self.assertEqual([mailbox.mail(1, mid)["item_sn"] for mid in mail_ids], expected_sns)
+            self.assertEqual(
+                att.handle_event(1, bytes((attendance.EVT_SEL_CLAIM, ev_type, stack_lsb))),
+                [(2032, bytes((attendance.EVT_SEL_CLAIM, ev_type, 0)))],
+            )
+
+        # Al dia siguiente tras completar el ciclo de 7 dias de Diaria, reinicia a dia 1 (count=1, claimed=0).
+        current[0] = datetime(2027, 1, 22, 9, 0)
+        att.sync_on_login(1)
+        self.assertEqual(att.handle_event(1, bytes((2, attendance.EVT_EVERYDAY)))[0][1], bytes((2, 3, 1, 1, 0)))
+
         for ev_type, steps in attendance.EVENT_REWARDS.items():
             for step in steps:
                 kind, sn, duration = att._resolve_event_reward(1, ev_type, step)
