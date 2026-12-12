@@ -3522,6 +3522,17 @@ class ClothingFormAndCodyTests(unittest.TestCase):
 
 
 class XmasBoxTests(ServerTestCase):
+    async def asyncSetUp(self):
+        # Estas pruebas (cajas, ropa puesta, Starbox) usan las tablas DEL JUEGO: data/avatar-items.json y
+        # data/shop-items.json (version 4), que salen de la instalacion. En GitHub y en la imagen de Docker no estan:
+        # ahi se saltan todas, como las que necesitan el exe (y asi no traban el armado de prueba y prod).
+        from pathlib import Path
+        from servidor.juego import shop_catalog
+        datos = Path(__file__).resolve().parents[1] / "data"
+        if not ((datos / "avatar-items.json").is_file() and (datos / "shop-items.json").is_file() and shop_catalog.current()):
+            self.skipTest("sin las tablas del juego en data/ (avatar-items.json y shop-items.json version 4)")
+        await super().asyncSetUp()
+
     def _catalogo_real(self):
         """El catalogo de verdad sale de la instalacion del juego (data/shop-items.json, version 4): sin el
         (GitHub, la imagen de Docker) estas pruebas se saltan, como las que necesitan el exe."""
