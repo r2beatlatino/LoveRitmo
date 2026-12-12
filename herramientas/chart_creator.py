@@ -530,14 +530,25 @@ def add_chart_section_at(
     return len(bars) - 1, start_delay
 
 
+def collapse_intro_rests(bars: list[dict], bpm: float, start_delay: float) -> tuple[list[dict], float]:
+    """Convierte bloques iniciales 0-0-0-0 en StartDelayTime para que en el juego solo haya baile sin Espacio."""
+    sec_per_beat = 60.0 / max(20.0, float(bpm))
+    delay = max(0.0, float(start_delay))
+    remaining = list(bars)
+    while len(remaining) > 1 and int(remaining[0].get("m1", 1)) == 1:
+        delay += int(remaining[0].get("length", 16)) * sec_per_beat
+        remaining.pop(0)
+    return remaining, round(delay, 3)
+
+
 def detect_beat_delay(peaks: list[float], peak_dt: float, bpm: float) -> float:
-    """Detecta un StartDelayTime alineado al primer pulso musical fuerte segun el BPM."""
+    """Detecta StartDelayTime donde entra el pulso principal (omitir intro suave evita barra/Espacio en juego)."""
     if not peaks or peak_dt <= 0 or bpm <= 0:
         return 2.0
     beat_sec = 60.0 / bpm
     lag = max(2, int(round(beat_sec / peak_dt)))
     onset = [0.0] + [max(0.0, peaks[i] - peaks[i - 1]) for i in range(1, len(peaks))]
-    limit = min(len(onset), int(45.0 / peak_dt))
+    limit = min(len(onset), int(60.0 / peak_dt))
     best_phase, best_score = 0, -1.0
     for phase in range(lag):
         s = sum(onset[i] for i in range(phase, limit, lag))
@@ -545,13 +556,24 @@ def detect_beat_delay(peaks: list[float], peak_dt: float, bpm: float) -> float:
             best_score = s
             best_phase = phase
 
-    # Avanzar en saltos de 1 compas/pulso hasta superar el silencio inicial
-    max_pk = max(peaks) or 1.0
+    # Medir energia por ventana de ~1 compas (4 pulsos) frente al percentil 75 activo para no disparar con un sinte suave
+    win_len = max(lag * 2, int(round((beat_sec * 4.0) / peak_dt)))
+    energies = []
+    for i in range(0, max(1, len(peaks) - win_len), max(1, lag)):
+        seg = peaks[i : i + win_len]
+        atk = onset[i : i + win_len]
+        energies.append(0.55 * (sum(seg) / len(seg)) + 0.45 * (max(atk) if atk else 0.0))
+    sorted_e = sorted(energies) if energies else [0.5]
+    ref_e = sorted_e[int(len(sorted_e) * 0.75)] or max(sorted_e) or 1.0
+    thresh = 0.36 * ref_e
+
     t = best_phase * peak_dt
-    while t + beat_sec < len(peaks) * peak_dt:
+    while t + beat_sec * 4 < len(peaks) * peak_dt:
         idx = int(t / peak_dt)
-        win = peaks[idx : min(len(peaks), idx + lag)]
-        if win and max(win) >= 0.18 * max_pk:
+        seg = peaks[idx : min(len(peaks), idx + lag)]
+        atk = onset[idx : min(len(onset), idx + lag)]
+        cur_e = 0.55 * (sum(seg) / max(1, len(seg))) + 0.45 * (max(atk) if atk else 0.0)
+        if cur_e >= thresh:
             break
         t += beat_sec
     return round(min(t, max(0.0, len(peaks) * peak_dt - beat_sec * 4)), 3)
@@ -656,9 +678,9 @@ def auto_generate_chart(
         q_norm = [v / ref_q for v in q_scores]
         bar_peak_q = max(q_norm) or 0.0
 
-        # Descansos reales (0-0-0-0 sin flechas ni espacio) en intros suaves o tras rachas largas
-        is_quiet = include_rests and (rel < 0.22 or bar_peak_q < 0.16)
-        is_breather = include_rests and active_streak >= 8 and rel < 0.60 and not is_last
+        # Descansos reales (0-0-0-0 sin flechas) cuando baja el pulso/ataque o tras rachas largas
+        is_quiet = include_rests and (rel < 0.32 or bar_peak_q < 0.25)
+        is_breather = include_rests and active_streak >= 8 and (rel < 0.62 or bar_peak_q < 0.42) and not is_last
         if is_quiet or is_breather:
             beats = (0, 0, 0, 0)
             kp = 1
@@ -827,14 +849,15 @@ class MCIAudioPlayer:
         else:
             self._mci(f"seek {self.alias} to {ms}")
 
-    def position_sec(self) -> float:
+    def position_sec(self, check_mode: bool = False) -> float:
         if self.winmm is None or self.loaded_path is None:
             return 0.0
         try:
             pos = self._mci(f"status {self.alias} position")
-            mode = self._mci(f"status {self.alias} mode")
-            if mode == "stopped":
-                self.playing = False
+            if check_mode:
+                mode = self._mci(f"status {self.alias} mode")
+                if mode == "stopped":
+                    self.playing = False
             return int(pos) / 1000.0
         except Exception:
             return 0.0
@@ -912,15 +935,19 @@ def save_chart_to_overlay(
     ogg_bytes: bytes | None = None,
     *,
     log=lambda msg: None,
+    cached_table: tuple | None = None,
 ) -> dict:
     """Guarda un chart nuevo o editado en el overlay de LoveRitmo-Server."""
     ctx = mp.load_server_context(server_root)
     overlay: Path = ctx["overlay"]
     target_exe: Path = ctx["target_exe"]
     mt_spak = overlay / "PARAM" / "musictable.slk.spak"
-    mt_prefix, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, target_exe)
-    rows = sylk_rows_aware(mt_txt)
-    hdr = rows[0]
+    if cached_table is not None:
+        mt_prefix, mt_txt, mt_enc, hdr, rows = cached_table
+    else:
+        mt_prefix, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, target_exe)
+        rows = sylk_rows_aware(mt_txt)
+        hdr = rows[0]
 
     row_dict = build_song_row_dict(hdr, meta, bars)
     sid = int(meta["id"])
@@ -1119,6 +1146,12 @@ def launch_gui(initial_server: Path | None = None) -> int:
         "pcm_sig": None,
         "arrow_sig": None,
         "arrow_geom": (16, 498, 78),
+        "audio_dirty": False,
+        "saving": False,
+        "table_cache": None,
+        "templates_cache": {},
+        "prev_matrix": [-1, -1, -1, -1],
+        "bar_times": [],
         "closed": False,
     }
 
@@ -1375,10 +1408,30 @@ def launch_gui(initial_server: Path | None = None) -> int:
                 return ImageTk.PhotoImage(im)
             return tk.PhotoImage(data=raw)
 
+        def _load_table_bg():
+            try:
+                ctx = mp.load_server_context(srv_p)
+                mt_spak = ctx["overlay"] / "PARAM" / "musictable.slk.spak"
+                if not mt_spak.is_file():
+                    return None
+                st = mt_spak.stat()
+                mt_pfx, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, Path(ctx["target_exe"]))
+                rows = sylk_rows_aware(mt_txt)
+                hdr = rows[0]
+                return ((st.st_mtime_ns, st.st_size, str(mt_spak)), (mt_pfx, mt_txt, mt_enc, hdr, rows), ctx)
+            except Exception:
+                return None
+
+        tbl_bundle = _load_table_bg()
+
         def _apply_assets():
             if state["closed"]:
                 return
             state["patterns"] = pats
+            if tbl_bundle is not None:
+                sig_t, tbl_data, ctx = tbl_bundle
+                state["table_cache"] = (sig_t, tbl_data, ctx)
+                _build_templates_cache(tbl_data[3], tbl_data[4][1:])
             arrow_sz = (36, 36) if HAS_PIL else None
             for folder in ("nomal", "focus"):
                 for code, raw in raw_imgs[folder].items():
@@ -1403,6 +1456,51 @@ def launch_gui(initial_server: Path | None = None) -> int:
         except Exception:
             pass
 
+    def _build_templates_cache(hdr: dict[int, str], recs: list[dict[int, str]]) -> None:
+        diff_col = next((c for c, h in hdr.items() if h == "Difficulty"), 4)
+        m1_col = next((c for c, h in hdr.items() if h == "MissionID1"), 16)
+        by_diff: dict[int, dict[tuple[int, int, int, int], int]] = {}
+        for r in recs:
+            ds = str(r.get(diff_col, "")).strip()
+            if not ds.isdecimal():
+                continue
+            d_val = int(ds)
+            bucket = by_diff.setdefault(d_val, {})
+            for tok in str(r.get(m1_col, "")).split(","):
+                tok = tok.strip()
+                if tok.isdecimal():
+                    mid = int(tok)
+                    if 2 <= mid <= MISSION_MAX_ID:
+                        bts = beats_from_mission_id(mid)
+                        bucket[bts] = bucket.get(bts, 0) + 1
+        state["templates_cache"] = {}
+        for diff in range(1, 11):
+            merged: dict[tuple[int, int, int, int], int] = {}
+            for d_cand in (diff - 1, diff, diff + 1):
+                for k, cnt in by_diff.get(d_cand, {}).items():
+                    merged[k] = merged.get(k, 0) + cnt
+            if merged:
+                state["templates_cache"][diff] = [k for k, _ in sorted(merged.items(), key=lambda kv: -kv[1])[:16]]
+
+    def _get_cached_table():
+        srv_text = srv_var.get().strip()
+        if not srv_text:
+            raise ValueError("Indica la carpeta LoveRitmo-Server.")
+        srv_p = Path(srv_text)
+        ctx = mp.load_server_context(srv_p)
+        mt_spak = ctx["overlay"] / "PARAM" / "musictable.slk.spak"
+        st = mt_spak.stat()
+        sig_t = (st.st_mtime_ns, st.st_size, str(mt_spak))
+        tc = state.get("table_cache")
+        if tc is not None and tc[0] == sig_t:
+            return tc[1], ctx
+        mt_pfx, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, Path(ctx["target_exe"]))
+        rows = sylk_rows_aware(mt_txt)
+        tbl_data = (mt_pfx, mt_txt, mt_enc, rows[0], rows)
+        state["table_cache"] = (sig_t, tbl_data, ctx)
+        _build_templates_cache(rows[0], rows[1:])
+        return tbl_data, ctx
+
     threading.Thread(target=_load_assets_bg, args=(srv_var.get().strip(),), daemon=True).start()
 
     # ---------------- Logica interactiva ----------------
@@ -1413,8 +1511,12 @@ def launch_gui(initial_server: Path | None = None) -> int:
             return fallback
 
     def update_matrix_styles():
+        prev = state["prev_matrix"]
         for col_i, var in enumerate(beat_vars):
             cur = var.get()
+            if prev[col_i] == cur:
+                continue
+            prev[col_i] = cur
             for cnt, btn in matrix_btns[col_i].items():
                 bg_c, fg_c = COUNT_COLORS[cnt]
                 if cnt == cur:
@@ -1570,26 +1672,36 @@ def launch_gui(initial_server: Path | None = None) -> int:
             state["pcm_sig"] = pcm_sig
             wave_canvas.delete("pcm")
             if peaks:
-                step_x = max(1, len(peaks) // max(1, int(dur * pps)))
+                # 1 solo poligono para toda la onda (~100x mas rapido que miles de lineas)
+                step_x = max(1, len(peaks) // max(1, int(dur * pps / 2)))
+                top_pts: list[float] = []
+                bot_pts: list[float] = []
                 for i in range(0, len(peaks), step_x):
                     x = (i * dt) * pps
-                    amp = peaks[i] * (mid_y - 12)
-                    wave_canvas.create_line(x, mid_y - amp, x, mid_y + amp, fill="#38BDF8", tags="pcm")
+                    amp = max(1.0, peaks[i] * (mid_y - 12))
+                    top_pts.extend((x, mid_y - amp))
+                    bot_pts.append((x, mid_y + amp))
+                flat_bot: list[float] = []
+                for x, y in reversed(bot_pts):
+                    flat_bot.extend((x, y))
+                if len(top_pts) >= 4:
+                    wave_canvas.create_polygon(*(top_pts + flat_bot), fill="#38BDF8", outline="", tags="pcm")
 
-        wave_canvas.delete("bars")
+        wave_canvas.delete("bars", "sel_bar")
         try:
             times = compute_bar_times(state["bars"], bpm, delay)
         except ValueError:
             times = []
+        state["bar_times"] = times
         for idx, (t0, t1) in enumerate(times):
             x0, x1 = t0 * pps, t1 * pps
             is_sel = idx == state["selected_bar"]
             if is_sel:
-                wave_canvas.create_rectangle(x0, 2, x1, h - 2, fill="#1D4ED8", stipple="gray25", outline="#FACC15", width=2, tags="bars")
+                wave_canvas.create_rectangle(x0, 2, x1, h - 2, fill="#1D4ED8", stipple="gray25", outline="#FACC15", width=2, tags="sel_bar")
                 for sub in range(1, 4):
                     sx = x0 + (x1 - x0) * (sub / 4.0)
-                    wave_canvas.create_line(sx, 18, sx, h - 4, fill="#93C5FD", width=1, dash=(2, 2), tags="bars")
-            wave_canvas.create_line(x0, 0, x0, h, fill="#FACC15" if is_sel else "#64748B", width=2 if is_sel else 1, tags="bars")
+                    wave_canvas.create_line(sx, 18, sx, h - 4, fill="#93C5FD", width=1, dash=(2, 2), tags="sel_bar")
+            wave_canvas.create_line(x0, 0, x0, h, fill="#64748B", width=1, tags="bars")
             b = state["bars"][idx]
             bts = beats_from_mission_id(b["m1"])
             wave_canvas.create_text(x0 + 4, 6, anchor="nw", text=f"#{idx+1} {''.join(NOTE_GLYPHS[v] for v in bts)}", fill="#F8FAFC", font=("Consolas", 8, "bold"), tags="bars")
@@ -1597,7 +1709,23 @@ def launch_gui(initial_server: Path | None = None) -> int:
         if not wave_canvas.find_withtag("playhead"):
             wave_canvas.create_line(0, 0, 0, h, fill="#EF4444", width=2, tags="playhead")
         _move_wave_playhead(player.position_sec())
+        wave_canvas.tag_raise("sel_bar")
         wave_canvas.tag_raise("bars")
+        wave_canvas.tag_raise("playhead")
+
+    def _move_sel_bar_fast(idx: int):
+        times = state["bar_times"]
+        if not (0 <= idx < len(times)):
+            return
+        pps = zoom_var.get()
+        h = 78
+        t0, t1 = times[idx]
+        x0, x1 = t0 * pps, t1 * pps
+        wave_canvas.delete("sel_bar")
+        wave_canvas.create_rectangle(x0, 2, x1, h - 2, fill="#1D4ED8", stipple="gray25", outline="#FACC15", width=2, tags="sel_bar")
+        for sub in range(1, 4):
+            sx = x0 + (x1 - x0) * (sub / 4.0)
+            wave_canvas.create_line(sx, 18, sx, h - 4, fill="#93C5FD", width=1, dash=(2, 2), tags="sel_bar")
         wave_canvas.tag_raise("playhead")
 
     def update_single_tree_row(idx: int):
@@ -1836,17 +1964,24 @@ def launch_gui(initial_server: Path | None = None) -> int:
         except ValueError:
             messagebox.showerror("Valores inválidos", "Revisa BPM, Delay, Dificultad y Duración.")
             return
-        srv_text = srv_var.get().strip()
-        tmpls = extract_game_chart_templates(Path(srv_text), diff) if srv_text else None
-        state["bars"] = auto_generate_chart(
+        if state["peaks"] and delay <= 0.1:
+            delay = detect_beat_delay(state["peaks"], state["peak_dt"], bpm)
+        tmpls = state["templates_cache"].get(diff)
+        if tmpls is None:
+            tmpls = extract_game_chart_templates(None, diff)
+        bars = auto_generate_chart(
             dur, bpm, delay, diff, state["peaks"], state["peak_dt"],
             include_rests=include_rests_var.get(), templates=tmpls,
         )
+        # Convertir los descansos iniciales 0-0-0-0 en StartDelayTime para que en el juego NO salga Espacio al inicio
+        bars, delay = collapse_intro_rests(bars, bpm, delay)
+        delay_var.set(f"{delay:.3f}")
+        state["bars"] = bars
         state["selected_bar"] = 0
         refresh_tree(keep_selection=False)
         tree.selection_set("0")
         load_selected_bar_to_editor()
-        status_var.set(f"Chart auto-generado al ritmo ({len(state['bars'])} bloques, Dif {diff}, estilo del juego).")
+        status_var.set(f"Chart auto-generado ({len(bars)} bloques · Delay {delay:.2f}s solo baile al inicio, Dif {diff}).")
 
     ttk.Button(bar_btns, text="+ Nuevo bloque", command=lambda: add_bar(False)).pack(fill="x", pady=1)
     ttk.Button(bar_btns, text="Duplicar", command=lambda: add_bar(True)).pack(fill="x", pady=1)
@@ -1959,8 +2094,21 @@ def launch_gui(initial_server: Path | None = None) -> int:
             b = state["bars"][idx]
             state["rec_undo"].append((idx, b["m1"], [list(x) for x in b.get("arrows", [])] if isinstance(b.get("arrows"), list) else None))
             b.pop("arrows", None)
-            apply_preset((0, 0, 0, 0))
-            status_var.set(f"Bloque #{idx + 1} puesto SIN flechas ni Espacio (Pausa / Baile libre).")
+            if idx == 0 and len(state["bars"]) > 1:
+                bpm = max(20.0, safe_float(bpm_var.get(), 120.0))
+                delay = max(0.0, safe_float(delay_var.get(), 0.0))
+                b["m1"] = 1
+                new_bars, new_delay = collapse_intro_rests(state["bars"], bpm, delay)
+                state["bars"] = new_bars
+                delay_var.set(f"{new_delay:.3f}")
+                state["selected_bar"] = 0
+                refresh_tree(keep_selection=False)
+                tree.selection_set("0")
+                load_selected_bar_to_editor()
+                status_var.set(f"Intro movida a Delay ({new_delay:.2f}s): en el juego será SOLO BAILE sin barra ni Espacio.")
+            else:
+                apply_preset((0, 0, 0, 0))
+                status_var.set(f"Bloque #{idx + 1} en 0-0-0-0 (sin flechas; en medio de la canción LoveRitmo muestra Espacio al final del compás).")
 
     def undo_hit():
         if not state["rec_undo"]:
@@ -2156,7 +2304,7 @@ def launch_gui(initial_server: Path | None = None) -> int:
         if state["closed"]:
             return
         if state["wav_path"] is not None and player.playing:
-            pos = player.position_sec()
+            pos = player.position_sec(check_mode=(state["last_metro_beat"] % 4 == 0))
             dur = state["duration"]
             pm, ps = divmod(pos, 60)
             dm, ds = divmod(dur, 60)
@@ -2176,10 +2324,12 @@ def launch_gui(initial_server: Path | None = None) -> int:
                 elif beat_pos - cur_beat > 0.25:
                     metro_led.configure(fg="#475569")
 
-            try:
-                times = compute_bar_times(state["bars"], bpm, delay)
-            except ValueError:
-                times = []
+            times = state["bar_times"] or []
+            if not times:
+                try:
+                    times = compute_bar_times(state["bars"], bpm, delay)
+                except ValueError:
+                    times = []
 
             if loop_bar_var.get() and 0 <= state["selected_bar"] < len(times):
                 bt0, bt1 = times[state["selected_bar"]]
@@ -2202,14 +2352,14 @@ def launch_gui(initial_server: Path | None = None) -> int:
                     tree.selection_set(str(active_bar))
                     tree.see(str(active_bar))
                     load_selected_bar_to_editor()
-                    redraw_waveform()
+                    _move_sel_bar_fast(active_bar)
                     _update_arrow_cursor(frac)
                 elif active_bar == state["selected_bar"]:
                     if slot != (state["arrow_sig"][5] if state["arrow_sig"] else -1):
                         redraw_arrow_preview(active_slot=slot, play_frac=frac)
                     else:
                         _update_arrow_cursor(frac)
-                state["tick_after_id"] = root.after(55, tick_playhead)
+            state["tick_after_id"] = root.after(55, tick_playhead)
         else:
             state["tick_after_id"] = root.after(240, tick_playhead)
 
@@ -2257,6 +2407,7 @@ def launch_gui(initial_server: Path | None = None) -> int:
                 ogg_b, wav_p, info, next_id = res
                 player.load(wav_p)
                 state["ogg_bytes"] = ogg_b
+                state["audio_dirty"] = True
                 state["wav_path"] = wav_p
                 state["peaks"] = info["peaks"]
                 state["peak_dt"] = info["peak_dt"]
@@ -2281,13 +2432,12 @@ def launch_gui(initial_server: Path | None = None) -> int:
         threading.Thread(target=worker, daemon=True).start()
 
     def open_existing_song():
-        srv_text = srv_var.get().strip()
-        ff_text = ff_var.get().strip()
-        if not srv_text:
+        if not srv_var.get().strip():
             messagebox.showwarning("Falta servidor", "Indica la carpeta de LoveRitmo-Server.")
             return
         try:
-            hdr, recs, ctx = load_overlay_song_records(Path(srv_text))
+            (_, _, _, hdr, rows), ctx = _get_cached_table()
+            recs = rows[1:]
         except Exception as err:
             messagebox.showerror("Error", str(err))
             return
@@ -2339,6 +2489,8 @@ def launch_gui(initial_server: Path | None = None) -> int:
             sn_var.set(d.get("SoundSourceSN", str(sid)))
             state["bars"] = parse_bars_from_record(d)
             state["selected_bar"] = 0
+            state["audio_dirty"] = False
+            ff_text = ff_var.get().strip()
 
             if ff_text and Path(ff_text).is_file():
                 status_var.set(f"Cargando audio de {d.get('Title', '')}…")
@@ -2429,12 +2581,54 @@ def launch_gui(initial_server: Path | None = None) -> int:
         if not srv_text:
             messagebox.showwarning("Falta carpeta", "Indica la carpeta LoveRitmo-Server.")
             return
+        if state["saving"]:
+            return
         try:
             meta = current_meta()
-            res = save_chart_to_overlay(Path(srv_text), meta, state["bars"], state["ogg_bytes"], log=lambda msg: status_var.set(msg))
-            messagebox.showinfo("Guardado", f"Chart '{meta['title']}' (ID {meta['id']}) guardado correctamente ({res['mode']}).")
-        except Exception as err:
-            messagebox.showerror("Error al guardar", str(err))
+        except ValueError as err:
+            messagebox.showerror("Valores inválidos", str(err))
+            return
+
+        state["saving"] = True
+        save_btn.configure(state="disabled")
+        status_var.set(f"Guardando chart ID {meta['id']}…")
+        bars_snap = [dict(b) for b in state["bars"]]
+        ogg_payload = state["ogg_bytes"] if state["audio_dirty"] else None
+        tc = state.get("table_cache")
+        tbl_snap = tc[1] if tc is not None else None
+
+        def _save_bg():
+            t0 = time.perf_counter()
+            try:
+                res = save_chart_to_overlay(
+                    Path(srv_text),
+                    meta,
+                    bars_snap,
+                    ogg_payload,
+                    log=lambda msg: root.after(0, lambda m=msg: status_var.set(m)),
+                    cached_table=tbl_snap,
+                )
+                elapsed = time.perf_counter() - t0
+            except Exception as err:
+                msg = str(err)
+                def _fail():
+                    state["saving"] = False
+                    save_btn.configure(state="normal")
+                    messagebox.showerror("Error al guardar", msg)
+                root.after(0, _fail)
+                return
+
+            def _ok():
+                state["saving"] = False
+                state["audio_dirty"] = False
+                state["table_cache"] = None
+                save_btn.configure(state="normal")
+                status_var.set(f"Guardado '{meta['title']}' (ID {meta['id']}, {res['mode']}) en {elapsed:.2f}s.")
+                threading.Thread(target=_load_assets_bg, args=(srv_text,), daemon=True).start()
+
+            root.after(0, _ok)
+
+        threading.Thread(target=_save_bg, daemon=True).start()
 
     def export_zip():
         srv_text = srv_var.get().strip()
@@ -2460,7 +2654,8 @@ def launch_gui(initial_server: Path | None = None) -> int:
     ttk.Button(btn_row, text="Abrir canción del juego…", command=open_existing_song).pack(side="left", padx=(0, 6))
     ttk.Button(btn_row, text="Abrir proyecto .json…", command=load_project_json).pack(side="left", padx=(0, 6))
     ttk.Button(btn_row, text="Guardar proyecto .json…", command=save_project_json).pack(side="left", padx=(0, 14))
-    ttk.Button(btn_row, text="Guardar en el juego", style="Accent.TButton", command=install_to_game).pack(side="right", padx=(6, 0))
+    save_btn = ttk.Button(btn_row, text="Guardar en el juego", style="Accent.TButton", command=install_to_game)
+    save_btn.pack(side="right", padx=(6, 0))
     ttk.Button(btn_row, text="Exportar paquete .zip…", command=export_zip).pack(side="right")
 
     refresh_tree()

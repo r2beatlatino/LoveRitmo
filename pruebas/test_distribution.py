@@ -984,6 +984,14 @@ class ChartCreatorTests(unittest.TestCase):
 
         with_rest = cc.auto_generate_chart(30.0, 120.0, 0.0, difficulty=5, peaks=silent_then_beat, peak_dt=0.025, include_rests=True)
         self.assertEqual(with_rest[0]["m1"], 1)  # Bloque intro silencioso sin flechas ni espacio
+        collapsed, c_delay = cc.collapse_intro_rests(with_rest, 120.0, 0.0)
+        self.assertGreater(c_delay, 7.5)
+        self.assertGreater(collapsed[0]["m1"], 1)
+
+        # Intro con ambiente suave (0.18 de volumen) tambien debe avanzar Delay hasta el pulso principal
+        soft_intro = [0.18] * 360 + [1.0 if i % 20 == 0 else 0.25 for i in range(640)]
+        self.assertGreaterEqual(cc.detect_beat_delay(soft_intro, peak_dt=0.025, bpm=120.0), 7.5)
+
         no_rest = cc.auto_generate_chart(30.0, 120.0, 0.0, difficulty=5, peaks=silent_then_beat, peak_dt=0.025, include_rests=False)
         self.assertGreater(no_rest[0]["m1"], 1)
         self.assertTrue(len(cc.extract_game_chart_templates(None, difficulty=5)) >= 5)
