@@ -1,17 +1,19 @@
-# Guía para agentes (y personas nuevas) — LoveRitmo Server
+# Guía para agentes (y personas nuevas) — Love Bit Server (LoveRitmo)
 
 Leé esto primero: es el mapa del repositorio, de cómo se trabaja y de dónde está documentado cada tema. El repositorio
 está en español y la documentación también.
 
 ## Qué es
 
-Un servidor privado del juego de ritmo LoveRitmo (2008), escrito en Python (asyncio), hecho a partir del protocolo
+Un servidor privado del juego de ritmo LoveRitmo (2008), que en la plataforma se llama **Love Bit**, escrito en Python (asyncio), hecho a partir del protocolo
 leído del propio cliente, con fines de preservación. Además trae herramientas y **parches en memoria** para el cliente
 original, sin tocar nunca el `LoveRitmo.exe` en disco (sha256 `c9d6f39b…`, base fija 0x400000). Forma parte de la
 plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también se puede usar solo.
 
 ## Reglas que no se rompen
 
+- **Nombre**: lo que ve el jugador dice **Love Bit** (título de la ventana, franja del marco, launcher, panel).
+  Los identificadores técnicos no cambian: pases `loveritmo` / `loveritmo-prueba`, carpetas, `LoveRitmo.exe`, el repositorio.
 - **Nada del juego en git**: ni audio, ni tablas extraídas, ni el exe ni imágenes. Tampoco datos personales: nombres,
   rutas locales, IPs públicas ni correos. Lo controlan `herramientas/audit_release.py` y
   `pruebas/test_datos_personales.py`. Las llaves de música de Softnyx no existen (ver [documentacion/MUSICA.md](documentacion/MUSICA.md)); la de

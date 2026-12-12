@@ -1,5 +1,5 @@
 // lrmarco.dll: el "marco de adentro" de la ventana sin bordes (como R2Beat 2013).
-//  - Una franja finita arriba, dentro del area de juego: al pasar el mouse aparece "Love Ritmo" arriba a la
+//  - Una franja finita arriba, dentro del area de juego: al pasar el mouse aparece "Love Bit" arriba a la
 //    izquierda, y arrastrandola se mueve la ventana (WM_NCHITTEST -> HTCAPTION).
 //  - Solo actua si la ventana no tiene barra de titulo propia (sin bordes); en ventana normal no hace nada.
 //  - La carga el lanzador (cliente/lanzar_firmado.py --sin-bordes) al arrancar el proceso.
@@ -10,7 +10,7 @@
 static HWND g_game, g_label;
 static WNDPROC g_proc;
 static bool g_tracking;
-static const wchar_t *TITLE = L"Love Ritmo";
+static const wchar_t *TITLE = L"Love Bit";
 
 static bool borderless() { return g_game && !(GetWindowLongW(g_game, GWL_STYLE) & WS_CAPTION); }
 

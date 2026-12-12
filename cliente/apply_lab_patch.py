@@ -29,6 +29,9 @@ CLIENT_FIXES = (
     # de CGameStage_Xigncode: con 0 no se carga nada de XIGNCODE. El unico otro uso, la prueba del
     # paquete SC_SEND_SOFTNYXXIGNCODE (0x00468cbc), ignora el resultado y este servidor no lo envia.
     (0x00d3fa2d, "01", "00", "Desactivar XIGNCODE (interruptor estatico del cliente: no carga x3.xem ni lanza xm.exe)"),
+    # 12-dic (Eñeños): el juego se llama «Love Bit». El titulo de la ventana es la cadena UTF-16 de .rdata
+    # 0x00b86d64 (su unico uso: 0x0096cd48, al crear la ventana). Mismo largo, rellenado con ceros.
+    (0x00b86d64, "4c006f007600650020005200690074006d006f000000", "4c006f00760065002000420069007400000000000000", "Titulo de la ventana: Love Bit"),
 )
 
 

@@ -155,8 +155,8 @@ def apply(pid, client_root, resolution):
                 return True
             user.EnumWindows(visit,0)
             # Al arrancar el juego muestra antes una ventana "Please Wait..." sin marco; solo vale la
-            # ventana principal ("Love Ritmo"). Si no aparece, se usa la ultima candidata vista.
-            main=[window for title,window in found if title=='Love Ritmo']
+            # ventana principal ("Love Bit"; antes "Love Ritmo"). Si no aparece, se usa la ultima candidata vista.
+            main=[window for title,window in found if title in ('Love Bit','Love Ritmo')]
             if main:hwnd=main[0];break
             if found:candidate=found[0][1]
             time.sleep(.25)
