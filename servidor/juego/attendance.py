@@ -220,8 +220,12 @@ class AttendanceStore:
         entry = EVENT_REWARDS[ev_type][step]
         if "All" in entry:
             return entry["All"]
-        gender = character_gender(self.characters.current_appearance(account)) or "Female"
-        return entry.get(gender, entry["Female"])
+        gender = character_gender(self.characters.current_appearance(account))
+        if gender is None:
+            creation = self.characters.get(account)
+            if creation is not None and len(creation) >= 40:
+                gender = character_gender(struct.unpack_from("<5I", creation, 20))
+        return entry.get(gender or "Female", entry["Female"])
 
     def handle_event(self, account, body):
         """Atiende 2031 (CS_REQ_ATTENDANCE) y devuelve lista de (opcode, payload)."""

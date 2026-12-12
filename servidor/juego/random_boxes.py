@@ -46,6 +46,24 @@ ATTEND_BOX_BODIES = {
     622: "Male",
     621: "Female",
 }
+ATTEND_OUTFITS = {
+    # Conjunto 7 dias (duration=2) femenino F2: Sombrero de chica, Rostro Nuevo, Corazon Rojo, Pantalon rasgado, Real White.
+    621: (
+        (1, 10870, 2),
+        (1, 1519, 2),
+        (1, 8290, 2),
+        (1, 9013, 2),
+        (1, 8357, 2),
+    ),
+    # Conjunto 7 dias (duration=2) masculino M: Chico inteligente, Rostro Nuevo, Corazon Rojo, Negro salvaje, Real White.
+    622: (
+        (1, 6683, 2),
+        (1, 1489, 2),
+        (1, 8257, 2),
+        (1, 12357, 2),
+        (1, 8333, 2),
+    ),
+}
 ATTEND_MAIL_TITLE = b"Premio de asistencia"
 ATTEND_MAIL_TEXT = b"Premio obtenido de Premio de asistencia."
 _EXTRA_BODY_ITEMS = {
@@ -568,19 +586,19 @@ def roll_shop_box(sn, cat=None, form=None, rng=None):
     return reward_kind, reward_sn, picker.choices(durations, weights=weights, k=1)[0]
 
 
-def roll_attend_box(sn, form=None, rng=None):
-    """Elige un premio (kind, item_sn, duration) para la caja Premio de asistencia."""
-    gender = ATTEND_BOX_BODIES.get(sn)
-    if gender is None:
+def attend_box_rewards(sn):
+    """Devuelve el conjunto completo de ropa por 7 dias (kind, item_sn, duration=2) de Premio de asistencia."""
+    outfit = ATTEND_OUTFITS.get(sn)
+    if not outfit:
         raise ValueError(f"Caja de asistencia desconocida: {sn}")
-    default_form = "Form_00_Male" if gender == "Male" else "Form_01_Female"
-    target_form = form if form and form.endswith("_" + gender) else default_form
-    body_entries = _BODY_REWARDS.get(target_form) or _EXTRA_BODY_ITEMS.get(target_form) or _BODY_REWARDS[default_form]
-    pool = tuple((k, s, w, True) for k, s, w in body_entries) + _COMMON_REWARDS
+    return list(outfit)
+
+
+def roll_attend_box(sn, form=None, rng=None):
+    """Devuelve una prenda del conjunto de la caja Premio de asistencia."""
+    rewards = attend_box_rewards(sn)
     picker = rng or random
-    reward_kind, reward_sn, _, timed = picker.choices(pool, weights=[entry[2] for entry in pool], k=1)[0]
-    duration = 2 if timed else 1
-    return reward_kind, reward_sn, duration
+    return picker.choice(rewards)
 
 
 def package_rewards(sn):

@@ -3968,7 +3968,7 @@ class XmasBoxTests(ServerTestCase):
         await alice.send(2031, bytes((3, 1, 1)))
         self.assertIn((2032, bytes((3, 1, 0))), await drain(alice))
 
-        # Recoge el premio del correo (138 -> 139) y lo abre (184 -> 185 + 526).
+        # Recoge el premio del correo (138 -> 139) y lo abre (184 -> 185 + 5x 526 con el conjunto de 7 dias).
         await alice.send(138, struct.pack("<QI", mail_id, 0))
         take_packets = await drain(alice)
         take_reply = next(body for cmd, body in take_packets if cmd == 139)
@@ -3976,8 +3976,47 @@ class XmasBoxTests(ServerTestCase):
         await alice.send(184, struct.pack("<I", 621))
         open_packets = await drain(alice)
         open_reply = next(body for cmd, body in open_packets if cmd == 185)
-        self.assertEqual(struct.unpack_from("<IBB", open_reply, 0), (621, 1, 1))
-        self.assertTrue(any(cmd == mail.SC_MSN_MAIL for cmd, _ in open_packets))
+        self.assertEqual(struct.unpack_from("<IBB", open_reply, 0), (621, 1, 5))
+        female_mails = [body for cmd, body in open_packets if cmd == mail.SC_MSN_MAIL]
+        self.assertEqual(len(female_mails), 5)
+        claimed_female = []
+        for fmail in female_mails:
+            fid, = struct.unpack_from("<Q", fmail, 0)
+            await alice.send(138, struct.pack("<QI", fid, 0))
+            ctake = next(body for cmd, body in await drain(alice) if cmd == 139)
+            ok, c_kind, _, c_sn = struct.unpack_from("<BBII", ctake)
+            self.assertEqual((ok, c_kind), (mail.TAKEN, 1))
+            self.assertEqual(ctake[11], shop.PERIOD_TIME)
+            claimed_female.append(c_sn)
+        self.assertEqual(claimed_female, [10870, 1519, 8290, 9013, 8357])
+
+        # Personaje masculino recibe 8:622 y al abrirlo obtiene su conjunto masculino de 7 dias.
+        from servidor.juego.avatar_inventory import basic_body_clothing
+        m_app = basic_body_clothing()["Form_00_Male"]
+        bob = await self.enter("bob_2", "secret2", "Roberto", appearance=m_app)
+        await drain(bob)
+        bob_account = self.server.characters.account_by_name(b"Roberto")
+        await bob.send(2031, bytes((3, 1, 0x44)))
+        bob_claim = await drain(bob)
+        bob_mail_id, = struct.unpack_from("<Q", next(b for c, b in bob_claim if c == mail.SC_MSN_MAIL), 0)
+        self.assertEqual(self.server.mail.mail(bob_account, bob_mail_id)["item_sn"], 622)
+        await bob.send(138, struct.pack("<QI", bob_mail_id, 0))
+        self.assertEqual(next(b for c, b in await drain(bob) if c == 139)[:2], bytes((mail.TAKEN, 8)))
+        await bob.send(184, struct.pack("<I", 622))
+        bob_open = await drain(bob)
+        self.assertEqual(struct.unpack_from("<IBB", next(b for c, b in bob_open if c == 185), 0), (622, 1, 5))
+        male_mails = [body for cmd, body in bob_open if cmd == mail.SC_MSN_MAIL]
+        claimed_male = []
+        for mmail in male_mails:
+            mid, = struct.unpack_from("<Q", mmail, 0)
+            await bob.send(138, struct.pack("<QI", mid, 0))
+            ctake = next(body for cmd, body in await drain(bob) if cmd == 139)
+            ok, c_kind, _, c_sn = struct.unpack_from("<BBII", ctake)
+            self.assertEqual((ok, c_kind), (mail.TAKEN, 1))
+            self.assertEqual(ctake[11], shop.PERIOD_TIME)
+            claimed_male.append(c_sn)
+        self.assertEqual(claimed_male, [6683, 1489, 8257, 12357, 8333])
+        bob.close()
 
         # Al iniciar sesion marca automaticamente la asistencia del calendario (274 [1], [2, 0]).
         await alice.send(274, b"\x01")

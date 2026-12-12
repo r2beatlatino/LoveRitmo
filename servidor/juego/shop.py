@@ -145,8 +145,7 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
         elif package:
             rewards = random_boxes.package_rewards(sn)
         elif attend_box:
-            from servidor.juego.avatar_inventory import selected_form
-            rewards = [random_boxes.roll_attend_box(sn, form=selected_form(store, account), rng=rng)]
+            rewards = random_boxes.attend_box_rewards(sn)
         elif shop_box:
             from servidor.juego.avatar_inventory import selected_form
             cat = mail.prices if (mail is not None and mail.prices is not None) else catalog()
