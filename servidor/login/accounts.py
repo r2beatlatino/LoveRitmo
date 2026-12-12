@@ -400,6 +400,28 @@ class AccountStore:
     def enenos_links(self):
         return self.connection.execute("SELECT l.enenos_id, a.username, l.name, a.id FROM enenos_links l JOIN accounts a ON a.id = l.account ORDER BY l.enenos_id").fetchall()
 
+    @serialized
+    def enenos_ids(self):
+        """{cuenta: Eñeños ID} de las cuentas vinculadas (panel del Coordinador y GM del chat)."""
+        return dict(self.connection.execute("SELECT account, enenos_id FROM enenos_links").fetchall())
+
+    @serialized
+    def enenos_id(self, account):
+        row = self.connection.execute("SELECT enenos_id FROM enenos_links WHERE account = ?", (account,)).fetchone()
+        return row[0] if row else None
+
+    @serialized
+    def end_sessions(self, account):
+        """Vence las sesiones de la cuenta: tras echarla del juego no puede volver a entrar sin login."""
+        with self.connection:
+            self.connection.execute("UPDATE sessions SET expires = 0 WHERE account = ?", (account,))
+
+    @serialized
+    def banned_until(self, account):
+        """Hasta cuando esta suspendida la cuenta (epoch; 0 = activa)."""
+        row = self.connection.execute("SELECT banned_until FROM accounts WHERE id = ?", (account,)).fetchone()
+        return row[0] if row else 0
+
     def close(self):
         self.connection.close()
 

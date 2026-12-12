@@ -76,6 +76,8 @@ class Member:
     in_room: bool = False
     chat_times: deque = field(default_factory=deque)
     muted_until: float = 0.0
+    # Desde cuando esta conectado (epoch): lo muestra el panel del Coordinador.
+    since: float = field(default_factory=time.time)
 
 
 class Lobby:

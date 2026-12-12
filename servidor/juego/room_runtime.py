@@ -52,6 +52,8 @@ FAM_ROUNDS = 3           # Batalla Fam: 3 rondas, gana quien llega a 2 victorias
 # y 19, tabla 0x00d5d0a8). Cada pareja es un "equipo" 1..4 del byte +0xc del jugador (112 [slot][equipo])
 # y el dueño solo puede empezar si cada pareja tiene exactamente dos jugadores (0x0053fe0f).
 PAIR_MODES = (3, 9, 15, 19)
+# Modos donde los bots juegan (tick_bots): en los demas se quedan quietos en la sala.
+BOT_MODES = (1, 2, 6, 7, 8, 12, 13, 14, 20, 21, 23, 27, 28, 29, 30)
 PAIR_TEAMS = (1, 2, 3, 4)
 # Medidor de corazon de cada pareja (0..100): puntos por juicio del 147. El cliente no trae la tabla
 # (la calculaba el servidor original): propuesta, ajustable. Al llegar a 100 la pareja gana un corazon.
@@ -362,6 +364,38 @@ class RoomSession:
             packets.append((34, encode_room_player(1000 + slot, profile["name"].encode("cp1252"), profile["appearance"], slot=slot, level=profile["level"], experience=LEVEL_XP[profile["level"]])))
             packets.append((41, struct.pack("<BBI", 1, slot, 1000 + slot)))
         return packets
+
+    def add_bot(self, slot, profile):
+        """Sienta un bot en un puesto libre de la sala de espera (GM o panel). Devuelve sus 34/41 (y su
+        equipo, 112, en los modos por equipos): los mismos paquetes que ve la sala cuando entra alguien."""
+        from servidor.comun.protocol import encode_room_player
+        from servidor.juego.progression import LEVEL_XP
+        if self.started:
+            raise ValueError("La partida ya empezó")
+        if slot in self.occupied() or not 0 <= slot < self.CAPACITY:
+            raise ValueError("Slot ocupado o fuera de la sala")
+        members = [team for team in self.teams.values() if team]
+        self.bots[slot] = dict(profile)
+        self.bot_count = len(self.bots)
+        self.bot_scores[slot] = self.bot_combos[slot] = self.bot_wows[slot] = 0
+        self.teams[slot] = (1 if members.count(1) <= members.count(2) else 2) if self.mode in TEAM_MODES else 0
+        packets = [(34, encode_room_player(1000 + slot, profile["name"].encode("cp1252"), profile["appearance"], slot=slot,
+                                           level=profile["level"], experience=LEVEL_XP[profile["level"]])),
+                   (41, struct.pack("<BBI", 1, slot, 1000 + slot))]
+        if self.teams[slot]:
+            packets.append((112, bytes((slot, self.teams[slot]))))
+        return packets
+
+    def remove_bot(self, slot):
+        """Saca el bot de ese puesto (solo en la sala de espera)."""
+        if self.started:
+            raise ValueError("La partida ya empezó")
+        if slot not in self.bots:
+            raise ValueError("En ese puesto no hay un bot")
+        del self.bots[slot]
+        for table in (self.bot_scores, self.bot_combos, self.bot_wows, self.teams):
+            table.pop(slot, None)
+        self.bot_count = len(self.bots)
 
     def couple_judgement(self, slot, body):
         """147 [u16 nota][u32 puntos][u16 carril][u8 juicio][f32] -> cuerpo del 148 (receptor 0x00884bfe):
@@ -1249,7 +1283,7 @@ class RoomSession:
     def tick_bots(self, now=None):
         if not self.started or self.bot_clock is None or not self.bots:
             return []
-        if self.mode not in (1, 2, 6, 7, 8, 12, 13, 14, 20, 21, 23, 27, 28, 29, 30):
+        if self.mode not in BOT_MODES:
             return []
         song = self.songs[self.song_id]
         elapsed = (time.monotonic() if now is None else now) - self.bot_clock
