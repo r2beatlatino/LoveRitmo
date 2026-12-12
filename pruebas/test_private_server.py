@@ -4089,7 +4089,7 @@ class XmasBoxTests(ServerTestCase):
         current[0] = datetime(2027, 1, 21, 9, 0)
         att.sync_on_login(1)
         for ev_type, stack_lsb, expected_sns in (
-            (attendance.EVT_NEW_USER, 0x48, [621, 258, 10516, 9, 10606, 265, 124]),
+            (attendance.EVT_NEW_USER, 0x48, [621, 258, 639, 751, 2864, 265, 124]),
             (attendance.EVT_COMEBACK, 0xDC, [621, 10604]),
             (attendance.EVT_EVERYDAY, 0x04, [15, 246, 486, 389, 245, 124, 68]),
         ):
@@ -4107,13 +4107,20 @@ class XmasBoxTests(ServerTestCase):
         att.sync_on_login(1)
         self.assertEqual(att.handle_event(1, bytes((2, attendance.EVT_EVERYDAY)))[0][1], bytes((2, 3, 1, 1, 0)))
 
-        for ev_type, steps in attendance.EVENT_REWARDS.items():
-            for step in steps:
-                kind, sn, duration = att._resolve_event_reward(1, ev_type, step)
-                mail_pkt = mailbox.system_mail(1, b"Test", b"Test", kind, sn, duration)
-                mail_id = struct.unpack_from("<Q", mail_pkt[1], 0)[0]
-                take = mailbox.take(1, struct.pack("<QI", mail_id, 0))
-                self.assertEqual(take[0][1][0], mail.TAKEN, f"Fallo al recoger {ev_type}:{step} -> {(kind, sn, duration)}")
+        from servidor.juego.avatar_inventory import basic_body_clothing
+        store.create(struct.pack("<20s5I", b"Roberto", *basic_body_clothing()["Form_00_Male"]), account=2)
+        self.assertEqual(
+            [att._resolve_event_reward(2, attendance.EVT_NEW_USER, s) for s in range(1, 8)],
+            [(8, 622, 1), (8, 258, 1), (9, 638, 1), (8, 751, 1), (7, 2354, 1), (8, 265, 1), (8, 124, 1)],
+        )
+        for acc in (1, 2):
+            for ev_type, steps in attendance.EVENT_REWARDS.items():
+                for step in steps:
+                    kind, sn, duration = att._resolve_event_reward(acc, ev_type, step)
+                    mail_pkt = mailbox.system_mail(acc, b"Test", b"Test", kind, sn, duration)
+                    mail_id = struct.unpack_from("<Q", mail_pkt[1], 0)[0]
+                    take = mailbox.take(acc, struct.pack("<QI", mail_id, 0))
+                    self.assertEqual(take[0][1][0], mail.TAKEN, f"Fallo al recoger {acc}:{ev_type}:{step} -> {(kind, sn, duration)}")
 
         # Fuerza cada tipo de recompensa de Sellos (Beat, EXP y objeto por correo) y comprueba su efecto.
         start_beat = store.profile(1)["beat"]
