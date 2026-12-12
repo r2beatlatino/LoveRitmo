@@ -956,5 +956,17 @@ class ChartCreatorTests(unittest.TestCase):
         self.assertEqual(changed, 2)
         self.assertTrue(all(b["m1"] == tmpl["m1"] and b["key_pattern"] == 4 for b in bars))
 
+        # Insertar chart tocando un punto exacto de la cancion (con relleno silencioso si esta despues)
+        sec_bars = [cc.default_bar(bar_index=0)]  # 2.0s..10.0s @ 120 BPM
+        idx_after, new_delay = cc.add_chart_section_at(sec_bars, 18.0, 120.0, 2.0)
+        self.assertAlmostEqual(new_delay, 2.0)
+        self.assertGreaterEqual(idx_after, 1)
+        times_after = cc.compute_bar_times(sec_bars, 120.0, new_delay)
+        self.assertAlmostEqual(times_after[idx_after][0], 18.0, delta=0.1)
+        # Antes del primer bloque (delay=4.0s @ 120 BPM -> insertar antes sin mover el resto)
+        idx_pre, d_pre = cc.add_chart_section_at(sec_bars, 0.0, 120.0, 4.0)
+        self.assertEqual(idx_pre, 0)
+        self.assertAlmostEqual(d_pre, 0.0, delta=0.1)
+
 
 if __name__ == "__main__": unittest.main()
