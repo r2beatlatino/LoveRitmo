@@ -63,7 +63,7 @@ DEFAULTS = {
     # red de adentro; ademas hace falta la ficha R2_CUENTAS_FICHA_INTERNA. "" = la misma IP que bind_address.
     "panel_port": 0,
     "panel_address": "",
-    # Eñeños ID de los GM: pueden usar los comandos del chat del juego (/bots). Vacia = nadie.
+    # Eñeños ID de los GM: pueden usar los comandos del chat del juego (.bots). Vacia = nadie.
     "gm_enenos": [],
 }
 

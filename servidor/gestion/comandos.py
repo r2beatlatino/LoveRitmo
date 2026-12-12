@@ -1,9 +1,9 @@
-"""Comandos de GM en el chat del juego (lobby o sala). Hoy: /bots.
+"""Comandos de GM en el chat del juego (lobby o sala). Hoy: .bots.
 
-    /bots              cuantos bots hay en la sala y como se usa
-    /bots 3            deja la sala con 3 bots (agrega o saca; 0 a 5)
-    /bots 0            saca todos los bots
-    /bots 3 90         3 bots y todos con precision 90 (0 a 100: la probabilidad de un WOW por nota)
+    .bots              cuantos bots hay en la sala y como se usa
+    .bots 3            deja la sala con 3 bots (agrega o saca; 0 a 5)
+    .bots 0            saca todos los bots
+    .bots 3 90         3 bots y todos con precision 90 (0 a 100: la probabilidad de un WOW por nota)
 
 Solo los GM: los Eñeños ID de gm_enenos (LR_GM_ENENOS; vacia = nadie). En el laboratorio local (un solo
 jugador, solo 127.0.0.1) el jugador es GM. El comando nunca llega al chat de los demas: la respuesta es un
@@ -13,10 +13,10 @@ las mismas que las del panel (operaciones.Gestion.bots): sala de espera, modos c
 from servidor.gestion.operaciones import BOTS_MAX, GestionError
 from servidor.juego.room_runtime import encode_chat
 
-PREFIJOS = ("/bots",)
+PREFIJOS = (".bots",)
 SISTEMA = b"Sistema"
 TEXTO_MAX = 120
-USO = f"Uso: /bots <cantidad 0-{BOTS_MAX}> [precisión 0-100]"
+USO = f"Uso: .bots <cantidad 0-{BOTS_MAX}> [precisión 0-100]"
 
 
 def texto_de(body):
@@ -58,7 +58,7 @@ async def ejecutar(server, cuenta, body):
         return mensaje("Ese comando es solo para los GM.", slot, group)
     partes = texto.split()
     if room is None:
-        return mensaje("Entre a una sala para usar /bots.", slot, group)
+        return mensaje("Entre a una sala para usar .bots.", slot, group)
     if len(partes) == 1:
         precisiones = sorted({p["accuracy"] for p in room.session.bots.values()})
         extra = f" (precisión {', '.join(map(str, precisiones))})" if precisiones else ""
