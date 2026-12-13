@@ -5,7 +5,7 @@ import random
 import struct
 import time
 
-from servidor.juego.avatar_inventory import character_gender
+from servidor.juego.avatar_inventory import character_form, character_gender, selected_form
 from servidor.juego.rewards import level_for_experience
 
 CS_REQ_ATTENDANCE = 2031
@@ -39,29 +39,38 @@ EVENT_REWARDS = {
     EVT_NEW_USER: {
         1: {"Male": (8, 622, 1), "Female": (8, 621, 1)},
         2: {"All": (8, 258, 1)},
-        3: {"Male": (1, 10434, 1), "Female": (1, 10516, 1)},
-        4: {"All": (8, 9, 1)},
-        5: {"Male": (1, 10437, 1), "Female": (1, 10606, 1)},
+        3: {"Male": (9, 638, 2), "Female": (9, 639, 2)},
+        4: {"All": (8, 751, 2)},
+        5: {"Male": (7, 2354, 2), "Female": (7, 2864, 2)},
         6: {"All": (8, 265, 1)},
         7: {"All": (8, 124, 1)},
     },
     EVT_COMEBACK: {
         1: {"Male": (8, 622, 1), "Female": (8, 621, 1)},
-        2: {"Male": (1, 10492, 1), "Female": (1, 10604, 1)},
+        2: {"Male": (9, 241, 2), "Female": (9, 243, 2)},
         3: {"All": (8, 124, 1)},
         4: {"All": (8, 252, 2)},
         5: {"All": (8, 258, 1)},
-        6: {"Male": (1, 10479, 2), "Female": (1, 10505, 2)},
-        7: {"Male": (7, 2746, 2), "Female": (7, 2749, 2)},
+        6: {"Male": (1, 3622, 2), "Female": (1, 3623, 2)},
+        7: {"Male": (7, 1365, 2), "Female": (7, 1372, 2)},
     },
     EVT_EVERYDAY: {
         1: {"All": (8, 15, 1)},
         2: {"All": (8, 246, 1)},
-        3: {"All": (8, 486, 1)},
+        3: {"All": (8, 489, 1)},
         4: {"All": (8, 389, 1)},
         5: {"All": (8, 245, 1)},
-        6: {"All": (8, 124, 1)},
-        7: {"All": (10, 68, 1)},
+        6: {"All": (8, 1406, 1)},
+        7: {
+            "Form_00_Male": (8, 1422, 1),
+            "Form_02_Male": (8, 1423, 1),
+            "Form_03_Male": (8, 1424, 1),
+            "Form_01_Female": (8, 1425, 1),
+            "Form_02_Female": (8, 1426, 1),
+            "Form_03_Female": (8, 1427, 1),
+            "Male": (8, 1422, 1),
+            "Female": (8, 1425, 1),
+        },
     },
 }
 
@@ -212,14 +221,24 @@ class AttendanceStore:
                 f"SELECT {col}_count, {col}_claimed FROM attendance_events WHERE account = ?",
                 (account,),
             ).fetchone()
-        return row[0], row[1]
+        count = max(0, min(7, int(row[0])))
+        claimed = max(0, min(count, int(row[1])))
+        return count, claimed
 
     def _resolve_event_reward(self, account, ev_type, step):
         entry = EVENT_REWARDS[ev_type][step]
         if "All" in entry:
             return entry["All"]
-        gender = character_gender(self.characters.current_appearance(account)) or "Female"
-        return entry.get(gender, entry["Female"])
+        app = self.characters.current_appearance(account)
+        form = selected_form(self.characters, account) or character_form(app)
+        if form is None:
+            creation = self.characters.get(account)
+            if creation is not None and len(creation) >= 40:
+                form = character_form(struct.unpack_from("<5I", creation, 20))
+        if form and form in entry:
+            return entry[form]
+        gender = form.rsplit("_", 1)[1] if form else character_gender(app)
+        return entry.get(gender or "Female", entry["Female"])
 
     def handle_event(self, account, body):
         """Atiende 2031 (CS_REQ_ATTENDANCE) y devuelve lista de (opcode, payload)."""
@@ -231,27 +250,31 @@ class AttendanceStore:
             count, claimed = self._event_state(account, ev_type)
             return [(SC_SEND_ATTENDANCE, bytes((EVT_SEL_INFO, ev_type, 1, count, claimed)))]
         if len(body) == 3 and body[0] == EVT_SEL_CLAIM and body[1] in EVENT_REWARDS:
-            ev_type, step = body[1], body[2]
+            ev_type = body[1]
             col = {EVT_NEW_USER: "new", EVT_COMEBACK: "comeback", EVT_EVERYDAY: "everyday"}[ev_type]
-            count, claimed = self._event_state(account, ev_type)
-            if not (1 <= step <= 7) or step != count or claimed >= count:
-                return [(SC_SEND_ATTENDANCE, bytes((EVT_SEL_CLAIM, ev_type, 0)))]
-            kind, sn, duration = self._resolve_event_reward(account, ev_type, step)
-            packets = []
+            # En LoveRitmo.exe (CLBEvent::OnSend_CS, 0x4fef75), body[2] lleva el byte bajo del puntero
+            # de pila de &uid en lugar de 1..7, y OnRecv_SC (0x502e09) fija claimed = count al recibir
+            # [3, ev_type, 1]. Por eso entregamos todos los pasos pendientes (claimed + 1 .. count).
             with self.connection:
+                count, claimed = self._event_state(account, ev_type)
+                if count <= 0 or claimed >= count:
+                    return [(SC_SEND_ATTENDANCE, bytes((EVT_SEL_CLAIM, ev_type, 0)))]
                 changed = self.connection.execute(
                     f"UPDATE attendance_events SET {col}_claimed = ? "
-                    f"WHERE account = ? AND {col}_count = ? AND {col}_claimed < ?",
-                    (step, account, step, step),
+                    f"WHERE account = ? AND {col}_claimed < ?",
+                    (count, account, count),
                 ).rowcount
                 if not changed:
                     return [(SC_SEND_ATTENDANCE, bytes((EVT_SEL_CLAIM, ev_type, 0)))]
-            if self.mail is not None:
-                mail_packet = self.mail.system_mail(
-                    account, EVENT_MAIL_TITLE, EVENT_MAIL_TEXT, kind, sn, duration
-                )
-                if mail_packet is not None:
-                    packets.append(mail_packet)
+            packets = []
+            for step in range(claimed + 1, count + 1):
+                kind, sn, duration = self._resolve_event_reward(account, ev_type, step)
+                if self.mail is not None:
+                    mail_packet = self.mail.system_mail(
+                        account, EVENT_MAIL_TITLE, EVENT_MAIL_TEXT, kind, sn, duration
+                    )
+                    if mail_packet is not None:
+                        packets.append(mail_packet)
             packets.append((SC_SEND_ATTENDANCE, bytes((EVT_SEL_CLAIM, ev_type, 1))))
             return packets
         return []

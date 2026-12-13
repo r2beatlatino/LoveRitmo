@@ -3968,7 +3968,7 @@ class XmasBoxTests(ServerTestCase):
         await alice.send(2031, bytes((3, 1, 1)))
         self.assertIn((2032, bytes((3, 1, 0))), await drain(alice))
 
-        # Recoge el premio del correo (138 -> 139) y lo abre (184 -> 185 + 526).
+        # Recoge el premio del correo (138 -> 139) y lo abre (184 -> 185 + 5x 526 con el conjunto de 7 dias).
         await alice.send(138, struct.pack("<QI", mail_id, 0))
         take_packets = await drain(alice)
         take_reply = next(body for cmd, body in take_packets if cmd == 139)
@@ -3976,8 +3976,47 @@ class XmasBoxTests(ServerTestCase):
         await alice.send(184, struct.pack("<I", 621))
         open_packets = await drain(alice)
         open_reply = next(body for cmd, body in open_packets if cmd == 185)
-        self.assertEqual(struct.unpack_from("<IBB", open_reply, 0), (621, 1, 1))
-        self.assertTrue(any(cmd == mail.SC_MSN_MAIL for cmd, _ in open_packets))
+        self.assertEqual(struct.unpack_from("<IBB", open_reply, 0), (621, 1, 5))
+        female_mails = [body for cmd, body in open_packets if cmd == mail.SC_MSN_MAIL]
+        self.assertEqual(len(female_mails), 5)
+        claimed_female = []
+        for fmail in female_mails:
+            fid, = struct.unpack_from("<Q", fmail, 0)
+            await alice.send(138, struct.pack("<QI", fid, 0))
+            ctake = next(body for cmd, body in await drain(alice) if cmd == 139)
+            ok, c_kind, _, c_sn = struct.unpack_from("<BBII", ctake)
+            self.assertEqual((ok, c_kind), (mail.TAKEN, 1))
+            self.assertEqual(ctake[11], shop.PERIOD_TIME)
+            claimed_female.append(c_sn)
+        self.assertEqual(claimed_female, [10870, 1519, 8290, 9013, 8357])
+
+        # Personaje masculino recibe 8:622 y al abrirlo obtiene su conjunto masculino de 7 dias.
+        from servidor.juego.avatar_inventory import basic_body_clothing
+        m_app = basic_body_clothing()["Form_00_Male"]
+        bob = await self.enter("bob_2", "secret2", "Roberto", appearance=m_app)
+        await drain(bob)
+        bob_account = self.server.characters.account_by_name(b"Roberto")
+        await bob.send(2031, bytes((3, 1, 0x44)))
+        bob_claim = await drain(bob)
+        bob_mail_id, = struct.unpack_from("<Q", next(b for c, b in bob_claim if c == mail.SC_MSN_MAIL), 0)
+        self.assertEqual(self.server.mail.mail(bob_account, bob_mail_id)["item_sn"], 622)
+        await bob.send(138, struct.pack("<QI", bob_mail_id, 0))
+        self.assertEqual(next(b for c, b in await drain(bob) if c == 139)[:2], bytes((mail.TAKEN, 8)))
+        await bob.send(184, struct.pack("<I", 622))
+        bob_open = await drain(bob)
+        self.assertEqual(struct.unpack_from("<IBB", next(b for c, b in bob_open if c == 185), 0), (622, 1, 5))
+        male_mails = [body for cmd, body in bob_open if cmd == mail.SC_MSN_MAIL]
+        claimed_male = []
+        for mmail in male_mails:
+            mid, = struct.unpack_from("<Q", mmail, 0)
+            await bob.send(138, struct.pack("<QI", mid, 0))
+            ctake = next(body for cmd, body in await drain(bob) if cmd == 139)
+            ok, c_kind, _, c_sn = struct.unpack_from("<BBII", ctake)
+            self.assertEqual((ok, c_kind), (mail.TAKEN, 1))
+            self.assertEqual(ctake[11], shop.PERIOD_TIME)
+            claimed_male.append(c_sn)
+        self.assertEqual(claimed_male, [6683, 1489, 8257, 12357, 8333])
+        bob.close()
 
         # Al iniciar sesion marca automaticamente la asistencia del calendario (274 [1], [2, 0]).
         await alice.send(274, b"\x01")
@@ -4045,13 +4084,55 @@ class XmasBoxTests(ServerTestCase):
         cb_info = att.handle_event(1, bytes((2, 2)))[0][1]
         self.assertEqual(cb_info, bytes((2, 2, 1, 1, 0)))
 
-        for ev_type, steps in attendance.EVENT_REWARDS.items():
-            for step in steps:
-                kind, sn, duration = att._resolve_event_reward(1, ev_type, step)
-                mail_pkt = mailbox.system_mail(1, b"Test", b"Test", kind, sn, duration)
-                mail_id = struct.unpack_from("<Q", mail_pkt[1], 0)[0]
-                take = mailbox.take(1, struct.pack("<QI", mail_id, 0))
-                self.assertEqual(take[0][1][0], mail.TAKEN, f"Fallo al recoger {ev_type}:{step} -> {(kind, sn, duration)}")
+        # El cliente real envia un byte de direccion de pila en body[2] al pulsar RECIBIR, y si hay
+        # varios dias acumulados sin reclamar (p. ej. 2 Vez con claimed=0), entrega todos hasta count.
+        current[0] = datetime(2027, 1, 21, 9, 0)
+        att.sync_on_login(1)
+        for ev_type, stack_lsb, expected_sns in (
+            (attendance.EVT_NEW_USER, 0x48, [621, 258, 639, 751, 2864, 265, 124]),
+            (attendance.EVT_COMEBACK, 0xDC, [621, 243]),
+            (attendance.EVT_EVERYDAY, 0x04, [15, 246, 489, 389, 245, 1406, 1425]),
+        ):
+            claim_pkts = att.handle_event(1, bytes((attendance.EVT_SEL_CLAIM, ev_type, stack_lsb)))
+            self.assertEqual(claim_pkts[-1], (2032, bytes((attendance.EVT_SEL_CLAIM, ev_type, 1))))
+            mail_ids = [struct.unpack_from("<Q", body, 0)[0] for cmd, body in claim_pkts if cmd == mail.SC_MSN_MAIL]
+            self.assertEqual([mailbox.mail(1, mid)["item_sn"] for mid in mail_ids], expected_sns)
+            self.assertEqual(
+                att.handle_event(1, bytes((attendance.EVT_SEL_CLAIM, ev_type, stack_lsb))),
+                [(2032, bytes((attendance.EVT_SEL_CLAIM, ev_type, 0)))],
+            )
+
+        # Al dia siguiente tras completar el ciclo de 7 dias de Diaria, reinicia a dia 1 (count=1, claimed=0).
+        current[0] = datetime(2027, 1, 22, 9, 0)
+        att.sync_on_login(1)
+        self.assertEqual(att.handle_event(1, bytes((2, attendance.EVT_EVERYDAY)))[0][1], bytes((2, 3, 1, 1, 0)))
+
+        from servidor.juego.avatar_inventory import basic_body_clothing
+        store.create(struct.pack("<20s5I", b"Roberto", *basic_body_clothing()["Form_00_Male"]), account=2)
+        self.assertEqual(
+            [att._resolve_event_reward(2, attendance.EVT_NEW_USER, s) for s in range(1, 8)],
+            [(8, 622, 1), (8, 258, 1), (9, 638, 2), (8, 751, 2), (7, 2354, 2), (8, 265, 1), (8, 124, 1)],
+        )
+        self.assertEqual(
+            [att._resolve_event_reward(2, attendance.EVT_COMEBACK, s) for s in range(1, 8)],
+            [(8, 622, 1), (9, 241, 2), (8, 124, 1), (8, 252, 2), (8, 258, 1), (1, 3622, 2), (7, 1365, 2)],
+        )
+        self.assertEqual(
+            [att._resolve_event_reward(1, attendance.EVT_COMEBACK, s) for s in range(1, 8)],
+            [(8, 621, 1), (9, 243, 2), (8, 124, 1), (8, 252, 2), (8, 258, 1), (1, 3623, 2), (7, 1372, 2)],
+        )
+        self.assertEqual(
+            [att._resolve_event_reward(2, attendance.EVT_EVERYDAY, s) for s in range(1, 8)],
+            [(8, 15, 1), (8, 246, 1), (8, 489, 1), (8, 389, 1), (8, 245, 1), (8, 1406, 1), (8, 1422, 1)],
+        )
+        for acc in (1, 2):
+            for ev_type, steps in attendance.EVENT_REWARDS.items():
+                for step in steps:
+                    kind, sn, duration = att._resolve_event_reward(acc, ev_type, step)
+                    mail_pkt = mailbox.system_mail(acc, b"Test", b"Test", kind, sn, duration)
+                    mail_id = struct.unpack_from("<Q", mail_pkt[1], 0)[0]
+                    take = mailbox.take(acc, struct.pack("<QI", mail_id, 0))
+                    self.assertEqual(take[0][1][0], mail.TAKEN, f"Fallo al recoger {acc}:{ev_type}:{step} -> {(kind, sn, duration)}")
 
         # Fuerza cada tipo de recompensa de Sellos (Beat, EXP y objeto por correo) y comprueba su efecto.
         start_beat = store.profile(1)["beat"]

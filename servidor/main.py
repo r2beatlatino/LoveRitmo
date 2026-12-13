@@ -1644,6 +1644,9 @@ class LabServer:
                             await room.deliver(room.members(), rooms.Room.player_packets(seat)[:1])
                 elif identifier == attendance.CS_REQ_ATTENDANCE and logged_in:
                     replies = self.attendance.handle_event(account, body)
+                    if body and body[0] == attendance.EVT_SEL_CLAIM and replies:
+                        last_payload = replies[-1][1]
+                        event("attendance_claim", account_id=account, event_type=body[1] if len(body) > 1 else None, ok=len(last_payload) >= 3 and last_payload[2] == 1, rewards=sum(1 for cmd, _ in replies if cmd == mail.SC_MSN_MAIL))
                     for packet in replies:
                         await send(*packet)
                     if not replies:

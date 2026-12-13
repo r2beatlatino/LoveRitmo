@@ -283,7 +283,7 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             self.assertEqual((pid, s1), (187, struct.pack("<HBB", 13, 1, 3)))
             pkt_13 = bytes.fromhex("0d000280100000000029000000040000403f0000")
             beat_times = []
-            with mock.patch.object(room_runtime, "BPP_BEAT_WOWS", 2), mock.patch.object(room_runtime, "BPP_BEAT_NOTES", 2):
+            with mock.patch.object(room_runtime, "BPP_BEAT_WOWS", 2):
                 for _ in range(3):
                     [(pid, r)] = bpp.handle(186, pkt_13, slot=0)
                     self.assertEqual((pid, len(r)), (187, 22))
@@ -353,6 +353,55 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             self.assertTrue(all(p == 187 and len(b) == 22 and b[:3] == b"\x0e\x00\x02" for p, b in t_bots))
             title.finish()
             self.assertEqual(title.result_extras, [])
+
+    def test_mucho_beat_hora_beat_and_rewards(self):
+        import json, struct
+        from types import SimpleNamespace
+        from unittest import mock
+        from servidor.juego import room_runtime
+        from servidor.juego.rewards import song_rewards
+
+        with tempfile.TemporaryDirectory() as d:
+            songs_path = Path(d) / "songs.json"
+            songs_path.write_text(json.dumps([{"ID": 2124, "BPM": 120, "Second": 180, "StartDelayTime": 0}]), encoding="utf-8")
+            catalog = SimpleNamespace(entries={"0:2124": {}})
+            session = room_runtime.RoomSession(catalog, mode=13, songs_path=songs_path, bot_count=1)
+            session.start()
+
+            def send_phrase(judge, client_beat=0, slot=0):
+                pkt = bytearray(bytes.fromhex("0d000280100000000029000000040000403f0000"))
+                pkt[13] = judge
+                struct.pack_into("<H", pkt, 18, client_beat)
+                [(pid, resp)] = session.handle(186, bytes(pkt), slot=slot)
+                self.assertEqual((pid, len(resp)), (187, 22))
+                return resp[19], struct.unpack_from("<H", resp, 20)[0]
+
+            # 3 WOW seguidos activan Hora Beat de inmediato y empiezan a sumar Beats en HUD incluso jugando solo
+            self.assertEqual(send_phrase(4), (0, 0))
+            self.assertEqual(send_phrase(4), (0, 0))
+            self.assertEqual(send_phrase(4), (1, 1))
+            self.assertEqual(send_phrase(4), (1, 2))
+            self.assertEqual(send_phrase(255), (1, 2))  # progreso/heartbeat no rompe ni suma
+
+            # Un juicio del bot en tick_bots (slot!=0) no debe romper la Hora Beat del jugador humano
+            session.bot_clock = 0.0
+            with mock.patch.object(session.rng, "choices", return_value=[3]):
+                bot_pkts = session.tick_bots(now=4.5)
+            self.assertTrue(bot_pkts)
+            self.assertEqual(send_phrase(4, slot=0), (1, 3))
+
+            # Cualquier juicio distinto de WOW (Bien=3) corta Hora Beat al instante y exige otros 3 WOW seguidos
+            self.assertEqual(send_phrase(3), (0, 3))
+            self.assertEqual(send_phrase(4), (0, 3))
+            self.assertEqual(send_phrase(4), (0, 3))
+            self.assertEqual(send_phrase(4), (1, 4))
+
+            # Al terminar la partida (>=30s), el paquete 81 y self.rewards[0] suman los Beat juntados en Hora Beat
+            session.started_at -= 45.0
+            res = session.finish()
+            base_exp, base_beat = song_rewards(session.scores[0], 1, 1)
+            self.assertEqual(session.rewards[0], (base_exp, base_beat + 4))
+            self.assertEqual(struct.unpack_from("<hh", res, 27 + 5), session.rewards[0])
 
     def test_battle_tournament_18b_packets_and_bots(self):
         import json, struct
@@ -643,6 +692,133 @@ class BotBalanceTests(unittest.TestCase):
             body = s.tournament_packet(0, 5000, bytes(9), 2)
             self.assertEqual(struct.unpack_from("<HBIB", body)[3], 51)   # se envia del lado de quien va ganando
             self.assertEqual(s.mode_state["balance"], 30)                # pero la barra guardada no salta
+
+
+class ClothingPorterTests(unittest.TestCase):
+    """Importacion, resolucion de assets 3D/texturas/iconos y empaquetado ZIP de ropa."""
+
+    @staticmethod
+    def _qpack(name: str, payload: bytes) -> bytes:
+        import struct
+        name_bytes = name.encode("ascii")[:511].ljust(512, b"\0")
+        header = b"QPACK\0\0\0\0\0" + struct.pack("<I", 1) + b"\0" * 7
+        offset = 21 + 520
+        entry = name_bytes + struct.pack("<II", len(payload), offset)
+        return header + entry + payload
+
+    def test_sylk_f_positioning_and_asset_resolution(self):
+        from herramientas import clothing_porter as cp
+        sylk = (
+            "ID;PWXL;N;E\r\n"
+            "B;Y2;X30;D0 0 1 29\r\n"
+            'C;Y1;X1;K"iItemSN"\r\n'
+            'C;X2;K"strItemName"\r\n'
+            'C;X3;K"strFileName"\r\n'
+            'C;X11;K"byClass"\r\n'
+            "C;Y2;X1;K10\r\n"
+            'F;SM1;X3\r\n'
+            'C;K"F2SetTest"\r\n'
+            'C;X11;K"Form_01_Female"\r\n'
+            "E\r\n"
+        )
+        parsed = cp.sylk_rows(sylk)
+        self.assertEqual(parsed[1][3], "F2SetTest")
+        updated = cp.update_sylk_bounds(sylk, 5, 30)
+        self.assertIn("B;Y5;X30;D0 0 4 29", updated)
+
+        with tempfile.TemporaryDirectory() as d:
+            media = Path(d) / "MediaPath"
+            (media / "Avatar/Set/Mesh/Female").mkdir(parents=True)
+            (media / "Avatar/Set/Texture/Female").mkdir(parents=True)
+            (media / "UI/SetItemImage").mkdir(parents=True)
+            (media / "UI/Popup/SetItemPopup").mkdir(parents=True)
+            (media / "Avatar/Set/Mesh/Female/f2settest.gb.spak").write_bytes(
+                self._qpack("f2settest.gb", b"GwFileFormat\0\0F2SetTest_1.dds\0PT_nude_female2_0001.dds\0")
+            )
+            (media / "Avatar/Set/Texture/Female/f2settest_1.dds.spak").write_bytes(self._qpack("f2settest_1.dds", b"DDS"))
+            (media / "UI/SetItemImage/f2settest.png.spak").write_bytes(self._qpack("f2settest.png", b"\x89PNG"))
+            (media / "UI/Popup/SetItemPopup/f2settest_set.png.spak").write_bytes(self._qpack("f2settest_set.png", b"\x89PNG"))
+
+            idx = cp.MediaIndex(media)
+            res = cp.resolve_item_assets(9, {"strFileName": "F2SetTest", "byClass": "Form_01_Female", "eGender": "Female"}, idx)
+            rels = {str(p).replace("\\", "/") for p in res["files"]}
+            self.assertTrue(res["has_mesh"])
+            self.assertTrue(res["has_icon"])
+            self.assertEqual(rels, {
+                "Avatar/Set/Mesh/Female/f2settest.gb.spak",
+                "Avatar/Set/Texture/Female/f2settest_1.dds.spak",
+                "UI/SetItemImage/f2settest.png.spak",
+                "UI/Popup/SetItemPopup/f2settest_set.png.spak",
+            })
+
+    def test_clothing_import_zip_roundtrip_and_collision_reassign(self):
+        from herramientas import clothing_porter as cp
+        hdr = [
+            "iItemSN", "strItemName", "strFileName", "strDesc", "eGender",
+            "ePart_Head", "ePart_Face", "ePart_Tunic", "ePart_Pants", "ePart_Shoes",
+            "byClass", "bSellEnable", "byCondition", "byPriceType", "strBuyDate",
+            "iPrice_Day", "iPrice_Week", "iPrice_Month", "iPrice_Indefinite", "iFixedPrice",
+            "Heart", "byDay", "byMonth", "wYear", "ePart_eGender_ePart_Style",
+            "MD_Recommend", "bMovementItem", "CollectionRare", "BoneFilename", "AniFilename",
+        ]
+
+        def make_set_sylk(rows_data):
+            lines = ["ID;PWXL;N;E", f"B;Y{len(rows_data) + 1};X30;D0 0 {len(rows_data)} 29"]
+            lines.extend(cp.format_sylk_row(1, {i: h for i, h in enumerate(hdr, 1)}, 30, set()))
+            for y, r in enumerate(rows_data, 2):
+                lines.extend(cp.format_sylk_row(y, r, 30, cp.CLOTHING_KINDS[9]["numeric_cols"]))
+            return "\r\n".join(lines) + "\r\nE\r\n"
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            src, dst = root / "src", root / "dst"
+            for base, fn, sn in ((src, "F2SetDonor", "10"), (dst, "F2SetExist", "10")):
+                (base / "MediaPath/PARAM").mkdir(parents=True)
+                (base / "MediaPath/Avatar/Set/Mesh/Female").mkdir(parents=True)
+                (base / "MediaPath/Avatar/Set/Texture/Female").mkdir(parents=True)
+                (base / "MediaPath/UI/SetItemImage").mkdir(parents=True)
+                (base / "LoveRitmo.exe").write_bytes(b"exe")
+                row = {
+                    1: sn, 2: f"Nombre_{fn}", 3: fn, 4: "Desc", 5: "Female",
+                    6: "0", 7: "0", 8: "1", 9: "1", 10: "0",
+                    11: "Form_01_Female", 12: "Yes", 13: "Default", 14: "Cash", 15: "ALL",
+                    16: "100", 17: "200", 18: "400", 19: "1200", 20: "100",
+                    21: "No", 22: "1", 23: "1", 24: "2020", 25: "F_Set_Cute",
+                    26: "MD_Default", 27: "No", 28: "No", 29: "", 30: "",
+                }
+                (base / "MediaPath/PARAM/itemtable_set.slk.spak").write_text(make_set_sylk([row]), encoding="utf-8")
+                (base / f"MediaPath/Avatar/Set/Mesh/Female/{fn.lower()}.gb.spak").write_bytes(
+                    self._qpack(f"{fn.lower()}.gb", f"GwFileFormat\0{fn}_1.dds\0".encode("ascii"))
+                )
+                (base / f"MediaPath/Avatar/Set/Texture/Female/{fn.lower()}_1.dds.spak").write_bytes(b"tex")
+                (base / f"MediaPath/UI/SetItemImage/{fn.lower()}.png.spak").write_bytes(self._qpack(f"{fn.lower()}.png", b"\x89PNG"))
+
+            pkg = root / "ropa.zip"
+            with patch.object(cp, "decode_spak_table", lambda p, e, use_cache=True: (bytearray(), Path(p).read_text(encoding="utf-8"), "utf-8")), \
+                 patch.object(cp, "encode_spak_table", lambda pfx, txt, e, enc="utf-8": txt.encode("utf-8")):
+                exp = cp.export_clothing_package(pkg, 9, [10], "client", source_root=src)
+                self.assertEqual(exp["items"], 1)
+                self.assertGreaterEqual(exp["assets"], 3)
+                insp = cp.inspect_clothing_package(pkg, dst)
+                self.assertEqual(insp["items"][0]["state"], "Colisión SN (se reasignará)")
+                imp = cp.import_clothing_package(pkg, dst, force_new_condition=True)
+                self.assertEqual(imp[0]["status"], "imported")
+                self.assertEqual(imp[0]["sn"], 11)
+                self.assertTrue((dst / "MediaPath/Avatar/Set/Mesh/Female/f2setdonor.gb.spak").is_file())
+                self.assertTrue((dst / "MediaPath/UI/SetItemImage/f2setdonor.png.spak").is_file())
+                _, recs, *_ = cp.load_clothing_catalog(dst / "MediaPath", dst / "LoveRitmo.exe", 9)
+                self.assertEqual([r["sn"] for r in recs], [10, 11])
+                self.assertEqual(recs[1]["condition"], "New")
+
+                # Un SN de donador con salto (ej. 500 despues de 11) tambien debe asignarse contiguo (12)
+                row_gap = dict(recs[0]["row"])
+                row_gap[1], row_gap[3], row_gap[2] = "500", "F2SetGap500", "Set con salto"
+                gap_res = cp._apply_items_to_target(
+                    dst, 9, [{"sn": 500, "file": "F2SetGap500", "name": "Set con salto", "avatar_class": "Form_01_Female", "row": row_gap, "files": []}],
+                    lambda _rel: None,
+                )
+                self.assertEqual(gap_res[0]["sn"], 12)
+                self.assertTrue(gap_res[0]["reassigned"])
 
 
 if __name__ == "__main__": unittest.main()
