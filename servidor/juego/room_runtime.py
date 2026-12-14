@@ -745,6 +745,10 @@ class RoomSession:
             self.pair_beat[slot] = min(BONUS_BEAT_MAX, self.pair_beat.get(slot, 0) + gained)
         return gained
 
+    def team_total(self, team):
+        """Puntaje acumulado de un equipo (humanos y bots), con el tope de un u32."""
+        return min(0xffffffff, sum(self.slot_score(s) for s, t in self.teams.items() if t == team))
+
     def team_lists(self):
         """Puestos de rojo (1) y azul (2) por orden, como los ordena el cliente; como mucho 4 por equipo."""
         return [sorted(s for s in self.occupied() if self.teams.get(s) == team)[:4] for team in (1, 2)]
@@ -767,7 +771,7 @@ class RoomSession:
                     "combo": {}, "cycles": 1, "rostered": False, "clock_synced": False, "client_round": 0,
                     "wait_for_round": None, "wait_deadline": 0.0}
         if self.mode == 16:
-            return {"notes": 0, "points": {1: 0, 2: 0}, "wins": {1: 0, 2: 0}}
+            return {"notes": 0, "points": {1: 0, 2: 0}}
         if self.mode == 27:
             return {"npc": 0, "balance": 50, "last_npc": 2, "mision": 0, "last_base": 5000}
         if self.mode == 25:
@@ -923,10 +927,13 @@ class RoomSession:
                 if state["notes"] >= FIGHT_NOTES:
                     red, blue = state["points"][1], state["points"][2]
                     winner = 1 if red > blue else 2 if blue > red else 0
-                    if winner:
-                        state["wins"][winner] += 1
-                    # ganador 0..2 (sin comprobar en 0x008c0340) | puntos de la pelea | peleas ganadas.
-                    packets.append((187, struct.pack("<HBBIIII", 16, 2, winner, red, blue, state["wins"][1], state["wins"][2])))
+                    # ganador 0..2 (sin comprobar en 0x008c0340) | puntos de la pelea (el cliente no los lee)
+                    # | puntaje acumulado de rojo y azul. Esos dos van al marcador CRndTeamDanceFighterScore
+                    # (+0x107, 0x0077508d desde 0x008c052a), que solo llena este paquete; al final de la
+                    # partida desempata cuando los dos equipos tienen los mismos puntos de victoria
+                    # (CRndTeamDanceFighterPoint, +2 por pelea ganada que suma el cliente; 0x008c1d8c).
+                    packets.append((187, struct.pack("<HBBIIII", 16, 2, winner, red, blue,
+                                                     self.team_total(1), self.team_total(2))))
                     state.update(notes=0, points={1: 0, 2: 0})
             return packets
         raise ValueError(f"Subcomando de Baile 1:1 no implementado: {sub}")
