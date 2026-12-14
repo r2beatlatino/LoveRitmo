@@ -37,6 +37,31 @@ class IpEnReservaTests(unittest.TestCase):
         self.assertEqual(parcheado.count("127.0.0.1".encode("utf-16le") + b"\0\0"), 3)
         self.assertNotIn("211.54.74.42".encode("utf-16le"), parcheado)
 
+    def test_guarda_avatar_null_model_parcheada(self):
+        original, parcheado, _ = self.parchear("127.0.0.1")
+        self.assertNotIn(bytes.fromhex("85c07405e9e4223300"), original)
+        self.assertIn(bytes.fromhex("85c07405e9e4223300"), parcheado)
+        self.assertIn(bytes.fromhex("50578bcee8e3b7ccffe90eddccff"), parcheado)
+
+    def test_intro_estira_en_todas_las_resoluciones_panoramicas(self):
+        import struct
+        from cliente.display_adapter import SIZES, WIDE
+        from cliente.hud_wide_patch import install
+        from cliente.pantalla_libre import install as install_libre
+        fuente = EXE.read_bytes()
+        for key in WIDE:
+            w, h = SIZES[key]
+            logical = w * 768 / h
+            for layout in ("wide", "centered"):
+                salida, details = install(fuente, (w, h), layout=layout)
+                self.assertGreater(len(salida), len(fuente), (key, layout))
+                if layout == "wide":
+                    self.assertEqual(details["intro_centered_calls"], 7)
+                    self.assertIn(b"\xc7\x46\x14" + struct.pack("<f", logical) + b"\xc7\x46\x08\x00\x00\x00\x80", salida)
+        salida_libre, details_libre = install_libre(fuente)
+        self.assertEqual(details_libre["resolution_key"], "libre")
+        self.assertGreater(len(salida_libre), len(fuente))
+
 
 if __name__ == "__main__":
     unittest.main()

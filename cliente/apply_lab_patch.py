@@ -32,6 +32,13 @@ CLIENT_FIXES = (
     # 12-dic (Eñeños): el juego se llama «Love Bit». El titulo de la ventana es la cadena UTF-16 de .rdata
     # 0x00b86d64 (su unico uso: 0x0096cd48, al crear la ventana). Mismo largo, rellenado con ceros.
     (0x00b86d64, "4c006f007600650020005200690074006d006f000000", "4c006f00760065002000420069007400000000000000", "Titulo de la ventana: Love Bit"),
+    # CAvatar::Build (0x006d022c -> 0x006cdd0c) desreferenciaba EAX=0 en 0x006cdd17 cuando 0x405f6a
+    # devolvia NULL (por ejemplo si un cuerpo nuevo llegaba sin prenda de alguna ranura o recurso).
+    # Salta la llamada a CAvatar::AttachSlot cuando EAX==0, igual que 0x006ce245 ya comprueba EAX.
+    (0x006d0233, "50578bcee8d0daffff", "85c07405e9e4223300",
+     "CAvatar::Build: evitar NULL deref en 0x006cdd17 si 0x405f6a devuelve 0"),
+    (0x00a02520, "cccccccccccccccccccccccccccc", "50578bcee8e3b7ccffe90eddccff",
+     "push eax; push edi; mov ecx, esi; call 0x006cdd0c; jmp 0x006d023c"),
 )
 
 

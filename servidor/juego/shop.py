@@ -16,6 +16,7 @@ ITEM_BUY_REQUEST_SIZE,ITEM_BUY_REPLY_SIZE=REQUEST.size,RESPONSE.size
 OK,NOBUY,NOMONEY,NOCASH=1,2,4,5
 SALE_FOR_COUPLE,WRONG_CONDITION=10,20
 COUPLE_ITEM=11   # objetos de pareja (newcoupleiteminfotable)
+FAM_ITEM=12      # skins de Fam (famitemtable)
 DAYS={1:1,2:7,3:30,4:0}
 # El byte de duracion que llega en la compra (104) es la opcion de la tienda (1 dia, 2 semana, 3 mes,
 # 4 indefinido: CPurchaseDayType 0x005a63cc-0x005a65d6), pero en el objeto del inventario (105, 17,
@@ -187,7 +188,9 @@ def check(store,prices,request,account=1):
     kind,sn,duration=(request[k] for k in ('item_type','item_sn','duration'))
     entry=prices.get(key(kind,sn))
     if kind not in (1,7,8,9) or not entry:return fail('tipo_o_item_desconocido')
-    if not entry['sell'] or entry['condition']=='SoldOut':return fail('no_en_venta')
+    from servidor.juego import random_boxes
+    is_box = kind==8 and (random_boxes.is_shop_box(sn) or random_boxes.is_xmas_box(sn) or random_boxes.is_package_box(sn))
+    if not entry['sell'] or (entry['condition']=='SoldOut' and not is_box):return fail('no_en_venta')
     if request['coupon'] or request['coupon_uid']:return fail('cupon_pendiente')
     if duration not in (1,2,3,4):return fail('duracion_invalida')
     # Sin fecha, las opciones 2-4 darian el mismo objeto a mayor precio (la cantidad real que
@@ -205,15 +208,17 @@ def check(store,prices,request,account=1):
         if field is None or {'GMoney': 'beat', 'Cash': 'cash'}.get(entry['currency']) != field:
             return fail('moneda_incompatible')
         price = entry['prices'][duration - 1]
+        if price <= 0 and is_box and sn == 435 and field == 'cash':
+            price = 500
     if price <= 0:
         return fail('precio_no_disponible')
-    from servidor.juego.avatar_inventory import character_form
-    form=character_form(store.profile(account)['appearance'])
-    if kind in (1,7,9) and entry.get('gender') in ('Male','Female') and (not form or not form.endswith('_'+entry['gender'])):
+    from servidor.juego.avatar_inventory import owned_body_forms
+    forms = owned_body_forms(store, account)
+    same_gender = entry.get('gender') not in ('Male', 'Female') or any(f.endswith('_' + entry['gender']) for f in forms)
+    if (kind in (1, 7, 9) and not same_gender) or (kind == 8 and forms and entry['avatar_class'].startswith('Form_') and not same_gender):
         return fail('cuerpo_o_genero_incompatible')
-    if kind in (1,7,9) and entry['avatar_class'].startswith('Form_'):
-        if form is None or entry['avatar_class']!=form:return fail('cuerpo_o_genero_incompatible')
-    from servidor.juego import random_boxes
+    if kind in (1, 7, 9) and entry['avatar_class'].startswith('Form_') and entry['avatar_class'] not in forms:
+        return fail('cuerpo_o_genero_incompatible')
     if kind==8 and entry['server_sn']!=sn and sn not in HEART_PACKS and sn not in random_boxes.PACK_ITEMS:return fail('efecto_de_paquete_pendiente')
     if store.level(account)<entry.get('minimum_level',0):return fail('nivel_insuficiente')
     return entry,field,price

@@ -55,7 +55,7 @@ from servidor.juego import rings
 from servidor.juego.rings import RingStore
 from servidor.comun.protocol import CS_REQ_ECONOMIC, CS_REQ_INSTANCE, CS_REQ_QUICKMATCH, EXTENDED_PACKETS, SC_ANS_QUICKMATCH, SC_SEND_ECONOMIC, SHOP_ECONOMY_PACKETS
 from servidor.comun.protocol import CS_CHANGE_EQUIPCOMPOSITION, EQUIP_COMPOSITION_SIZE, SC_CHANGE_EQUIPCOMPOSITION, encode_equip_composition_result
-from servidor.juego.avatar_inventory import change_composition, body_starter_items, inventory_record
+from servidor.juego.avatar_inventory import change_composition, body_starter_items, inventory_record, item_form_id
 from servidor.juego.lobby import Lobby
 from servidor.juego import lobby
 from servidor.juego import invites
@@ -406,14 +406,13 @@ class LabServer:
                 connection.execute("DELETE FROM character_shop_items WHERE uid = ? AND account = ?", (row[0], account))
         return row[0] if row else None
 
-    def couple_item_buy(self, account, body):
-        """104 de tipo 11: objeto de pareja (General > Pareja). Se guarda en la pareja; el cliente
-        vuelve a pedir el inventario de pareja (272/7) el solo al recibir el 105 (0x005ee1a4)."""
+    def _buy_special_item(self, account, body, kind, commit, extra_detail=None):
+        """Compra compartida para tablas especiales con table_sn en 105 (pareja 11 y Fam 12)."""
         request = shop.parse_request(body)
         sn, duration, now = request["item_sn"], request["duration"], int(time.time())
         def fail(reason, code=shop.NOBUY):
             return shop.encode_reply(code), dict(request, result=reason)
-        entry = self.item_prices.get(f"{shop.COUPLE_ITEM}:{sn}")
+        entry = self.item_prices.get(f"{kind}:{sn}")
         if not entry or not entry["sell"] or entry["condition"] in ("Basic", "SoldOut"):
             return fail("no_en_venta")
         if request["coupon"] or request["coupon_uid"]:
@@ -426,11 +425,6 @@ class LabServer:
         price = entry["prices"][duration - 1]
         if price <= 0:
             return fail("precio_no_disponible")
-        info = self.couples.couple_of(account)
-        if info is None:
-            return fail("sin_pareja", shop.SALE_FOR_COUPLE)
-        if entry.get("wedding") and not info["married"]:
-            return fail("solo_casados", shop.WRONG_CONDITION)
         days = shop.DAYS[duration]
         expires = now + days * 86400 if days else 0
         connection = self.characters.connection
@@ -438,16 +432,45 @@ class LabServer:
             connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (?)", (account,))
             return bool(connection.execute(f"UPDATE character_settings SET {field} = {field} - ? WHERE account = ? AND {field} >= ?",
                                            (price, account, price)).rowcount)
-        result, uid = self.couples.buy_item(account, sn, duration, expires, pay)
+        result, uid, error_code = commit(entry, duration, expires, pay)
         if uid is None:
-            code = {"saldo_insuficiente": shop.NOCASH if field == "cash" else shop.NOMONEY}.get(result, shop.NOBUY)
+            code = error_code or {"saldo_insuficiente": shop.NOCASH if field == "cash" else shop.NOMONEY}.get(result, shop.NOBUY)
             return fail(result, code)
         profile = self.characters.profile(account)
         balances = tuple(profile[k] for k in ("beat", "cash", "bonus_cash", "hearts", "points"))
-        reply = shop.encode_reply(shop.OK, uid, sn, balances, kind=shop.COUPLE_ITEM, duration=duration, expires=expires,
+        reply_dur = shop.period(duration, expires) if kind == shop.FAM_ITEM else duration
+        reply = shop.encode_reply(shop.OK, uid, sn, balances, kind=kind, duration=reply_dur, expires=expires,
                                   purchased=now, table_sn=sn)
-        return reply, dict(request, result="comprado", uid=uid, name=entry["name"], price=price, currency=field,
-                           expires=expires, balance=profile[field], couple=info["idx"])
+        detail = dict(request, result="comprado", uid=uid, name=entry["name"], price=price, currency=field,
+                      expires=expires, balance=profile[field])
+        if extra_detail:
+            detail.update(extra_detail(account))
+        return reply, detail
+
+    def couple_item_buy(self, account, body):
+        """104 de tipo 11: objeto de pareja (General > Pareja). Se guarda en la pareja; el cliente
+        vuelve a pedir el inventario de pareja (272/7) el solo al recibir el 105 (0x005ee1a4)."""
+        info = self.couples.couple_of(account)
+        def commit(entry, duration, expires, pay):
+            if info is None:
+                return "sin_pareja", None, shop.SALE_FOR_COUPLE
+            if entry.get("wedding") and not info["married"]:
+                return "solo_casados", None, shop.WRONG_CONDITION
+            sn = shop.parse_request(body)["item_sn"]
+            result, uid = self.couples.buy_item(account, sn, duration, expires, pay)
+            return result, uid, None
+        return self._buy_special_item(account, body, shop.COUPLE_ITEM, commit,
+                                      lambda _: {"couple": info["idx"]} if info else {})
+
+    def fam_item_buy(self, account, body):
+        """104 de tipo 12: skin de Fam (General > Fam). Se guarda en la Fam; al recibir el 105 el
+        cliente vuelve a pedir el inventario de Fam (470/0xf, 0x0046e20a)."""
+        sn = shop.parse_request(body)["item_sn"]
+        def commit(_entry, duration, expires, pay):
+            result, uid = self.fams.buy_item(account, sn, duration, expires, pay)
+            return result, uid, None
+        return self._buy_special_item(account, body, shop.FAM_ITEM, commit,
+                                      lambda acc: {"fam": (self.fams.fam_of(acc) or {}).get("id")})
 
     async def couple_packet(self, account, identifier, body, send, event):
         """Parejas y colgante del destino; devuelve False si el paquete no tiene la forma esperada."""
@@ -1580,8 +1603,9 @@ class LabServer:
                     if self.log:
                         shop.append_log(self.log.parent / "compras.log", detail)
                     await send(shop.SC_ITEM_BUY, reply)
-                elif identifier == shop.CS_ITEM_BUY and logged_in and len(body) == shop.ITEM_BUY_REQUEST_SIZE and body[1] == shop.COUPLE_ITEM:
-                    reply, detail = self.couple_item_buy(account, body)
+                elif identifier == shop.CS_ITEM_BUY and logged_in and len(body) == shop.ITEM_BUY_REQUEST_SIZE and body[1] in (shop.COUPLE_ITEM, shop.FAM_ITEM):
+                    handler = self.couple_item_buy if body[1] == shop.COUPLE_ITEM else self.fam_item_buy
+                    reply, detail = handler(account, body)
                     event("item_buy", **detail)
                     if self.log:
                         shop.append_log(self.log.parent / "compras.log", detail)
@@ -1593,11 +1617,19 @@ class LabServer:
                     if self.log:
                         shop.append_log(self.log.parent / "compras.log", detail)
                     if detail.get('result') == 'comprado' and detail.get('item_type') == 8:
-                        # El nuevo cuerpo no puede llegar al inventario sin ropa para su preview.
-                        starters = [inventory_record(uid, sn) for uid, sn in body_starter_items(self.characters, account) if uid not in starter_uids]
-                        if starters:
-                            await send(17, bytes((len(starters),)) + b''.join(starters))
-                            event('body_starter_clothing_sent', count=len(starters), avatar_class=detail.get('avatar_class'))
+                        # 2006 (NetComponent_ListenAddInventoryItem, 0x005d72a6) anade al inventario
+                        # vivo sin borrar la ropa previa ni depender del registro unico de 17.
+                        sent = 0
+                        for uid, sn in body_starter_items(self.characters, account):
+                            if uid in starter_uids:
+                                continue
+                            await send(2006, (
+                                struct.pack("<BBIIBBQQ", 1, 1, uid, sn, 0, 0, 0, 0)
+                                + struct.pack("<H5BI", 0, 0, 0, 0, 0, 0, item_form_id(sn))
+                            ))
+                            sent += 1
+                        if sent:
+                            event('body_starter_clothing_sent', count=sent, avatar_class=detail.get('avatar_class'))
                     await send(shop.SC_ITEM_BUY, reply)
                 elif identifier == CS_REQ_QUICKMATCH and logged_in and body:
                     # Partida rapida de la Batalla Fam (servidor/juego/fam_quickmatch.py).

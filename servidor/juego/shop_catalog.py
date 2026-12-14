@@ -12,11 +12,12 @@ from servidor.comun.sylk import rows
 
 BASE = Path(__file__).resolve().parents[2]
 # 11: objetos de pareja (pose, fondo, skin y joya), pestana General > Pareja de la tienda (0x005dbf97).
-TABLES = {1: 'itemtable', 7: 'itemtable_acc', 8: 'generalitemtable', 9: 'itemtable_set', 11: 'newcoupleiteminfotable'}
+# 12: skins de Fam (famitemtable), pestana General > Fam de la tienda (0x0046d339 / 0x0046e20a).
+TABLES = {1: 'itemtable', 7: 'itemtable_acc', 8: 'generalitemtable', 9: 'itemtable_set', 11: 'newcoupleiteminfotable', 12: 'famitemtable'}
 # Sube cuando cambia como se genera el catalogo: el lanzador lo rehace solo (2: el lector SYLK
 # respeta la posicion de los registros F y ya no pierde filas, como el objeto 124 "Solicitar pareja";
-# 3: objetos de pareja; 4: precios en Stars (starpointpricetable).
-VERSION = 4
+# 3: objetos de pareja; 4: precios en Stars (starpointpricetable); 5: skins de Fam (famitemtable)).
+VERSION = 5
 VERSION_FILE = BASE/'data/shop-items.version'
 
 
@@ -73,7 +74,7 @@ def build(game):
             if not item.get('iItemSN', '').isdecimal():
                 continue
             sn = int(item['iItemSN'])
-            columns = ('iPrice','iPrice_Week','iPrice_Month','iPrice_infinite') if kind in (8, 11) else ('iPrice_Day','iPrice_Week','iPrice_Month','iPrice_Indefinite')
+            columns = ('iPrice','iPrice_Week','iPrice_Month','iPrice_infinite') if kind in (8, 11, 12) else ('iPrice_Day','iPrice_Week','iPrice_Month','iPrice_Indefinite')
             record = dict(kind=kind, sn=sn, name=item.get('strItemName',''),
                           gender=item.get('eGender',''), avatar_class=item.get('byClass',''),
                           part=item.get('ePart',''), file=item.get('strFileName',''),

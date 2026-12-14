@@ -2185,6 +2185,105 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    async def test_fam_skin_purchase_inventory_and_equip(self):
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        fams = self.server.fams
+        skin_item = lambda sn, **extra: dict(dict(
+            kind=12, sn=sn, name="Skin Fam", sell=True, condition="Default", currency="Cash",
+            dates="A|B|C", prices=[400, 800, 1600, 4800], server_sn=sn, avatar_class="Common",
+            gender="1", max_quantity=1, minimum_level=0,
+        ), **extra)
+        self.server.item_prices = {
+            "12:1": skin_item(1, condition="Basic", prices=[100, 100, 100, 100]),
+            "12:17": skin_item(17, condition="SoldOut"),
+            "12:20": skin_item(20, prices=[300, 600, 1200, 3600]),
+            "12:21": skin_item(21),
+        }
+        for acc, cash in ((self.alice, 2000), (self.bob, 2000)):
+            prof = self.server.characters.profile(acc)
+            prof["cash"] = cash
+            self.server.characters.update_profile(prof, acc)
+
+        buy = lambda sn, duration=1: struct.pack("<BBIBBI", 3, 12, sn, duration, 0, 0)
+        # Sin Fam no puede comprar skins de Fam.
+        await alice.send(104, buy(21, 1))
+        self.assertEqual((await drain(alice))[0][1][0], 2)
+
+        # Crea Fam con Alicia de lider y Roberto como miembro.
+        with fams.connection:
+            fam_id = fams.connection.execute(
+                "INSERT INTO fams (name, upper_name, master, created) VALUES (?, ?, ?, ?)",
+                (b"Estrellas", b"ESTRELLAS", self.alice, 1000.0),
+            ).lastrowid
+            fams.connection.execute(
+                "INSERT INTO fam_members (account, fam, class, joined) VALUES (?, ?, ?, ?)",
+                (self.alice, fam_id, 1, 1000.0),
+            )
+            fams.connection.execute(
+                "INSERT INTO fam_members (account, fam, class, joined) VALUES (?, ?, ?, ?)",
+                (self.bob, fam_id, 5, 1000.0),
+            )
+
+        # Un miembro normal no puede comprar skins ni cambiar el skin de la Fam.
+        await bob.send(104, buy(21, 1))
+        self.assertEqual((await drain(bob))[0][1][0], 2)
+        await bob.send(470, b"\x10" + struct.pack("<II", 1, 1))
+        self.assertEqual((await drain(bob))[0][1], b"\x10\x00")
+
+        # El lider compra el skin 21 por 1 dia (400 Cash); 105 debe devolver kind=12 y table_sn=21.
+        await alice.send(104, buy(21, 1))
+        reply = (await drain(alice))[0]
+        self.assertEqual(reply[0], 105)
+        result, kind, uid, sn, table_sn = struct.unpack_from("<BBIII", reply[1])
+        self.assertEqual((result, kind, sn, table_sn), (1, 12, 21, 21))
+        self.assertGreaterEqual(uid, 2)
+        self.assertEqual(self.server.characters.profile(self.alice)["cash"], 1600)
+
+        # Duplicado, basico, agotado o duracion invalida se rechazan.
+        for sn_bad, dur_bad in ((21, 1), (1, 1), (17, 1), (20, 4)):
+            await alice.send(104, buy(sn_bad, dur_bad))
+            self.assertEqual((await drain(alice))[0][1][0], 2, (sn_bad, dur_bad))
+
+        # 470/0xf lista el basico (1) y el comprado (21) con cantidad=1, estado=2 y cierre [0xf, 1, 0].
+        await alice.send(470, b"\x0f")
+        pages = await drain(alice)
+        self.assertEqual([body[:3] for _, body in pages], [b"\x0f\x01\x02", b"\x0f\x01\x00"])
+        self.assertEqual(struct.unpack_from("<II", pages[0][1], 3), (1, 1))
+        self.assertEqual(struct.unpack_from("<II", pages[0][1], 3 + 29), (uid, 21))
+        self.assertEqual(struct.unpack_from("<BBI", pages[0][1], 3 + 29 + 16), (2, 2, 1))
+
+        # No puede equipar uno no comprado (20).
+        await alice.send(470, b"\x10" + struct.pack("<II", 20, 99))
+        self.assertEqual((await drain(alice))[0][1], b"\x10\x00")
+
+        # Equipa el skin 21: responde 471/0x10 = 1 y empuja 471/1 (res=3) con skin=21 a la Fam conectada.
+        await alice.send(470, b"\x10" + struct.pack("<II", 21, uid))
+        alice_pkts = await drain(alice)
+        bob_pkts = await drain(bob)
+        self.assertEqual(alice_pkts[0], (471, struct.pack("<BBI", 0x10, 1, 0)))
+        self.assertEqual((alice_pkts[1][0], alice_pkts[1][1][:2], struct.unpack_from("<I", alice_pkts[1][1], 955)[0]), (471, b"\x01\x03", 21))
+        self.assertEqual((bob_pkts[0][0], bob_pkts[0][1][:2], struct.unpack_from("<I", bob_pkts[0][1], 955)[0]), (471, b"\x01\x03", 21))
+
+        # Cuando caduca el skin equipado, vuelve al basico (1) y se puede volver a comprar.
+        with fams.connection:
+            fams.connection.execute("UPDATE fam_items SET expires = 1 WHERE uid = ?", (uid,))
+        self.assertEqual(fams.fam_of(self.alice)["skin"], 1)
+        await alice.send(470, b"\x0f")
+        exp_pages = await drain(alice)
+        self.assertEqual([body[:3] for _, body in exp_pages], [b"\x0f\x01\x01", b"\x0f\x01\x00"])
+        await alice.send(104, buy(21, 2))
+        self.assertEqual((await drain(alice))[0][1][0], 1)
+
+        # Al disolver se limpian los skins de la Fam.
+        with fams.connection:
+            fams.connection.execute("DELETE FROM fam_members WHERE account = ?", (self.bob,))
+        await alice.send(421, b"")
+        await drain(alice)
+        self.assertEqual(fams.connection.execute("SELECT COUNT(*) FROM fam_items").fetchone()[0], 0)
+        alice.close()
+        bob.close()
+
     async def test_dressing_room_toggle_is_answered(self):
         # Sin la respuesta 2010 la sala se queda bloqueada y no se puede ni salir.
         alice = await self.enter("alice", "secret1", "Alicia")
@@ -3527,7 +3626,9 @@ class XmasBoxTests(ServerTestCase):
         # data/shop-items.json (version 4), que salen de la instalacion. En GitHub y en la imagen de Docker no estan:
         # ahi se saltan todas, como las que necesitan el exe (y asi no traban el armado de prueba y prod).
         from pathlib import Path
-        from servidor.juego import shop_catalog
+        from servidor.juego import avatar_inventory, shop_catalog
+        for cached in (shop_catalog.catalog, avatar_inventory.avatar_items, avatar_inventory.basic_body_clothing):
+            cached.cache_clear()
         datos = Path(__file__).resolve().parents[1] / "data"
         if not ((datos / "avatar-items.json").is_file() and (datos / "shop-items.json").is_file() and shop_catalog.current()):
             self.skipTest("sin las tablas del juego en data/ (avatar-items.json y shop-items.json version 4)")
@@ -4188,7 +4289,7 @@ class XmasBoxTests(ServerTestCase):
 
         for sn in comprables:
             await alice.send(184, struct.pack("<I", sn))
-            use_pkts = await drain(alice)
+            use_pkts = await drain_until(alice, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
             use_reply = next(body for cmd, body in use_pkts if cmd == 185)
             self.assertEqual(struct.unpack_from("<IBB", use_reply, 0), (sn, 1, 1))
             mail_notice = next(body for cmd, body in use_pkts if cmd == mail.SC_MSN_MAIL)
@@ -4198,6 +4299,17 @@ class XmasBoxTests(ServerTestCase):
             take_pkts = await drain(alice)
             take_reply = next(body for cmd, body in take_pkts if cmd == 139)
             self.assertEqual(take_reply[0], mail.TAKEN, f"Fallo al cobrar premio de 8:{sn}")
+
+        # Cajas habilitadas en la tienda aunque la tabla base traiga SoldOut (435, 460, 762, 995..1000, 1288, 1326).
+        for sn in (435, 460, 762, 995, 996, 997, 998, 999, 1000, 1288, 1326):
+            entry = cat[f"8:{sn}"]
+            payment = 3 if entry["currency"] == "Cash" else 2
+            await alice.send(104, shop.REQUEST.pack(payment, 8, sn, 1, 0, 0))
+            self.assertEqual((await drain(alice))[0][1][0], shop.OK, f"Fallo al comprar caja 8:{sn}")
+            await alice.send(184, struct.pack("<I", sn))
+            use_pkts = await drain_until(alice, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
+            use_reply = next(body for cmd, body in use_pkts if cmd == 185)
+            self.assertEqual(struct.unpack_from("<IBB", use_reply, 0), (sn, 1, 1))
 
         # Duplicados 237..241 / 306..311 / 982..986 ocultos. (Los cofres 995..1000 unisex y a la venta salen de la
         # tabla local de Yoshi, que no va al repo: con el cliente original siguen agotados y no se comprueban.)
@@ -4305,6 +4417,92 @@ class XmasBoxTests(ServerTestCase):
         self.assertEqual(struct.unpack_from("<Q", take_reply, 12)[0], uid1)
         self.assertEqual(struct.unpack_from("<I", take_reply, 35)[0], 6)
         alice.close()
+
+    async def test_adult_buys_adolescent_body_sends_2006_and_allows_body_clothing(self):
+        from servidor.juego import shop
+
+        self.server.item_prices = self._catalogo_real()
+        alice = await self.enter("alice", "secret1", "Alicia", appearance=(7, 6, 624, 199, 13))
+        await drain(alice)
+        profile = self.server.characters.profile(self.alice)
+        profile["beat"] = 50000
+        profile["cash"] = 50000
+        self.server.characters.update_profile(profile, self.alice)
+
+        # Al comprar F)Cuerpo Adolescente (8:5), el servidor debe mandar 5 paquetes 2006 (dur=0, qty=4) antes de 105 y nunca 17.
+        await alice.send(104, shop.REQUEST.pack(2, 8, 5, 1, 0, 0))
+        buy_packets = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        cmds = [cmd for cmd, _ in buy_packets]
+        self.assertNotIn(17, cmds)
+        idx_105 = cmds.index(105)
+        reward_packets = [(i, body) for i, (cmd, body) in enumerate(buy_packets) if cmd == 2006]
+        self.assertEqual(len(reward_packets), 5)
+        self.assertTrue(all(i < idx_105 for i, _ in reward_packets))
+
+        starter_uids = []
+        starter_sns = []
+        for _, body in reward_packets:
+            self.assertEqual(len(body), 39)
+            kind_box, kind, uid, sn, selected, duration = struct.unpack_from("<BBIIBB", body, 0)
+            qty = struct.unpack_from("<I", body, 35)[0]
+            self.assertEqual((kind_box, kind, selected, duration, qty), (1, 1, 0, 0, 4))
+            starter_uids.append(uid)
+            starter_sns.append(sn)
+        self.assertEqual(starter_sns, [2, 1, 5, 3, 4])
+
+        reply_105 = buy_packets[idx_105][1]
+        res_105, kind_105, body_uid, out_sn = struct.unpack_from("<BBII", reply_105, 0)
+        self.assertEqual((res_105, kind_105, out_sn), (1, 8, 5))
+
+        # Con el segundo cuerpo comprado ya debe permitir ropa de Form_01_Female (1:1), seguir bloqueando Form_02_Female (1:161) y hombre (1:24 / 8:2).
+        await alice.send(104, shop.REQUEST.pack(2, 1, 1, 4, 0, 0))
+        f2_buy = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        self.assertEqual(struct.unpack_from("<BBII", f2_buy[0][1], 0)[:4], (1, 1, struct.unpack_from("<I", f2_buy[0][1], 2)[0], 1))
+
+        for payment, kind, sn in ((3, 1, 161), (2, 1, 24), (2, 8, 2)):
+            await alice.send(104, shop.REQUEST.pack(payment, kind, sn, 4 if kind == 1 else 1, 0, 0))
+            rejected = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+            self.assertEqual(rejected[0][0], 105)
+            self.assertEqual(rejected[0][1][0], shop.NOBUY)
+
+        # Equipar el cuerpo adolescente (8:5) junto con sus 5 prendas iniciales por 109 -> 110 (1).
+        await alice.send(109, struct.pack("<7I", body_uid, *starter_uids, 0xFFFFFFFF) + bytes(9))
+        self.assertIn((110, b"\x01"), await drain_until(alice, lambda pkts: any(cmd == 110 for cmd, _ in pkts)))
+        alice.close()
+
+    async def test_adult_male_buys_adolescent_male_sends_2006_and_equips(self):
+        from servidor.juego import shop
+
+        self.server.item_prices = self._catalogo_real()
+        bob = await self.enter("bob_2", "secret2", "Roberto", appearance=(20, 19, 23, 21, 22))
+        await drain(bob)
+        profile = self.server.characters.profile(self.bob)
+        profile["beat"] = 50000
+        self.server.characters.update_profile(profile, self.bob)
+
+        await bob.send(104, shop.REQUEST.pack(2, 8, 2, 1, 0, 0))
+        buy_packets = await drain_until(bob, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        cmds = [cmd for cmd, _ in buy_packets]
+        self.assertNotIn(17, cmds)
+        idx_105 = cmds.index(105)
+        reward_packets = [(i, body) for i, (cmd, body) in enumerate(buy_packets) if cmd == 2006]
+        self.assertEqual(len(reward_packets), 5)
+        self.assertTrue(all(i < idx_105 for i, _ in reward_packets))
+
+        starter_uids = []
+        starter_sns = []
+        for _, body in reward_packets:
+            kind_box, kind, uid, sn, selected, duration = struct.unpack_from("<BBIIBB", body, 0)
+            qty = struct.unpack_from("<I", body, 35)[0]
+            self.assertEqual((kind_box, kind, selected, duration, qty), (1, 1, 0, 0, 1))
+            starter_uids.append(uid)
+            starter_sns.append(sn)
+        self.assertEqual(starter_sns, [25, 24, 598, 28, 31])
+
+        body_uid = struct.unpack_from("<I", buy_packets[idx_105][1], 2)[0]
+        await bob.send(109, struct.pack("<7I", body_uid, *starter_uids, 0xFFFFFFFF) + bytes(9))
+        self.assertIn((110, b"\x01"), await drain_until(bob, lambda pkts: any(cmd == 110 for cmd, _ in pkts)))
+        bob.close()
 
 
 if __name__ == "__main__":
