@@ -3521,27 +3521,90 @@ class ClothingFormAndCodyTests(unittest.TestCase):
         self.assertEqual(protocol.decode_cody_update(body), payload)
 
 
+def game_catalog():
+    """Tienda y ropa de prueba con los SN que usan las cajas, los paquetes y los eventos.
+
+    La de verdad (data/shop-items.json) sale de la instalacion del juego y no esta en GitHub. Devuelve
+    (shop-items, avatar-items, ropa basica por cuerpo). Las prendas 1..5 son las basicas de Form_01_Female."""
+    from servidor.juego import attendance, random_boxes as boxes
+    from servidor.juego.avatar_inventory import BODY_ITEMS, SLOT_PARTS
+    cat = {}
+
+    def add(kind, sn, **values):
+        # El primero que se anade manda: lo concreto va antes que el relleno del final.
+        cat.setdefault(f"{kind}:{sn}", {
+            **dict(kind=kind, sn=sn, name=f"Objeto {kind}:{sn}", gender="1", avatar_class="Common", part="", file="x",
+                   sell=True, condition="Default", currency="Cash", dates="NoneDateType" if kind == 8 else "ALL",
+                   prices=[100, 200, 400, 1200], fixed=0, server_sn=sn, max_quantity=1000, single_quantity=1,
+                   minimum_level=0, heart="No"), **values})
+
+    def wear(form, items):
+        for kind, sn, *_ in items:
+            add(kind, sn, avatar_class=form, gender=form.rsplit("_", 1)[1], part="Tunic" if kind == 1 else "")
+
+    basics = {}
+    for index, form in enumerate(BODY_ITEMS):
+        first = 1 if form == "Form_01_Female" else 90001 + index * 10
+        basics[form] = tuple(range(first, first + 5))
+        for sn, part in zip(basics[form], SLOT_PARTS):
+            add(1, sn, avatar_class=form, gender=form.rsplit("_", 1)[1], part=part, condition="Basic")
+        add(8, BODY_ITEMS[form], avatar_class=form)
+    for sn, part in zip((11788, 11468, 1564, 6159, 10461), SLOT_PARTS):
+        add(1, sn, avatar_class="Form_01_Female", gender="Female", part=part)
+    wear("Form_01_Female", ((9, 608), (7, 110), (7, 3226)))
+    for table in (boxes._BODY_REWARDS, boxes._EXTRA_BODY_ITEMS, boxes._GOLDEN_WINGS, boxes._HALLOWEEN_EXTRAS,
+                  boxes._DEMON_EXTRAS, boxes._ANGEL_EXTRAS, boxes._ANIMAL_POLO_1, boxes._ANIMAL_POLO_2,
+                  boxes._MEME_SHIRTS, boxes._DISFRAZ_SETS, boxes._CARNIVAL_LUXURY):
+        for form, items in table.items():
+            wear(form, items)
+    for table in (boxes._LETTER_SHIRT_RANGES, boxes._ANIMAL_MASK1_RANGES, boxes._SEA_MASK_RANGES, boxes._ANIMAL_MASK2_RANGES):
+        for form, sns in table.items():
+            wear(form, ((1, sn) for sn in sns))
+    for form, sn in boxes._CARNIVAL_MASK.items():
+        wear(form, ((7, sn),))
+    for male, male_sn, female, female_sn in boxes._LUCKY_WINGS.values():
+        wear(male, ((7, male_sn),))
+        wear(female, ((7, female_sn),))
+    for gender, items in boxes._PET_SHEEP.items():
+        for kind, sn, _ in items:
+            add(kind, sn, gender=gender)
+    for items in boxes.FASHION_PACKAGES.values():
+        wear("Form_01_Female", items)
+    for steps in attendance.EVENT_REWARDS.values():
+        for options in steps.values():
+            for gender, (kind, sn, _) in options.items():
+                if kind in (1, 7, 9):
+                    wear("Form_00_Male" if gender == "Male" else "Form_01_Female", ((kind, sn),))
+    for box_sn, items in boxes.ATTEND_OUTFITS.items():
+        wear("Form_00_Male" if boxes.ATTEND_BOX_BODIES[box_sn] == "Male" else "Form_01_Female", items)
+    for pack_sn, (target_sn, quantity) in boxes.PACK_ITEMS.items():
+        add(8, pack_sn, server_sn=target_sn, single_quantity=quantity)
+    for sn, stars in ((247, 9), (248, 15), (249, 25), (250, 20)):
+        add(8, sn, heart="Star", star_prices=[stars] * 4, prices=[0] * 4)
+    for _, sn in boxes._VIP_ROOMS + boxes._SKINS + boxes._SPECIAL_POSES + boxes._SPECIAL_DANCES:
+        add(8, sn, dates="A|B|C")
+    for sn in (251, 252, 396):
+        add(8, sn, dates="A|B|C")
+    for sn in range(1, 1434):
+        add(8, sn)
+    avatar = {str(e["sn"]): {"part": e["part"], "class": e["avatar_class"], "gender": e["gender"]}
+              for e in cat.values() if e["kind"] == 1}
+    return cat, avatar, basics
+
+
 class XmasBoxTests(ServerTestCase):
     async def asyncSetUp(self):
-        # Estas pruebas (cajas, ropa puesta, Starbox) usan las tablas DEL JUEGO: data/avatar-items.json y
-        # data/shop-items.json (version 4), que salen de la instalacion. En GitHub y en la imagen de Docker no estan:
-        # ahi se saltan todas, como las que necesitan el exe (y asi no traban el armado de prueba y prod).
-        from pathlib import Path
-        from servidor.juego import shop_catalog
-        datos = Path(__file__).resolve().parents[1] / "data"
-        if not ((datos / "avatar-items.json").is_file() and (datos / "shop-items.json").is_file() and shop_catalog.current()):
-            self.skipTest("sin las tablas del juego en data/ (avatar-items.json y shop-items.json version 4)")
         await super().asyncSetUp()
-
-    def _catalogo_real(self):
-        """El catalogo de verdad sale de la instalacion del juego (data/shop-items.json, version 4): sin el
-        (GitHub, la imagen de Docker) estas pruebas se saltan, como las que necesitan el exe."""
-        from pathlib import Path
-        from servidor.juego import shop, shop_catalog
-        path = Path(__file__).resolve().parents[1] / "data" / "shop-items.json"
-        if not path.is_file() or not shop_catalog.current():
-            self.skipTest("sin data/shop-items.json version {} (sale de la instalacion del juego)".format(shop_catalog.VERSION))
-        return shop.load_prices(path)
+        self.cat, avatar, self.basics = game_catalog()
+        for target, value in (("servidor.juego.avatar_inventory.avatar_items", avatar),
+                              ("servidor.juego.avatar_inventory.basic_body_clothing", self.basics),
+                              ("servidor.juego.shop_catalog.catalog", self.cat), ("servidor.juego.shop.catalog", self.cat)):
+            patch = mock.patch(target, lambda value=value: value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        songs = Path(self.directory.name) / "songs.json"
+        songs.write_text("{}", encoding="utf-8")
+        self.server.songs_path = songs
 
     async def enter(self, username, password, character, appearance=(1, 2, 3, 4, 5)):
         client, _ = await self.login_as(username, password)
@@ -3714,10 +3777,9 @@ class XmasBoxTests(ServerTestCase):
         alice.close()
 
     def test_fashion_packages_catalog_and_all_bodies(self):
-        from pathlib import Path
         from servidor.juego import random_boxes, shop
 
-        catalog = self._catalogo_real()
+        catalog = self.cat
         self.assertEqual(sorted(random_boxes.FASHION_PACKAGES), list(range(1076, 1098)))
         for pkg_sn, rewards in random_boxes.FASHION_PACKAGES.items():
             pkg_entry = catalog[shop.key(8, pkg_sn)]
@@ -3728,7 +3790,7 @@ class XmasBoxTests(ServerTestCase):
 
         store = self.server.characters
         # Prueba un personaje F y un personaje M de distinto cuerpo: ambos pueden comprar y abrir todos los paquetes.
-        for acc, name, appearance in ((self.alice, b"Alicia", (1, 2, 3, 4, 5)), (self.bob, b"Beto", (2, 2, 3, 4, 5))):
+        for acc, name, appearance in ((self.alice, b"Alicia", (1, 2, 3, 4, 5)), (self.bob, b"Beto", self.basics["Form_00_Male"])):
             store.create(name.ljust(20, b"\0") + struct.pack("<5I", *appearance), account=acc)
             profile = store.profile(acc)
             profile["cash"] = 1_000_000
@@ -3753,11 +3815,10 @@ class XmasBoxTests(ServerTestCase):
                 self.assertTrue(all(cmd == 526 for cmd, _ in mail_packets))
 
     async def test_fashion_package_end_to_end_mail_claim(self):
-        from pathlib import Path
         from servidor.juego import random_boxes, shop
         from servidor.juego.avatar_inventory import clothing_inventory
 
-        self.server.item_prices = self._catalogo_real()
+        self.server.item_prices = self.cat
         self.server.mail.prices = self.server.item_prices
         alice = await self.enter("alice", "secret1", "Alicia")
         await drain(alice)
@@ -3806,10 +3867,9 @@ class XmasBoxTests(ServerTestCase):
         alice.close()
 
     async def test_item_delete_127_persists_across_relogin(self):
-        from pathlib import Path
         from servidor.juego import shop
 
-        self.server.item_prices = self._catalogo_real()
+        self.server.item_prices = self.cat
         alice = await self.enter("alice", "secret1", "Alicia")
         await drain(alice)
         profile = self.server.characters.profile(self.alice)
@@ -3844,11 +3904,10 @@ class XmasBoxTests(ServerTestCase):
         relog.close()
 
     async def test_equipped_set_and_accessories_in_charinfo_room_equip_and_couple(self):
-        from pathlib import Path
         from servidor.comun import protocol
         from servidor.juego import couple, messenger, shop
 
-        self.server.item_prices = self._catalogo_real()
+        self.server.item_prices = self.cat
         f2_app = (11788, 11468, 1564, 6159, 10461)
         alice = await self.enter("alice", "secret1", "Alicia", appearance=f2_app)
         bob = await self.enter("bob_2", "secret2", "Roberto", appearance=f2_app)
@@ -3934,11 +3993,10 @@ class XmasBoxTests(ServerTestCase):
 
     async def test_event_attendance_and_stamp_calendar_flow(self):
         from datetime import datetime
-        from pathlib import Path
         import random
         from servidor.juego import attendance, mail, random_boxes, shop
 
-        self.server.item_prices = self._catalogo_real()
+        self.server.item_prices = self.cat
         self.server.mail.prices = self.server.item_prices
         day = [datetime(2026, 12, 1, 10, 0).timestamp()]
         self.server.attendance.clock = lambda: day[0]
@@ -4047,11 +4105,10 @@ class XmasBoxTests(ServerTestCase):
 
     def test_attendance_progression_milestones_and_exchange_rewards(self):
         from datetime import datetime, timedelta
-        from pathlib import Path
         import random
         from servidor.juego import attendance, characters, mail, messenger, shop
 
-        prices = self._catalogo_real()
+        prices = self.cat
         store = characters.CharacterStore(":memory:")
         self.addCleanup(store.connection.close)
         store.create(struct.pack("<20s5I", b"Alicia", 11788, 11468, 1564, 6159, 10461), account=1)
@@ -4152,11 +4209,10 @@ class XmasBoxTests(ServerTestCase):
         self.assertTrue(any(cmd == mail.SC_MSN_MAIL for cmd, _ in r_item))
 
     async def test_starbox_and_shop_random_boxes_buy_open_and_mail_claim(self):
-        from pathlib import Path
         import random
         from servidor.juego import mail, random_boxes, shop
 
-        cat = self._catalogo_real()
+        cat = self.cat
         self.server.item_prices = cat
         self.server.mail.prices = cat
 
@@ -4199,11 +4255,6 @@ class XmasBoxTests(ServerTestCase):
             take_reply = next(body for cmd, body in take_pkts if cmd == 139)
             self.assertEqual(take_reply[0], mail.TAKEN, f"Fallo al cobrar premio de 8:{sn}")
 
-        # Duplicados 237..241 / 306..311 / 982..986 ocultos. (Los cofres 995..1000 unisex y a la venta salen de la
-        # tabla local de Yoshi, que no va al repo: con el cliente original siguen agotados y no se comprueban.)
-        for sn in (237, 238, 239, 240, 241, 306, 307, 308, 309, 310, 311, 982, 983, 984, 985, 986):
-            self.assertEqual(cat[f"8:{sn}"]["condition"], "SoldOut")
-
         # Premios fieles a cada caja tematica.
         rng = random.Random(42)
         for _ in range(15):
@@ -4223,6 +4274,8 @@ class XmasBoxTests(ServerTestCase):
         # Verifica que todas las cajas registradas en SHOP_BOX_KINDS arrojan premios cobrables en correo.
         for sn in sorted(random_boxes.SHOP_BOX_KINDS):
             for form in random_boxes._ALL_FORMS:
+                if not random_boxes.has_rewards(sn, cat, form):
+                    continue   # caja sin ropa para ese cuerpo: ni se vende ni se abre
                 rk, rsn, rdur = random_boxes.roll_shop_box(sn, cat=cat, form=form, rng=rng)
                 mail_pkt = self.server.mail.system_mail(self.alice, b"Caja", b"Premio", rk, rsn, rdur)
                 mid = struct.unpack_from("<Q", mail_pkt[1], 0)[0]
@@ -4240,10 +4293,9 @@ class XmasBoxTests(ServerTestCase):
         alice.close()
 
     async def test_general_item_stacking_and_unique_key64(self):
-        from pathlib import Path
         from servidor.juego import avatar_inventory, mail, shop
 
-        cat = self._catalogo_real()
+        cat = self.cat
         self.server.item_prices = cat
         self.server.mail.prices = cat
 
@@ -4305,6 +4357,70 @@ class XmasBoxTests(ServerTestCase):
         self.assertEqual(struct.unpack_from("<Q", take_reply, 12)[0], uid1)
         self.assertEqual(struct.unpack_from("<I", take_reply, 35)[0], 6)
         alice.close()
+
+    def _character(self, form, account=None):
+        store, account = self.server.characters, account or self.alice
+        store.create(b"Alicia".ljust(20, b"\0") + struct.pack("<5I", *self.basics[form]), account=account)
+        store.update_profile({**store.profile(account), "cash": 100000}, account)
+        return store
+
+    def _give_item(self, sn, quantity):
+        with self.server.characters.connection as connection:
+            connection.execute("INSERT INTO character_shop_items VALUES (3000500,?,8,?,1,0,0,0,'cash',?)", (self.alice, sn, quantity))
+
+    def _quantity(self, sn):
+        return sum(row[4] for row in self.server.characters.connection.execute(
+            "SELECT uid,item_sn,0,0,quantity FROM character_shop_items WHERE account=? AND item_sn=?", (self.alice, sn)))
+
+    def test_failed_use_keeps_stacked_item(self):
+        from servidor.juego import shop
+        store = self._character("Form_01_Female")
+        self._give_item(418, 2)
+        with mock.patch("servidor.juego.random_boxes.roll_shop_box", side_effect=RuntimeError("sorteo")):
+            with self.assertRaises(RuntimeError):
+                shop.use_item(store, struct.pack("<I", 418), self.alice, mail=self.server.mail)
+        self.assertEqual(self._quantity(418), 2)
+        store.connection.execute("DELETE FROM character_shop_items")
+        self._give_item(17, 2)
+        with mock.patch.object(store, "set_keep_title", side_effect=RuntimeError("titulo")):
+            with self.assertRaises(RuntimeError):
+                shop.use_item(store, struct.pack("<I", 17), self.alice)
+        self.assertEqual(self._quantity(17), 2)
+        self.assertEqual(shop.use_item(store, struct.pack("<I", 17), self.alice)[1]["result"], "usado")
+        self.assertEqual(self._quantity(17), 1)
+
+    def test_boxes_without_clothes_for_the_body_are_neither_sold_nor_opened(self):
+        from servidor.juego import shop
+        store = self._character("Form_02_Male")
+        request = shop.REQUEST.pack(3, 8, 187, 1, 0, 0)   # Polos Meme: solo hay para Form_00_Male y Form_01_Female
+        _, detail = shop.buy(store, self.cat, request, self.alice)
+        self.assertEqual(detail["result"], "cuerpo_o_genero_incompatible")
+        self.assertEqual(store.profile(self.alice)["cash"], 100000)
+        self._give_item(187, 1)
+        packets, detail = shop.use_item(store, struct.pack("<I", 187), self.alice, mail=self.server.mail)
+        self.assertEqual((packets, detail["result"]), ([(185, struct.pack("<IB", 187, 0))], "sin_premios_para_el_cuerpo"))
+        self.assertEqual(self._quantity(187), 1)
+        self._character("Form_00_Male", self.bob)
+        self.assertEqual(shop.buy(store, self.cat, request, self.bob)[1]["result"], "comprado")
+
+    def test_mixed_boxes_only_give_clothes_for_the_body(self):
+        import random
+        from servidor.juego import random_boxes
+        rng = random.Random(3)
+        for form in ("Form_01_Male", "Form_00_Female"):
+            for sn in (250, 866, 867, 868, 1000):
+                for _ in range(60):
+                    kind, item, _ = random_boxes.roll_shop_box(sn, cat=self.cat, form=form, rng=rng)
+                    if kind in (1, 7, 9):
+                        self.assertEqual(self.cat[f"{kind}:{item}"]["avatar_class"], form, (sn, kind, item))
+
+    def test_stamp_experience_never_lowers_level(self):
+        store = self._character("Form_01_Female")
+        store.set_level(50, self.alice)
+        self.server.attendance.stamp_attend(self.alice)
+        with mock.patch.object(self.server.attendance.rng, "choice", return_value=("exp", 500)):
+            self.server.attendance.stamp_exchange(self.alice, b"\x03\x01")
+        self.assertEqual(store.level(self.alice), 50)
 
 
 if __name__ == "__main__":
