@@ -260,7 +260,7 @@ Hecho:
     - Revientate bomba (4): la bomba empieza en el primer jugador, pasa al siguiente con un WOW o tras 8 s sin nota del portador, y si el portador falla explota, pierde el 20 % de la puntuación y la bomba vuelve a salir a los 2 s, o antes si el juego la pide con el 149 (CBombEvent_ReqBombMission, 0x0087d8a9).
     - Caja de la suerte (2004/2005, solo en la sala de espera): cada 4 a 10 minutos sale una caja (servidor/juego/lucky_box.py) que dura 60 s. El primero que la pulsa (2004 <3>) gana, todos ven la animación (2005 sub 3 con su cuenta) y él la abre (2004 <4, caja>): 300 Beat o 3 corazones (136), o 100 de EXP (254 SC_ANS_GENERICINFO sub 5, que la sala de espera suma y con la que recalcula el nivel, 0x00533c02), y la grande 10 corazones (reglas propias).
     - Fiesta de encuentros (5): orden de chicos y chicas (161 → 162), juicios (163 → 164) y, cuando todos han elegido (165), las parejas mutuas (166). No se comprueba en el servidor que haya 4–8 jugadores mitad y mitad.
-    - Sobrevivencia en equipo (8): 10 Miss seguidos eliminan al jugador (estado 1 en el 180).
+    - Sobrevivencia en equipo (8): 10 Miss seguidos eliminan al jugador (estado 1 en el 180). El 180 lleva los WOW de cada equipo (contador TeamWow, hasta 255): cuentan las mismas notas que suman puntos, de humanos y bots. Al final gana el equipo con más WOW y, si empatan, el de más puntos (lo decide el cliente).
     - Derrota al monstruo (30): los subcomandos 4 y 5 ya tienen respuesta (el jefe sigue sin recibir daño).
   - Tercera tanda (reglas propias, en `room_runtime.py`):
     - Batalla de puntaje (12): duelos del 1.º rojo contra el 1.º azul, luego los 2.º… Cada duelo dura 40 notas de los dos duelistas y lo gana quien más puntos hizo en él.

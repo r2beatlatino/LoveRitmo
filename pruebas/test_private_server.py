@@ -1469,6 +1469,105 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    async def test_survival_team_wows_reach_every_client(self):
+        alice, bob = await self.started_room(8, 2)
+        teams = self.server.rooms.get(1).session.teams
+        note = lambda judge: struct.pack("<IHHHBf", 100, 0, 0, 0, judge, 0.5)
+        # Cabecera del 180: u8 | u32 puntos rojo | u32 puntos azul | u8 WOW rojo | u8 WOW azul | u8 registros.
+        expected = {1: 0, 2: 0}
+        for client, slot, judge in ((alice, 0, 4), (alice, 0, 4), (bob, 1, 3), (bob, 1, 4), (alice, 0, 4), (alice, 0, 0)):
+            await client.send(179, note(judge))
+            expected[teams[slot]] += judge == 4
+            seen = [(await alice.receive())[1], (await bob.receive())[1]]
+            self.assertEqual(seen[0], seen[1])            # los dos ven el mismo 180
+            self.assertEqual((seen[0][9], seen[0][10]), (expected[1], expected[2]))
+        alice.close()
+        bob.close()
+
+    def survival_session(self, per_team):
+        from servidor.juego import room_runtime
+        session = room_runtime.RoomSession({}, mode=8, bot_count=0, songs_path=self.server.songs_path)
+        session.songs = {1: {"BPM": 120.0, "StartDelayTime": 0.0, "Second": 60.0}}
+        session.song_id = 1
+        for slot in range(1, per_team * 2):
+            session.add_human(slot, 100 + slot, b"P%d" % slot, 1, 1)
+        for slot in range(per_team * 2):
+            session.teams[slot] = 1 + slot % 2
+        self.assertEqual(session.start()[0], (43, b"\x01"))
+        return session
+
+    @staticmethod
+    def survival_note(session, slot, judge, value=100):
+        (identifier, body), = session.handle(179, struct.pack("<IHHHBf", value, 0, 0, 0, judge, 0.5), slot=slot)
+        return body
+
+    def test_survival_team_wows_every_team_size(self):
+        # 1c1 a 4c4: cada WOW suma al equipo de quien lo hizo; los demas juicios no.
+        for per_team in (1, 2, 3, 4):
+            session = self.survival_session(per_team)
+            expected = {1: 0, 2: 0}
+            for step in range(40):
+                slot = step % (per_team * 2)
+                judge = (4, 4, 3, 4, 2, 0, 4)[(step + slot) % 7]
+                body = self.survival_note(session, slot, judge)
+                expected[session.teams[slot]] += judge == 4
+                self.assertEqual((body[9], body[10]), (expected[1], expected[2]), (per_team, step))
+                self.assertEqual(struct.unpack_from("<II", body, 1), (session.team_total(1), session.team_total(2)))
+            self.assertEqual(sum(session.mode_state["wows"].values()), expected[1] + expected[2])
+
+    def test_survival_wows_without_hits_ties_cap_and_elimination(self):
+        from servidor.juego import room_runtime
+        session = self.survival_session(1)
+        # Sin aciertos: los dos contadores en 0.
+        for slot in (0, 1):
+            body = self.survival_note(session, slot, 0, value=0)
+        self.assertEqual(body[1:11], bytes(10))
+        # Empate de WOW: los dos equipos con lo mismo (el cliente desempata por puntos, 0x008b6c7f).
+        self.survival_note(session, 0, 4)
+        body = self.survival_note(session, 1, 4, value=150)
+        self.assertEqual((body[9], body[10]), (1, 1))
+        self.assertEqual(struct.unpack_from("<II", body, 1), (100, 150))
+        # La eliminacion (10 Miss seguidos) sigue igual y sus WOW cuentan igual que sus puntos.
+        states = [self.survival_note(session, 0, 0)[-1] for _ in range(room_runtime.SURVIVAL_MISSES)]
+        self.assertEqual(states, [0] * (room_runtime.SURVIVAL_MISSES - 1) + [1])
+        self.assertEqual(self.survival_note(session, 0, 4)[9], 2)
+        # u8: mas de 255 WOW se mandan como 255.
+        for _ in range(300):
+            body = self.survival_note(session, 1, 4)
+        self.assertEqual((body[9], body[10]), (2, 255))
+
+    def test_survival_bots_leave_rematch_and_mode_change(self):
+        session = self.survival_session(1)
+        session.bots = {2: {"name": "Luna", "level": 10, "accuracy": 100, "appearance": [7, 6, 624, 199, 13]}}
+        session.bot_count = 1
+        session.bot_scores, session.bot_combos, session.bot_wows = {2: 0}, {2: 0}, {2: 0}
+        session.teams[2] = 1
+        session.bot_clock = 0.0
+        # Bot con precision 100: todas sus notas son WOW y suman a su equipo (rojo).
+        bot = session.tick_bots(now=6.0)
+        self.assertEqual(len(bot), 3)
+        self.assertEqual([b[9] for _, b in bot], [1, 2, 3])
+        self.assertEqual(session.mode_state["wows"], {2: 3})
+        # Un jugador se va: sus WOW dejan de contar para el equipo, como sus puntos.
+        self.survival_note(session, 1, 4)
+        self.survival_note(session, 1, 4)
+        session.remove_human(1)
+        body = self.survival_note(session, 0, 4)
+        self.assertEqual((body[9], body[10]), (4, 0))
+        session.finish()
+        # Revancha en la misma sala: el contador empieza de cero.
+        session.add_human(1, 101, b"P1", 1, 1)
+        session.teams[1] = 2
+        self.assertEqual(session.start()[0], (43, b"\x01"))
+        body = self.survival_note(session, 1, 4)
+        self.assertEqual((body[9], body[10]), (0, 1))
+        session.finish()
+        # Cambio de modo sin cerrar la sala: otro modo no cuenta WOW de Sobrevivencia.
+        session.mode = 2
+        session.start()
+        session.survival_wow(0, 4)
+        self.assertEqual(session.mode_state, {})
+
     async def test_bomb_passes_and_explodes(self):
         alice, bob = await self.started_room(4, 2)
         note = lambda value, judge: struct.pack("<IHHHBf", value, 0, 1, 1, judge, 0.5)
