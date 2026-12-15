@@ -83,6 +83,9 @@ GAUGE_POINTS = {4: 3, 3: 2, 2: 1}
 # combo de WOW de pareja (15) y el salto sincronizado (19) solo salen si los dos van en el mismo 187.
 # Si la jugada del compañero no llega en este tiempo se envia la que haya.
 PAIR_FLUSH_S = 0.3
+# Segundos que el escenario de estos modos espera de mas entre el 46 y la cancion (su presentacion):
+# Titulo arriba 0x008c441c y Escalera del destino 0x00899267.
+SONG_LEAD_S = {14: 11.0, 21: 10.0}
 # Estado de la pareja en el 15 (0 normal, 1 tiempo de Beat, 2 tiempo de Beat especial). Lo decidia el
 # servidor original y el cliente no trae la regla: propuesta, ajustable.
 BEAT_TIME_WOWS = 7          # WOW de la pareja para entrar en tiempo de Beat (el medidor del cliente se llena con 7)
@@ -1043,8 +1046,9 @@ class RoomSession:
                     song = self.songs.get(self.song_id) or {}
                     interval = 240.0 / max(1.0, float(song.get("BPM", 120)))
                     start = max(0.0, float(song.get("StartDelayTime", 0)))
-                    self.bot_clock = now_mono - moment
-                    self.bot_step = max(self.bot_step, max(0, int((moment - start) // interval)))
+                    # `moment` no incluye StartDelayTime (0x007f5e42).
+                    self.bot_clock = now_mono - start - moment
+                    self.bot_step = max(self.bot_step, int(moment // interval))
             if client_round >= 1:
                 state["client_round"] = max(state.get("client_round", 0), client_round)
                 target_duel = client_round - 1
@@ -1554,6 +1558,11 @@ class RoomSession:
         # Ultimo byte: 1 = eliminado (0x009025c6), 0 = sin cambios.
         return header + bytes((slot,)) + struct.pack("<I",score) + tail[:11] + bytes((alive_state,))
 
+    def song_started(self, lead=0.0):
+        """La cancion empieza a sonar dentro de `lead` segundos (el 46 de la sala): desde ahi cuentan los bots."""
+        if self.bot_step == 0:
+            self.bot_clock = time.monotonic() + lead + SONG_LEAD_S.get(self.mode, 0.0)
+
     def tick_bots(self, now=None):
         if not self.started or self.bot_clock is None or not self.bots:
             return []
@@ -1569,7 +1578,9 @@ class RoomSession:
         # Programación propia por compases, independiente de las pulsaciones humanas.
         while start + (self.bot_step + 1) * interval <= limit:
             self.bot_step += 1
-            moment = start + self.bot_step * interval
+            # El instante de los juicios cuenta sin StartDelayTime (0x007f5e42), como el que mandan los clientes:
+            # con el, el baile del bot se programaba StartDelayTime segundos tarde (0x006d9df8).
+            moment = self.bot_step * interval
             for slot, profile in self.bots.items():
                 if self.mode == 12:
                     state = self.mode_state
@@ -1754,19 +1765,13 @@ class RoomSession:
             return [(71, struct.pack("<I", self.seed))]
         if identifier == 89 and not body:
             # 0x00858af4 omite cuatro bytes y avanza el arranque del escenario.
-            if self.started and self.bot_clock is None:
-                self.bot_clock = time.monotonic()
             if self.started and self.mode == 21:
                 return [(90, bytes(4)), *self.ladder_intro(slot)]
             if self.started and self.mode == 23:
                 return [(90, bytes(4)), *self.wow_fighter_intro(slot)]
             return [(90, bytes(4))]
         if identifier == 45 and len(body) == 4:
-            if (self.started and self.mode == 12 and self.bot_step == 0 and not self.mode_state.get("clock_synced")
-                    and not self.mode_state.get("latency_shifted")):
-                # Una sola vez: si cada 45 lo empujara, los bots no arrancarian hasta la primera nota humana.
-                self.mode_state["latency_shifted"] = True
-                self.bot_clock = time.monotonic() + 5.0
+            # Durante una partida el 46 lo manda la sala, a todos a la vez (Room.sync_start).
             return [(46, body)]
         if identifier == 201 and not body and self.started:
             # 0x00535be6: confirmacion sin cuerpo al terminar la carga de musica.

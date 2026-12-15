@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import signal
+import socket
 import sqlite3
 import struct
 import time
@@ -24,7 +25,8 @@ from servidor.comun.protocol import CS_MSN_CHARINFO, CS_REQ_ACCESSGAGE, SC_ANS_A
 from servidor.comun.protocol import encode_login_failure
 from servidor.comun.protocol import CS_CREATE_ROOM, CS_REQ_LOGINEVENT, SC_ANS_LOGINEVENT, SC_CREATE_ROOM, decode_create_room_request, encode_create_room_result, encode_loginevent_none
 from servidor.comun.protocol import ROOM_LOGGED_BODY_IDS, SC_BROADCAST_JOIN_ROOM, SC_BROADCAST_ROOMMASTER, SC_SEND_ROOMINFO, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
-from servidor.comun.transport import Codec, read_packet
+from servidor.comun.registro import LogWriter
+from servidor.comun.transport import Codec, read_packet, write_packets
 from servidor.comun import rutas
 from servidor.comun.red import normal_ip
 from servidor.juego.room_runtime import BEAT_GOOD_MAX, BEAT_GOOD_MIN, BEAT_REWARD_MAX, BEAT_REWARD_MIN, BONUS_BEAT_MAX, COUPLE_JUDGE_MODES, PAIR_MODES, TEAM_MODES, RoomSession, encode_chat
@@ -91,6 +93,8 @@ from servidor.juego import shop
 BUILD = "2026-10-28-inventory-body-starters"
 SEND_DRAIN_TIMEOUT_S = 10      # un cliente que no lee en este tiempo se desconecta
 SEND_BUFFER_LIMIT = 1 << 20    # o si acumula mas de 1 MiB sin leer
+CS_PING = 0x385                # 901 -> 902: aviso de que sigue conectado y medida de latencia
+PING_RATE_FACTOR = 10          # los 901 tienen su propio limite: este multiplo de max_packets_per_second
 LOGIN_DEADLINE_S = 60          # tiempo maximo de una conexion sin autenticar
 # Lo unico que envia el cliente real al login server (capturado): claves, login, listas y canales.
 LOGIN_PORT_PACKETS = {CS_REQ_KEY, CS_INTERIMKEY, *LOGIN_PACKETS, CS_REQ_SVRLIST, CS_BKG_SERVERLIST, 0x81, 177, 0x385, 0x387}
@@ -130,6 +134,8 @@ class LabServer:
         self.records, self.modes = load_registry(registry)
         self.game_port = game_port
         self.log = log
+        # En marcha (run) el registro se escribe en otro hilo: servidor/comun/registro.py.
+        self.log_writer = None
         # config=None conserva el laboratorio original: solo 127.0.0.1 y una unica cuenta.
         self.config = config or {"mode": "local"}
         self.public = self.config["mode"] == "public"
@@ -774,7 +780,7 @@ class LabServer:
         if member is None:
             return False
         try:
-            await asyncio.wait_for(member.send(identifier, payload), 5)
+            await write_packets(member.send, [(identifier, payload)])
             return True
         except (ConnectionError, RuntimeError, OSError, asyncio.TimeoutError):
             return False
@@ -964,6 +970,9 @@ class LabServer:
     def event(self, event, **fields):
         record = {"time": time.time(), "event": event, **fields}
         line = json.dumps(record)
+        if self.log_writer is not None:
+            self.log_writer.write(line)
+            return
         print(line, flush=True)
         if self.log:
             with self.log.open("a", encoding="utf-8") as stream:
@@ -1120,6 +1129,9 @@ class LabServer:
             self.event("connection_refused", ip=ip, reason="bloqueada_o_limite")
             writer.close()
             return
+        # asyncio solo lo pone si el socket aceptado dice proto TCP, y en Windows dice 0: con Nagle, un juicio
+        # puede esperar a que el cliente confirme el paquete anterior (por Internet, una ida y vuelta).
+        writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
             await self._session(reader, writer, peer)
         finally:
@@ -1138,11 +1150,15 @@ class LabServer:
         in_room = False
         last_received = None
         last_sent = None
+        draining = None
         room = None
         seat = None
         bot_task = None
         connection_id = secrets.token_hex(6)
         rate = PacketRate(self.config["max_packets_per_second"]) if self.public else None
+        # Al empezar una cancion el cliente mide su latencia con 901 seguidos y repite en el acto los que tardan menos
+        # de 2 ms (0x006b62d8): en red local pueden pasar del limite, y no deben echar a nadie de la partida.
+        pings = PacketRate(self.config["max_packets_per_second"] * PING_RATE_FACTOR) if self.public else None
         timeout = self.config["handshake_timeout_s"] if self.public else 120
         login_deadline = asyncio.get_running_loop().time() + LOGIN_DEADLINE_S
         on_login_port = writer.get_extra_info("sockname")[1] != self.game_port
@@ -1153,23 +1169,44 @@ class LabServer:
 
         event("connection", server_port=writer.get_extra_info("sockname")[1])
 
-        async def send(identifier, body):
-            nonlocal last_sent
+        def stalled(identifier):
+            # El cliente no lee: se corta para no acumular datos ni frenar a quien le envia.
+            event("send_stalled", identifier=identifier)
+            writer.transport.abort()
+            return ConnectionError("El cliente no lee sus paquetes")
+
+        def post(identifier, body):
+            """Escribe un paquete sin esperar a que el cliente lo lea: asi un juicio sale a la vez para toda la sala."""
+            nonlocal last_sent, draining
             if writer.is_closing():
                 raise ConnectionError("Conexion cerrada")
             writer.write(codec.encode(identifier, body))
-            try:
-                if writer.transport.get_write_buffer_size() > SEND_BUFFER_LIMIT:
-                    raise asyncio.TimeoutError
-                await asyncio.wait_for(writer.drain(), SEND_DRAIN_TIMEOUT_S)
-            except asyncio.TimeoutError:
-                # El cliente no lee: se corta para no acumular datos ni frenar a quien le envia.
-                event("send_stalled", identifier=identifier)
-                writer.transport.abort()
-                raise ConnectionError("El cliente no lee sus paquetes") from None
             last_sent = identifier
             extra = diagnostic_body(identifier, body, in_room)
             event("sent", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra)
+            waiting = writer.transport.get_write_buffer_size()
+            if waiting > SEND_BUFFER_LIMIT:
+                raise stalled(identifier)
+            if waiting > writer.transport.get_write_buffer_limits()[1] and (draining is None or draining.done()):
+                draining = asyncio.create_task(watch_drain(identifier))
+
+        async def drain(identifier):
+            try:
+                await asyncio.wait_for(writer.drain(), SEND_DRAIN_TIMEOUT_S)
+            except asyncio.TimeoutError:
+                raise stalled(identifier) from None
+
+        async def watch_drain(identifier):
+            try:
+                await drain(identifier)
+            except ConnectionError:
+                pass   # ya quedo cortada (y anotada): su sesion se cierra sola
+
+        async def send(identifier, body):
+            post(identifier, body)
+            await drain(identifier)
+
+        send.post = post
 
         def make_seat(require_character=True):
             from servidor.juego.avatar_inventory import equipped_extra
@@ -1214,7 +1251,7 @@ class LabServer:
                 if rate is not None:
                     if logged_in:
                         timeout = self.config["idle_timeout_s"]
-                    if rate.exceeded():
+                    if (pings if identifier == CS_PING else rate).exceeded():
                         event("rate_limited", identifier=identifier)
                         break
                     if not logged_in and identifier not in (CS_REQ_KEY, CS_INTERIMKEY, *LOGIN_PACKETS, GAME_LOGIN_PACKET, 0x385, 0x387):
@@ -1605,6 +1642,12 @@ class LabServer:
                         event("room_request_rejected", identifier=identifier, detail=str(error))
                         fallback = [room.info_packet()] if identifier == 38 else ([(69, room_session.info())] if identifier == 68 and room_session.info() is not None else [])
                         await room.deliver([seat], fallback)
+                    except (LookupError, struct.error) as error:
+                        if identifier not in rooms.SCORES:
+                            raise
+                        # Un juicio que el servidor no entiende no echa a nadie de la partida: se descarta y queda anotado.
+                        event("judgement_failed", room_id=room.id, identifier=identifier, mode=room_session.mode, body_hex=body[:64].hex(),
+                              detail=f"{type(error).__name__}: {error}", traceback=traceback.format_exc())
                     else:
                         if not handled:
                             event("room_request_rejected", identifier=identifier, detail="Longitud, estado o permiso no admitidos")
@@ -1746,8 +1789,8 @@ class LabServer:
                 elif identifier == rooms.CS_ROOMLIST_STOP and logged_in:
                     self.rooms.stop(account, send)
                     await send(rooms.SC_ROOMLIST_STOP, b"")
-                elif identifier == 0x385:
-                    await send(0x386, b"")
+                elif identifier == CS_PING:
+                    await send(CS_PING + 1, b"")
                 elif identifier == 0x387:
                     break
                 elif identifier == shop.CS_ITEM_BUY and logged_in and len(body) == shop.ITEM_BUY_REQUEST_SIZE and body[1] == garden.GARDEN_ITEM:
@@ -1937,6 +1980,7 @@ async def run(args, stop=None):
         else:
             config = None
     implementation = LabServer(args.registry, args.game_port, args.log, args.database, args.layout, bkg_hosts, TUTORIAL_CLEARED_IDS if args.tutorials == "skip" else (), music_catalog, room_stage=args.room_stage, room_theme=args.room_theme, tutorial_replay=args.tutorials == "replay", config=config, accounts=accounts)
+    implementation.log_writer = LogWriter(args.log)
     ports = {"both": (args.port, args.game_port), "login": (args.port,), "game": (args.game_port,)}[args.role]
     servers = []
     from servidor.comun import backups
@@ -2060,6 +2104,9 @@ async def run(args, stop=None):
         implementation.results.close()
         if accounts is not None:
             accounts.close()
+        # Lo ultimo: escribe las lineas pendientes.
+        writer, implementation.log_writer = implementation.log_writer, None
+        writer.close()
 
 
 def parse_args(argv=None):

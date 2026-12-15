@@ -788,6 +788,9 @@ class RoomTests(LobbyTests):
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
+        await self.prepare_rooms()
+
+    async def prepare_rooms(self):
         songs = Path(self.directory.name) / "songs.json"
         songs.write_text(json.dumps([{"ID": 100, "BPM": 120, "Second": 90, "StartDelayTime": 0},
                                      {"ID": 200, "BPM": 140, "Second": 80, "StartDelayTime": 0}]), encoding="utf-8")
@@ -3373,9 +3376,11 @@ class RoomTests(LobbyTests):
         self.assertEqual(info[46:54], bytes((2, 3, 2, 3, 3, 3, 3, 3)))  # observadores 0 y 2 abiertos, resto cerrados
 
         # Al iniciar la partida, quien observa recibe arranque y acuses de carga/escenario (70, 201, 89, 45, 749).
+        # El 46 sale para toda la sala cuando ya cargaron los jugadores (aqui, solo Alicia).
         await drain(bob)
         await alice.send(42, b"")
         await drain_until(bob, lambda b: any(pid == 44 for pid, _ in b))
+        await alice.send(45, bytes(4))
         for req_id, req_body, resp_id in (
             (70, b"", 71),
             (201, b"", 202),
