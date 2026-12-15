@@ -166,5 +166,120 @@ class SobrevivenciaTests(SalaSinRed):
             session.handle(186, struct.pack("<HBIHhHBf", 22, 3, 100, 1, 2, 0, 9, 0.5), slot=0)
 
 
+class ClienteCapturarWow:
+    """Receptor del 187 del 23 (0x008d7c2c): estrellas del marcador, numeros que salen y bailes que se repiten."""
+
+    def __init__(self):
+        self.stars, self.minus, self.plus, self.danced = {}, [], [], []
+
+    def receive(self, packets):
+        self.minus, self.plus, self.danced = [], [], []
+        for identifier, body in packets:
+            mode, sub, count = struct.unpack_from("<HBB", body)
+            assert (identifier, mode, sub, len(body)) == (187, 23, 1, 4 + 24 * count)
+            for index in range(count):
+                record = struct.unpack_from("<BIHBHHBfBHi", body, 4 + 24 * index)
+                slot, dance, judge, fever, stars, delta = record[0], record[4], record[6], record[8], record[9], record[10]
+                assert judge <= 4 or judge == NADA
+                self.stars[slot] = stars
+                if dance != 0xFFFF:
+                    self.danced.append(slot)
+                if delta > 0:     # BONE_RSTAR_2..14 (pares, en locura) o BONE_YSTAR_1..7: otro numero cierra el juego
+                    assert delta in (range(2, 15, 2) if fever else range(1, 8)), (delta, fever)
+                    self.plus.append((slot, delta))
+                elif delta < 0:
+                    self.minus.append((slot, delta))
+        return self
+
+
+class CapturarWowTests(SalaSinRed):
+    def nota(self, session, client, slot, judge, moment, fever=0):
+        note = struct.pack("<HBIHBHHBfB", 23, 1, 100, 0, 50, 7 if judge <= 4 else 0xFFFF, 1, judge, moment, fever)
+        return client.receive(session.handle(186, note, slot=slot))
+
+    def partida(self, humans=4):
+        return self.empezar(self.sala(23, humans)), ClienteCapturarWow()
+
+    def test_en_locura_el_wow_quita_2_a_cada_bien(self):
+        # A WOW en locura; B, C y D BIEN -> B, C y D pierden 2 cada uno y A gana 6. En cualquier orden de llegada.
+        for order in ((0, 1, 2, 3), (1, 2, 3, 0), (1, 0, 3, 2)):
+            session, client = self.partida()
+            minus, plus = [], 0
+            for slot in order:
+                self.nota(session, client, slot, WOW if slot == 0 else BIEN, 4.0 + slot * 0.05, fever=int(slot == 0))
+                minus += client.minus
+                plus += sum(delta for _, delta in client.plus)
+            self.assertEqual(sorted(minus), [(1, -2), (2, -2), (3, -2)], order)
+            self.assertEqual(plus, 6)
+            self.assertEqual(session.mode_state["stars"], {0: 106, 1: 98, 2: 98, 3: 98}, order)
+            self.assertEqual(client.stars, session.mode_state["stars"])
+
+    def test_fuera_de_locura_sigue_quitando_1(self):
+        for order in ((0, 1, 2, 3), (1, 2, 3, 0)):
+            session, client = self.partida()
+            for slot in order:
+                self.nota(session, client, slot, WOW if slot == 0 else BIEN, 4.0)
+            self.assertEqual(session.mode_state["stars"], {0: 103, 1: 99, 2: 99, 3: 99}, order)
+
+    def test_cuenta_la_locura_de_quien_hizo_el_wow(self):
+        session, client = self.partida(2)
+        self.nota(session, client, 0, WOW, 4.0, fever=0)
+        self.nota(session, client, 1, BIEN, 4.1, fever=1)          # la locura es del que falla: cobra 1
+        self.assertEqual(session.mode_state["stars"], {0: 101, 1: 99})
+        self.nota(session, client, 0, WOW, 8.0, fever=1)
+        self.nota(session, client, 0, NADA, 8.1, fever=0)          # se le acaba justo despues: su WOW fue en locura
+        self.nota(session, client, 1, BIEN, 8.2)
+        self.assertEqual(session.mode_state["stars"], {0: 103, 1: 97})
+
+    def test_cada_nota_paga_una_sola_vez(self):
+        session, client = self.partida()
+        # Dos WOW en locura en la misma nota: B y C pagan 2 cada uno, no 4, y los dos que hicieron WOW no se deben nada.
+        self.nota(session, client, 0, WOW, 4.0, fever=1)
+        self.nota(session, client, 3, WOW, 4.02, fever=1)
+        self.nota(session, client, 1, BIEN, 4.05)
+        self.nota(session, client, 2, NORMAL, 4.06)
+        stars = dict(session.mode_state["stars"])
+        self.assertEqual((stars[1], stars[2], sum(stars.values())), (98, 98, 400))
+        # Nota siguiente sin ningun WOW: nadie paga los de la anterior.
+        for slot in range(4):
+            self.nota(session, client, slot, BIEN, 8.0 + slot * 0.05)
+            self.assertEqual(client.minus, [], slot)
+        self.assertEqual(session.mode_state["stars"], stars)
+
+    def test_un_wow_no_cobra_la_nota_anterior(self):
+        session, client = self.partida(2)
+        self.nota(session, client, 0, BIEN, 4.0)
+        self.nota(session, client, 1, BIEN, 4.0)
+        self.nota(session, client, 0, WOW, 8.0, fever=1)           # 1 todavia no jugo esta nota
+        self.assertEqual(client.minus, [])
+        self.nota(session, client, 1, WOW, 8.1, fever=1)           # y tambien hace WOW: no pierde nada
+        self.assertEqual(session.mode_state["stars"], {0: 100, 1: 100})
+
+    def test_nadie_baja_de_cero_y_no_se_crean_estrellas(self):
+        session, client = self.partida(2)
+        session.mode_state["stars"].update({0: 100, 1: 3})
+        for step, left in enumerate((1, 0, 0)):
+            self.nota(session, client, 1, BIEN, 4.0 * step + 4)
+            self.nota(session, client, 0, WOW, 4.0 * step + 4.1, fever=1)
+            self.assertEqual((session.mode_state["stars"][1], sum(session.mode_state["stars"].values())), (left, 103))
+            self.assertEqual(client.stars[1], left)
+
+    def test_cobrar_despues_no_repite_el_baile_del_que_hizo_wow(self):
+        session, client = self.partida(2)
+        self.nota(session, client, 0, WOW, 4.0, fever=1)
+        self.assertEqual(client.danced, [0])
+        self.nota(session, client, 1, BIEN, 4.1)
+        self.assertEqual((client.danced, client.plus, client.minus), ([1], [(0, 2)], [(1, -2)]))
+
+    def test_los_bots_en_locura_tambien_quitan_2(self):
+        session = self.empezar(self.sala(23, 1, bots=1))
+        client = ClienteCapturarWow()
+        session.mode_state["bot_fever"][1] = 2
+        session.bot_clock = 0.0
+        client.receive(session.tick_bots(now=2.1))
+        self.nota(session, client, 0, BIEN, 2.1)
+        self.assertEqual(session.mode_state["stars"], {0: 98, 1: 102})
+
+
 if __name__ == "__main__":
     unittest.main()

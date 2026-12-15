@@ -24,6 +24,12 @@ NPC_JUDGES, NPC_WEIGHTS = (4, 3, 2, 1, 0), (40, 30, 18, 8, 4)   # Torneo (27): j
 TOURNAMENT_MULT = {4: 1.0, 3: 0.75, 2: 0.5, 1: 0.25, 0: 0.0}      # factor por juicio para empatar en WOW vs WOW
 BALANCE_STEP = 2         # la barra se mueve 2 por cada punto de juicio de diferencia (sin KO: entre 1 y 100)
 STARS_START = 100        # Capturar WOW (23): cada jugador (humano o bot) empieza con 100 estrellas
+# Estrellas que el WOW le quita a cada rival sin WOW: 1, o 2 si quien lo saca esta en locura (Fever). La locura es el
+# ultimo byte del 186 (etapa+0x115: 1 en "mi Fever activado", 0x008d4b32; 0 al acabar, 0x00911e6a). El 2 lo pidio el
+# equipo y encaja con el cliente: en locura solo hay estrellas rojas pares, BONE_RSTAR_2..14 = 2 por cada uno de los
+# 7 rivales posibles, y fuera de ella amarillas BONE_YSTAR_1..7.
+WOW_STEAL, WOW_STEAL_FEVER = 1, 2
+WOW_SAME_NOTE_S = 0.4    # dos juicios a menos de esto son de la misma nota (regla propia; un compas a 200 BPM dura 1,2 s)
 TITLE_COUNT = 189        # Titulo arriba (14): ids de titletable
 BOMB_PASS_S = 8.0        # Revientate bomba (4): sin nota del portador en este tiempo la bomba pasa
 BOMB_RESPAWN_S = 2.0     # tras explotar, la bomba vuelve a salir pasado este tiempo
@@ -878,6 +884,8 @@ class RoomSession:
                 "credit": {},
                 "bot_gauge": {},
                 "bot_fever": {},
+                "steal": {},
+                "played": {},
                 "last": {},
                 "intro": set(),
             }
@@ -1202,7 +1210,9 @@ class RoomSession:
         return [(187, struct.pack("<HBB", 23, 1, len(records)) + b"".join(records))]
 
     def wow_fighter_step(self, slot, judge, tail):
-        """Capturar WOW (23): si sacas WOW robas 1 estrella a cada rival sin WOW; si no sacas WOW pierdes 1 estrella."""
+        """Capturar WOW (23): un WOW le quita a cada rival sin WOW 1 estrella, o 2 si quien lo saca esta en locura
+        (WOW_STEAL_FEVER). Se las lleva quien hizo el WOW. Cada nota paga una sola vez, aunque haya varios WOW, y nadie
+        baja de 0: con 1 estrella paga 1."""
         state = self.mode_state
         state["last"][slot] = tail[:13]
         state["stars"].setdefault(slot, STARS_START)
@@ -1214,44 +1224,71 @@ class RoomSession:
             prev = state["last"].get(v) or b"\0" * 13
             return struct.pack("<HBHHBfB", 0, prev[2], 0xFFFF, 0, 0xFF, 0.0, 0)
 
+        def thief_tail(t, fever):
+            # Quien ya mostro su WOW: solo cambian sus estrellas (del color de su locura). Repetir su juicio y su
+            # baile los volveria a dibujar (0x008d7f3a y 0x008d7fae).
+            prev = state["last"].get(t) or b"\0" * 13
+            return struct.pack("<HBHHBfB", 0, prev[2], 0xFFFF, 0, 0xFF, 0.0, int(fever))
+
         rivals = [s for s in sorted(self.occupied()) if s != slot]
+        steal = state.setdefault("steal", {})     # lo que cobra el WOW actual de cada ladron
+        played = state.setdefault("played", {})   # momento de la cancion del ultimo juicio de cada uno
+        moment, = struct.unpack_from("<f", tail, 8)
+        played[slot] = moment
+
+        def settle():
+            # Con este juicio quedan saldados los WOW de esta nota y de las anteriores. Sin esto, dos WOW a la vez
+            # dejaban deuda y el siguiente BIEN de uno pagaba el WOW viejo del otro.
+            for r in rivals:
+                if state["last_judge"].get(r) == 4 and played.get(r, moment) <= moment + WOW_SAME_NOTE_S:
+                    credit.setdefault(r, set()).add(slot)
+
         # credit[ladron] = rivales que ya le pagaron por su WOW actual: un WOW cobra como mucho 1 a cada uno.
         credit = state.setdefault("credit", {})
         if judge == 4:
             state["last_judge"][slot] = 4
             state["charged"][slot] = False
             credit[slot] = set()
+            steal[slot] = WOW_STEAL_FEVER if tail[12] else WOW_STEAL
             victims = [
                 v for v in rivals
                 if state["stars"].get(v, STARS_START) > 0
                 and state["last_judge"].get(v) in (0, 1, 2, 3)
                 and not state["charged"].get(v, False)
+                # Una persona que aun no jugo esta nota no paga por la anterior: pagara con su juicio de esta.
+                and (v in self.bots or played.get(v, moment) >= moment - WOW_SAME_NOTE_S)
             ]
+            # Los que ya jugaron esta nota (tambien con WOW, o sin estrellas) no le deben nada a este WOW.
+            credit[slot].update(v for v in rivals if abs(played.get(v, moment + 1) - moment) < WOW_SAME_NOTE_S)
+            settle()
             if victims:
-                gained = len(victims)
-                state["stars"][slot] += gained
-                records = [self._wow_fighter_record(slot, gained, tail)]
-                for v in victims:
-                    state["stars"][v] -= 1
+                paid = {v: min(steal[slot], state["stars"].get(v, STARS_START)) for v in victims}
+                state["stars"][slot] = min(0xFFFF, state["stars"][slot] + sum(paid.values()))
+                records = [self._wow_fighter_record(slot, sum(paid.values()), tail)]
+                for v, amount in paid.items():
+                    state["stars"][v] -= amount
                     state["charged"][v] = True
                     credit[slot].add(v)
-                    records.append(self._wow_fighter_record(v, -1, victim_tail(v)))
+                    records.append(self._wow_fighter_record(v, -amount, victim_tail(v)))
                 return [(187, struct.pack("<HBB", 23, 1, len(records)) + b"".join(records))]
             return [(187, struct.pack("<HBB", 23, 1, 1) + self._wow_fighter_record(slot, 0, tail))]
 
         state["last_judge"][slot] = judge
         state["charged"][slot] = False
         wow_rivals = [r for r in rivals if state["last_judge"].get(r) == 4 and slot not in credit.get(r, set())]
+        settle()
         if wow_rivals and state["stars"].get(slot, STARS_START) > 0:
             thief = wow_rivals[0]
             credit.setdefault(thief, set()).add(slot)
             state["stars"].setdefault(thief, STARS_START)
-            state["stars"][slot] -= 1
-            state["stars"][thief] += 1
+            fever = steal.get(thief, WOW_STEAL) == WOW_STEAL_FEVER
+            paid = min(steal.get(thief, WOW_STEAL), state["stars"][slot])
+            state["stars"][slot] -= paid
+            state["stars"][thief] = min(0xFFFF, state["stars"][thief] + paid)
             state["charged"][slot] = True
             return [(187, struct.pack("<HBB", 23, 1, 2)
-                     + self._wow_fighter_record(thief, 1)
-                     + self._wow_fighter_record(slot, -1, tail))]
+                     + self._wow_fighter_record(thief, paid, thief_tail(thief, fever))
+                     + self._wow_fighter_record(slot, -paid, tail))]
         return [(187, struct.pack("<HBB", 23, 1, 1) + self._wow_fighter_record(slot, 0, tail))]
 
     def wow_fighter_score(self, sub, body, slot):
@@ -1566,7 +1603,8 @@ class RoomSession:
                         bot_gauge = g
                         if g >= 100:
                             state["bot_fever"][slot] = 5
-                    bot_tail = struct.pack("<HBHHBfB", 0, bot_gauge, 0xFFFF, 1, judge, moment, 0)
+                    # En locura (medidor lleno) su WOW cobra lo mismo que el de una persona.
+                    bot_tail = struct.pack("<HBHHBfB", 0, bot_gauge, 0xFFFF, 1, judge, moment, int(fever_left > 0))
                     packets.extend(self.wow_fighter_step(slot, judge, bot_tail))
                 elif self.mode == 27:
                     # Cada nota de bot tambien juega contra el rival: si no, los bots suben solos el marcador.

@@ -505,7 +505,7 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             [(pid, body)] = wf.handle(186, tick_f1, slot=0)
             self.assertEqual((pid, body[3]), (187, 1))
             self.assertEqual(struct.unpack_from("<Hi", body[4:], 18), (100, 0))
-            # Ambos bots sacan BIEN (3) y solo el humano saca WOW (4) en f=1 -> quita 1 a cada bot (+2 al humano, RSTAR_2 par).
+            # Ambos bots sacan BIEN (3) y solo el humano saca WOW (4) en locura (f=1) -> quita 2 a cada bot (+4 al humano, RSTAR_4).
             bien_tail = struct.pack("<HBHHBfB", 0, 10, 1, 0, 3, 1.5, 0)
             wf.wow_fighter_step(1, 3, bien_tail)
             wf.wow_fighter_step(2, 3, bien_tail)
@@ -513,16 +513,16 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             [(p, b)] = wf.handle(186, wow_f1, slot=0)
             self.assertEqual((p, b[3]), (187, 3))
             thief_rec, v1_rec, v2_rec = b[4:28], b[28:52], b[52:76]
-            self.assertEqual(struct.unpack_from("<Hi", thief_rec, 18), (102, 2))
-            self.assertEqual(struct.unpack_from("<Hi", v1_rec, 18), (99, -1))
-            self.assertEqual(struct.unpack_from("<Hi", v2_rec, 18), (99, -1))
+            self.assertEqual(struct.unpack_from("<Hi", thief_rec, 18), (104, 4))
+            self.assertEqual(struct.unpack_from("<Hi", v1_rec, 18), (98, -2))
+            self.assertEqual(struct.unpack_from("<Hi", v2_rec, 18), (98, -2))
             # Si luego el humano saca BIEN (3) frente a bots que sacaron WOW (4), pierde 1 estrella; si tambien saca WOW, no pierde.
             wf.wow_fighter_step(1, 4, bien_tail)
             wf.wow_fighter_step(2, 4, bien_tail)
             bien_pkt = struct.pack("<HBIHBHHBfB", 23, 1, 500, 0, 100, 2, 0, 3, 2.5, 0)
             [(p_lost, b_lost)] = wf.handle(186, bien_pkt, slot=0)
             self.assertEqual((p_lost, b_lost[3]), (187, 2))
-            self.assertEqual(wf.mode_state["stars"][0], 101)
+            self.assertEqual(wf.mode_state["stars"][0], 103)
             wf.bot_clock = 0.0
             bot_pkts = wf.tick_bots(now=4.5)
             self.assertTrue(bot_pkts)
