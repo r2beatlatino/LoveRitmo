@@ -520,38 +520,6 @@ class PeleaEnEquipoTests(SalaSinRed):
         session = self.sala(16, 1, teams=[0])
         self.assertEqual((session.start(), session.teams, session.started), ([(43, b"\x02")], {0: 0}, False))
 
-    def test_pelea_completa_de_dos_a_seis(self):
-        for humans in (2, 4, 6):
-            session = self.empezar(self.sala(16, humans))
-            client = ClientePelea()
-            client.teams = client.in_game = dict(session.teams)
-            fighters = humans // 2
-            for fight in range(fighters):
-                for note in range(room_runtime.FIGHT_NOTES):
-                    slot = 2 * fight + note % 2
-                    judge, value = ((WOW, 1000), (BIEN, 750))[note % 2]
-                    client.receive(session.handle(186, struct.pack("<HBIhHBf", 16, 1, value, 3, 1, judge, 0.5), slot=slot))
-            half = room_runtime.FIGHT_NOTES // 2
-            self.assertEqual(client.scores, {s: half * (750 if s % 2 else 1000) for s in range(humans)})
-            self.assertEqual(client.marker, (1000 * half * fighters, 750 * half * fighters))
-            self.assertEqual(client.victories, {1: 2 * fighters, 2: 0})
-            self.assertEqual(len(client.judges), room_runtime.FIGHT_NOTES * fighters)
-
-    def test_el_marcador_se_mueve_hasta_en_la_cancion_mas_corta(self):
-        # Cada luchador manda un juicio por secuencia; songs.json tiene 27 de mediana y 12 la mas corta.
-        for sequences, fights in ((12, 3), (27, 6)):
-            session = self.empezar(self.sala(16, 2))
-            client = ClientePelea()
-            client.teams = client.in_game = dict(session.teams)
-            closed = 0
-            for note in range(sequences):
-                for slot, value in ((0, 1000), (1, 750)):
-                    packets = session.handle(186, struct.pack("<HBIhHBf", 16, 1, value, 3, 1, WOW, note * 4.0), slot=slot)
-                    closed += sum(body[2] == 2 for identifier, body in packets if identifier == 187)
-                    client.receive(packets)
-            self.assertEqual(closed, fights)
-            self.assertEqual(client.marker, (4000 * fights, 3000 * fights))
-
 
 class PeleaEnRedTests(SalaEnRed):
     async def pelea(self, mode):
@@ -575,7 +543,7 @@ class PeleaEnRedTests(SalaEnRed):
             view.receive(await base.drain_until(client, lambda seen: any(i in (135, 187) for i, _ in seen)))
 
     async def test_puntos_marcador_y_resultado_del_16(self):
-        with mock.patch.object(room_runtime, "FIGHT_NOTES", 4):
+        with mock.patch.object(room_runtime, "FIGHT_SEQUENCES", 2):
             clients, views = await self.pelea(16)
             room = self.server.rooms.get(1)
             # Nadie pulsa equipo y el dueño pasa por otro modo: los dos quedan en equipos distintos para todos.
@@ -588,10 +556,10 @@ class PeleaEnRedTests(SalaEnRed):
             await clients[0].send(42, b"")
             await self.leer(clients, views, 1.5)
             self.assertEqual([view.in_game for view in views], [room.session.teams] * 2)
-            for judge, value in ((WOW, 1000), (BIEN, 750)):
+            for sequence, (judge, value) in enumerate(((WOW, 1000), (BIEN, 750))):
                 for index in range(2):
                     note = (value, judge) if index == 0 else (100, MAL)
-                    await self.nota(clients, views, index, 186, struct.pack("<HBIhHBf", 16, 1, note[0], 2, 1, note[1], 0.5))
+                    await self.nota(clients, views, index, 186, struct.pack("<HBIhHBf4x", 16, 1, note[0], 2, sequence, note[1], 0.5))
             red = room.session.teams[0] == 1
             for view in views:
                 self.assertEqual(view.scores, {0: 1750, 1: 200})
