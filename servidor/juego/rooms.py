@@ -298,8 +298,10 @@ class Room:
             name = bytes(seat.name).split(b"\0", 1)[0][:19]
             records.append(struct.pack("<BBBB20s", slot, gender, int(slot == self.master and self.master_group == 0), min(max(seat.level, 0), 255), name))
         # Seleccion 0 = cancion concreta (el cliente la busca en su tabla sin comprobar: solo ids del
-        # catalogo local); 1 = aleatoria.
+        # catalogo local); 1 = aleatoria, hasta que empieza y ya hay una de verdad.
         song = session.song_id or 0
+        if session.random_song() and not session.started:
+            song = 0
         bpm_min, bpm_max = 70, 310
         if session.request is not None and len(session.request) >= 16:
             bpm_min, bpm_max = struct.unpack_from("<HH", session.request, 12)

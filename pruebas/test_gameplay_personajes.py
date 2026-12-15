@@ -1,17 +1,22 @@
-"""Pelo y equipamiento y listo obligatorio.
+"""Pelo y equipamiento, listo obligatorio y cancion al azar al crear la sala.
 
 La ropa usa un catalogo inventado (no hace falta el juego). Un SN es 1000 * (cuerpo + 1) + parte: parte 1..5 es la
 ropa de fabrica (cabeza, cara, torso, pantalon, zapatos) y 11..15 la de la tienda.
 """
+import json
 import struct
+import tempfile
 import time
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from pruebas import test_private_server as base
 from servidor.juego import avatar_inventory, rooms, shop, shop_catalog
 from servidor.juego.avatar_inventory import AVATAR_FORMS, BODY_ITEMS, SLOT_PARTS
 from servidor.juego.characters import CharacterStore
+from servidor.juego.room_runtime import RoomSession, star_groups
 
 NOTHING = 0xFFFFFFFF
 BOY, GIRL, LADY = (AVATAR_FORMS.index(form) for form in ("Form_00_Male", "Form_00_Female", "Form_01_Female"))
@@ -533,6 +538,118 @@ class RoomClothesTests(RoomCase):
         await self.drain_all()
         joined = await self.newcomer(factory(GIRL))
         self.assertEqual({body[4]: body[7] for identifier, body in joined if identifier == 34}, {0: 0, 1: 1, 2: 0})
+
+
+class RandomSongTests(unittest.TestCase):
+    """«Al azar entre todas» al crear la sala."""
+
+    SONGS = [{"ID": 100, "BPM": 80, "Difficulty": 2}, {"ID": 200, "BPM": 130, "Difficulty": 5},
+             {"ID": 300, "BPM": 180, "Difficulty": 9}, {"ID": 400, "BPM": 400, "Difficulty": 10}]
+
+    def setUp(self):
+        use_fake_tables(self)   # la sala viste a los bots aunque no haya ninguno
+
+    def session(self, mode=1, songs=SONGS):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "songs.json"
+        path.write_text(json.dumps(songs), encoding="utf-8")
+        return RoomSession(SimpleNamespace(entries={f"0:{song['ID']}": {} for song in songs}), mode=mode, songs_path=path)
+
+    @staticmethod
+    def request(song, selector=1, stars=0, low=70, high=310):
+        return struct.pack("<BBI6BHHBB", 1, 1, song, 1, 1, 1, selector, stars, 0, low, high, 0, 0)
+
+    def test_room_is_born_with_random_of_all_and_a_real_song(self):
+        chosen = set()
+        for _ in range(80):
+            info = self.session().info()
+            self.assertEqual((info[9], info[10], struct.unpack_from("<HH", info, 12)), (1, 0, (70, 310)))
+            chosen.add(struct.unpack_from("<I", info, 2)[0])
+        self.assertEqual(chosen, {100, 200, 300, 400})
+
+    def test_every_mode_is_born_random(self):
+        # Con una concreta, el cliente no deja empezar los modos 31 y 32 (0x005404dd).
+        for mode in range(1, 33):
+            self.assertEqual(self.session(mode).info()[9], 1, mode)
+
+    def test_start_keeps_the_song_the_master_drew(self):
+        session = self.session()
+        info = session.change(self.request(300))
+        self.assertEqual((session.song_id, info[9]), (300, 1))
+        self.assertEqual([identifier for identifier, _ in session.start()], [43, 44])
+        self.assertEqual(session.song_id, 300)
+
+    def test_next_match_gets_another_song_before_the_start(self):
+        session = self.session()
+        self.assertEqual([identifier for identifier, _ in session.start()], [43, 44])
+        for _ in range(10):
+            before = session.song_id
+            session.abandon()
+            packets = session.start()
+            self.assertEqual([identifier for identifier, _ in packets], [69, 43, 44])
+            self.assertEqual((struct.unpack_from("<I", packets[0][1], 2)[0], packets[0][1][9]), (session.song_id, 1))
+            self.assertNotEqual(session.song_id, before)
+
+    def test_a_concrete_song_stays(self):
+        session = self.session()
+        self.assertEqual(session.change(self.request(200, selector=0))[9], 0)
+        for _ in range(3):
+            self.assertEqual([identifier for identifier, _ in session.start()], [43, 44])
+            self.assertEqual(session.song_id, 200)
+            session.abandon()
+        with self.assertRaises(ValueError):
+            session.change(self.request(999, selector=0))
+        self.assertEqual(session.song_id, 200)
+
+    def test_a_drawn_song_the_server_lacks_is_replaced_within_the_same_limits(self):
+        session = self.session()
+        for song in (999, 1, 0):
+            for _ in range(10):
+                session.change(self.request(song, stars=12))
+                self.assertEqual(session.song_id, 200)   # dificultad 5-6
+                session.change(self.request(song, low=170, high=200))
+                self.assertEqual(session.song_id, 300)
+        session.change(self.request(999, selector=3))   # una lista del cliente: se conserva su seleccion
+        self.assertIn(session.song_id, session.songs)
+        self.assertEqual(session.info()[9], 3)
+
+    def test_star_groups_follow_the_client(self):
+        self.assertEqual([sorted(star_groups(level)) for level in (0, 1, 2, 3, 4, 6, 8, 10)],
+                         [[0], [0, 1], [0, 2], [0, 3, 11], [0, 4, 11], [0, 6, 12], [0, 8, 13], [0, 10, 14]])
+
+    def test_a_server_without_songs_still_refuses(self):
+        session = self.session(songs=[])
+        self.assertIsNone(session.info())
+        self.assertEqual(session.start(), [(43, b"\x02")])
+
+
+class RandomSongRoomTests(RoomCase):
+    def lobby(self):
+        """(seleccion, cancion) del 197, lo que se ve en la lista de salas."""
+        return struct.unpack_from("<BI", self.room.detail_packet()[1], 6)
+
+    async def test_same_random_song_for_all_and_the_master_can_change_it(self):
+        alice, bob = await self.people(2)
+        session = self.room.session
+        self.assertEqual((session.info()[9], self.lobby()), (1, (1, 0)))
+        played = []
+        for _match in range(3):
+            await self.everyone_ready()
+            sent = [[p for p in packets if p[0] in (43, 44, 69)] for packets in await self.play()]
+            self.assertEqual(sent[0], sent[1])
+            self.assertEqual([identifier for identifier, _ in sent[0]], [69, 43, 44] if played else [43, 44])
+            played.append(session.song_id)
+        self.assertTrue(all(one != other for one, other in zip(played, played[1:])), played)
+        request = bytearray(session.request)
+        request[2:6], request[9] = struct.pack("<I", 200), 0
+        await bob.send(68, bytes(request))   # no es el dueño
+        await self.drain_all()
+        self.assertEqual(session.request[9], 1)
+        await alice.send(68, bytes(request))
+        for packets in await self.drain_all():
+            self.assertIn((69, bytes(request) + bytes(4)), packets)
+        self.assertEqual(self.lobby(), (0, 200))
 
 
 del _name
