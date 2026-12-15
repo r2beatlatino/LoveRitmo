@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, ROOM_SLOT_BYTES, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
 from servidor.juego import lucky_box
 from servidor.juego.avatar_inventory import character_gender
-from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, PAIR_MODES, PAIR_WAIT_S, encode_chat
+from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, PAIR_MODES, encode_chat
 
 CS_JOIN_ROOM = 27
 SC_JOIN_ROOM_RESULT = 29
@@ -146,6 +146,7 @@ class Room:
         self.master = 0
         self.master_group = 0
         self.finished = set()
+        self.result_sent = set()   # cuentas que ya recibieron el 81 de la ultima cancion
         self.finish_task = None
         # Envia las jugadas de los modos 15/19 cuyo compañero no respondio a tiempo.
         self.pair_task = None
@@ -877,9 +878,11 @@ class Room:
 
     async def _flush_pairs(self):
         while self.session.pending:
-            await asyncio.sleep(PAIR_FLUSH_S)
+            # Hasta que venza la jugada mas antigua: con un ritmo fijo, una podia esperar casi el doble.
+            oldest = min(pending["since"] for pending in self.session.pending.values())
+            await asyncio.sleep(max(0.01, oldest + PAIR_FLUSH_S - time.monotonic()))
             # Margen para la resolucion del reloj de Windows (unos 15 ms).
-            packets = self.session.flush_stale(PAIR_WAIT_S * 0.98)
+            packets = self.session.flush_stale(PAIR_FLUSH_S * 0.9)
             if packets:
                 await self.deliver(self.members(), packets)
 
@@ -933,7 +936,10 @@ class Room:
     async def finish_request(self, seat):
         """Resultados cuando todos terminaron, o tras FINISH_GRACE_S para no esperar a nadie colgado."""
         if self.session.final_result is not None:
-            await self.deliver([seat], [(81, self.session.final_result)])
+            # Un 80 repetido no vuelve a traer el 81: el cliente suma su Exp y su Beat cada vez que lo recibe (0x008607bb).
+            if seat.account not in self.result_sent:
+                self.result_sent.add(seat.account)
+                await self.deliver([seat], [(81, self.session.final_result)])
             return
         if not self.session.started:
             return
@@ -944,9 +950,10 @@ class Room:
             self.finish_task = asyncio.create_task(self._finish_later())
 
     async def publish_results(self):
-        if self.session.final_result is None and not self.session.started:
-            return
+        if not self.session.started:
+            return   # ya publicados: volver a hacerlo pagaria los premios otra vez
         result = self.session.finish()
+        self.result_sent = {seat.account for seat in self.members()}
         self.finished.clear()
         self.cancel_finish_timer()
         self.event("room_results", room_id=self.id, players=len(self.seats), song=self.session.song_id)

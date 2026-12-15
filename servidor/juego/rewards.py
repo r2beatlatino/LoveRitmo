@@ -17,7 +17,7 @@ BASE_BEAT, SCORE_PER_BEAT = 100, 200
 WINNER_BONUS = 1.2  # primer puesto con dos o más personas en la sala
 FIELD_MAX = 32767   # int16 del paquete
 # Salta salta (19) puntua de 1 en 1: para el premio, cada punto vale lo que 100 de los demas modos (lo que valia
-# antes cada salto), asi la Exp y el Beat de la cancion no cambian.
+# antes cada salto), asi la Exp y el Beat no se hunden.
 MODE_SCALE = {19: 100}
 
 

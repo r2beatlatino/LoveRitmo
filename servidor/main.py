@@ -291,10 +291,10 @@ class LabServer:
         from servidor.juego.rewards import level_for_experience
         self.note_bonuses(room)
         for slot, (experience, beat) in room.session.rewards.items():
-            human = room.session.humans.get(slot)
-            if human is None or self.characters.get(human["account"]) is None:
+            # A quien jugo, aunque haya salido mientras se repartia el 81; nunca a quien se siente luego en su puesto.
+            account = room.session.reward_accounts[slot]
+            if self.characters.get(account) is None:
                 continue
-            account = human["account"]
             profile = self.characters.profile(account)
             total = min(2147483647, profile["experience"] + experience)
             profile["level"] = min(99, max(profile["level"], level_for_experience(total)))
@@ -302,7 +302,9 @@ class LabServer:
             profile["beat"] = min(2147483647, profile["beat"] + beat)
             self.characters.update_profile(profile, account)
             # La siguiente partida parte de la XP nueva (el cliente suma sobre la de la sala).
-            human["level"], human["experience"] = profile["level"], self.characters.profile(account)["experience"]
+            human = room.session.humans.get(slot)
+            if human is not None and human["account"] == account:
+                human["level"], human["experience"] = profile["level"], self.characters.profile(account)["experience"]
             self.event("song_rewards", account=account, experience=experience, beat=beat, level=profile["level"])
         if room.session.mode == 30:
             # Derrota al monstruo: al terminar la cancion el cliente vuelve a restar el coste del jefe de su saldo

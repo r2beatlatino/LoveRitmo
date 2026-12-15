@@ -84,12 +84,10 @@ GAUGE_POINTS = {4: 3, 3: 2, 2: 1}
 FRIENDSHIP_WOWS = 6
 # Parejas al ataque (15) y Salta salta (19) envian 186 y esperan un 187 con la pareja junta: el corazon de la
 # pareja (15) y el salto sincronizado (19) solo salen si los dos van en el mismo 187.
-# Cada cuanto mira la sala si hay jugadas que ya esperaron bastante.
-PAIR_FLUSH_S = 0.3
 # Lo que espera una jugada a las demas de la misma secuencia. En las capturas dos clientes iban separados 1,3 s y
 # entre juicios pasan 4 s o mas. En el 15 solo espera el WOW, que es lo unico que puede hacer crecer el corazon; en el
 # 19 no se nota: el personaje salta mas tarde, en un momento fijo de la secuencia (0x008882cb, 0x0088a7d8).
-PAIR_WAIT_S = 2.0
+PAIR_FLUSH_S = 2.0
 # El corazon de la pareja tiene 3 tamaños en el cliente (0x0089285d).
 PAIR_HEART_MAX = 3
 # Estado de la pareja en el 15 (0 normal, 1 tiempo de Beat, 2 tiempo de Beat especial). Lo decidia el
@@ -196,6 +194,7 @@ class RoomSession:
         self.started_at = None
         self.played_s = 0.0
         self.rewards = {}
+        self.reward_accounts = {}
         # Exp de la cancion sin bonos y Exp de pareja del superpoder, por puesto (las usa couple_results).
         self.base_exp = {}
         self.couple_power = {}
@@ -396,6 +395,8 @@ class RoomSession:
         header[26] = len(self.humans) + self.bot_count
         everyone = [self.scores[slot] for slot in self.humans] + list(self.bot_scores.values())
         self.rewards = {}
+        # De quien es cada premio: se guarda despues de repartir el 81, y mientras alguien puede salir o sentarse.
+        self.reward_accounts = {slot: human["account"] for slot, human in self.humans.items()}
         base = {}
         if self.played_s >= MIN_REWARD_S:
             base = {slot: song_rewards(self.scores[slot], 1 + sum(score > self.scores[slot] for score in everyone), len(self.humans), self.mode)
@@ -1510,12 +1511,12 @@ class RoomSession:
             packets.extend(self.flush_pair(0))
         return packets
 
-    def flush_stale(self, max_age=PAIR_WAIT_S, now=None):
+    def flush_stale(self, max_age=PAIR_FLUSH_S, now=None):
         """Manda las jugadas que esperan desde hace max_age segundos o mas."""
         now = time.monotonic() if now is None else now
         packets = []
         for team, pending in list(self.pending.items()):
-            if now - pending["since"] >= max_age:
+            if now - pending["since"] >= pending.get("wait", max_age):
                 packets.extend(self.flush_pair(team))
         return packets
 

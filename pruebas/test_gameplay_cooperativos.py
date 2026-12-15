@@ -1,6 +1,7 @@
 """Modos cooperativos: Derrota al monstruo (30), parejas (3, 9, 15 y 19) y premios de fin de canción."""
 if __package__ in (None, ""):  # ejecutado como archivo: la raiz del repositorio da acceso a los paquetes
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
+import asyncio
 import json
 import struct
 import tempfile
@@ -278,7 +279,7 @@ class PairAttackTests(ClockTestCase):
         packet, = self.send(session, 1, 1, MAL)     # los dos juntos
         self.assertEqual(packet["slots"], [0, 1])
         self.assertEqual(self.send(session, 0, 2, WOW), [])
-        self.now += room_runtime.PAIR_WAIT_S
+        self.now += room_runtime.PAIR_FLUSH_S
         packet, = self.read(session.flush_stale())
         self.assertEqual((packet["note"], packet["slots"]), (2, [0]))
         self.assertEqual(session.pending, {})
@@ -347,7 +348,7 @@ class PairAttackTests(ClockTestCase):
         session = self.session(15, 4, pairs_of(4))
         self.assertEqual(self.send(session, 0, 0, WOW), [])
         session.remove_human(1)
-        self.now += room_runtime.PAIR_WAIT_S
+        self.now += room_runtime.PAIR_FLUSH_S
         self.assertEqual(self.read(session.flush_stale())[0]["slots"], [0])
         self.assertEqual(self.send(session, 0, 1, WOW)[0]["slots"], [0])     # ya no espera a nadie
         self.send(session, 2, 0, WOW)
@@ -424,7 +425,7 @@ class JumpTests(ClockTestCase):
     def test_late_partner_completes_the_jump(self):
         session = self.session(19, 2, pairs_of(2))
         self.jump(session, 0, 1)
-        self.now += room_runtime.PAIR_WAIT_S
+        self.now += room_runtime.PAIR_FLUSH_S
         packet, = self.read(session.flush_stale())
         self.assertEqual((packet["moves"], packet["teams"][1]), ({0: 0x125}, (1, 1, 0)))
         self.now += 0.5
@@ -455,7 +456,7 @@ class JumpTests(ClockTestCase):
         self.now += 8
         self.jump(session, 0, 1)
         session.remove_human(1)
-        self.now += room_runtime.PAIR_WAIT_S
+        self.now += room_runtime.PAIR_FLUSH_S
         self.assertEqual(self.read(session.flush_stale())[0]["moves"], {0: 0x125})
         self.now += 8
         self.assertEqual(self.jump(session, 0, 1)[0]["teams"][1][0], 1)
@@ -550,6 +551,14 @@ class CooperativeRoomTests(base.RoomTests):
         patch.start()
         self.addCleanup(patch.stop)
 
+    @staticmethod
+    async def result(client):
+        """Cuerpo del 81, espere lo que espere por el."""
+        while True:
+            identifier, body = await client.receive()
+            if identifier == 81:
+                return body
+
     async def test_prizes_are_saved_once(self):
         self.prizes({"premio": "beat", "cantidad": 200, "peso": 1})
         alice, bob = await self.monster_room(hp=100)
@@ -565,7 +574,7 @@ class CooperativeRoomTests(base.RoomTests):
         self.assertEqual(self.profile(self.bob)["beat"], 200)
         for _ in range(3):
             await bob.send(186, struct.pack("<HBB", 30, 4, 5))
-        self.assertEqual(await base.drain(bob), packets[:1] * 3)    # la misma carta, sin volver a pagar
+        self.assertEqual([await bob.receive() for _ in range(3)], packets[:1] * 3)    # la misma carta, sin volver a pagar
         self.assertEqual(self.profile(self.bob)["beat"], 200)
         # Segunda carta sin corazones: ni carta ni premio. Con corazones, los cobra.
         await bob.send(186, struct.pack("<HBB", 30, 5, 2))
@@ -597,10 +606,98 @@ class CooperativeRoomTests(base.RoomTests):
         self.assertEqual(self.profile(self.alice)["experience"], before + 40)
         for client in (alice, bob):
             await client.send(80, b"")
-        result = dict(await base.drain(alice))[81]
+        result = await self.result(alice)
+        await base.drain(alice, 1.0)
         shown = struct.unpack_from("<h", result, 27 + 5)[0]
         self.assertGreater(shown, 40)
         self.assertEqual(self.profile(self.alice)["experience"], before + shown)
+        alice.close()
+        bob.close()
+
+    async def played_room(self, mode=1):
+        """Alicia y Roberto a punto de terminar una cancion con 20000 puntos cada uno."""
+        alice, bob = await self.started_room(mode, 2)
+        room = self.server.rooms.get(1)
+        for slot in (0, 1):
+            room.session.add_score(slot, 20000)
+        before = {account: (self.profile(account)["experience"], self.profile(account)["beat"]) for account in (self.alice, self.bob)}
+        gained = lambda account: (self.profile(account)["experience"] - before[account][0], self.profile(account)["beat"] - before[account][1])
+        return alice, bob, room, gained
+
+    async def test_repeated_end_of_song_brings_the_prizes_once(self):
+        alice, bob, room, gained = await self.played_room()
+        for client in (alice, bob):
+            await client.send(80, b"")
+        shown = struct.unpack_from("<hh", await self.result(alice), 27 + 5)
+        await base.drain(alice, 1.0)
+        self.assertEqual(gained(self.alice), shown)
+        self.assertGreater(min(shown), 0)
+        for _ in range(3):
+            await alice.send(80, b"")
+        # El cliente suma el premio cada vez que recibe un 81 (0x008607bb): no hay un segundo.
+        self.assertNotIn(81, [identifier for identifier, _ in await base.drain(alice, 0.5)])
+        self.assertEqual(gained(self.alice), shown)
+        alice.close()
+        bob.close()
+
+    async def test_results_are_published_once(self):
+        # Dos salidas seguidas (o una salida y un 80) piden publicar dos veces antes de que corra la primera.
+        alice, bob, room, gained = await self.played_room()
+        await asyncio.gather(room.publish_results(), room.publish_results())
+        shown = struct.unpack_from("<hh", room.session.final_result, 27 + 5)
+        self.assertEqual(gained(self.alice), shown)
+        self.assertEqual([identifier for identifier, _ in await base.drain(alice, 0.5)].count(81), 1)
+        await room.publish_results()
+        self.assertEqual(gained(self.alice), shown)
+        alice.close()
+        bob.close()
+
+    async def test_prize_belongs_to_who_played(self):
+        # Roberto sale mientras se reparte el 81 y otra cuenta ocupa su puesto: el premio es de Roberto.
+        alice, bob, room, gained = await self.played_room()
+        deliver = room.deliver
+
+        async def slow(seats, packets):
+            await deliver(seats, packets)
+            if any(identifier == 81 for identifier, _ in packets) and 1 in room.seats:
+                room.leave(self.bob)
+                room.session.add_human(1, self.alice, b"Otra", 1, 0)
+
+        with mock.patch.object(room, "deliver", slow):
+            await room.publish_results()
+        result = room.session.final_result
+        shown = [struct.unpack_from("<hh", result, 27 + 78 * i + 5) for i in range(2)]
+        self.assertGreater(min(shown[1]), 0)
+        self.assertEqual((gained(self.alice), gained(self.bob)), (shown[0], shown[1]))
+        alice.close()
+        bob.close()
+
+    async def test_leaving_before_the_end_gives_no_prize(self):
+        alice, bob, room, gained = await self.played_room()
+        bob.close()
+        while 1 in room.seats:
+            await asyncio.sleep(0.05)
+        await alice.send(80, b"")
+        result = await self.result(alice)
+        await base.drain(alice, 1.0)
+        self.assertEqual(len(result), 27 + 78)
+        self.assertEqual((gained(self.alice), gained(self.bob)), (struct.unpack_from("<hh", result, 27 + 5), (0, 0)))
+        alice.close()
+
+    async def test_two_songs_in_a_row_pay_each_one(self):
+        alice, bob, room, gained = await self.played_room()
+        total = [0, 0]
+        for song in range(2):
+            if song:
+                await alice.send(42, b"")
+                self.assertEqual([i for i, _ in await base.drain(alice, 1.5)][:2], [43, 44])
+                room.session.add_score(0, 30000)
+            for client in (alice, bob):
+                await client.send(80, b"")
+            result = await self.result(alice)
+            await base.drain(alice, 1.0)
+            total = [have + more for have, more in zip(total, struct.unpack_from("<hh", result, 27 + 5))]
+        self.assertEqual(gained(self.alice), tuple(total))
         alice.close()
         bob.close()
 
