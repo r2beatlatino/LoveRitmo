@@ -514,8 +514,10 @@ class LobbyTests(ServerTestCase):
         self.assertEqual(packets[2][1], b"\x00")
         # Solicitud de amistad por nombre (sin distinguir mayusculas) y aceptacion.
         await alice.send(517, name("roberto"))
-        self.assertEqual(await alice.receive(), (518, struct.pack("<BIB", 1, self.bob, 0)))
-        self.assertEqual(await bob.receive(), (519, struct.pack("<I", self.alice) + name("Alicia") + b"\x00"))
+        # El ultimo byte es el icono del otro (0 chico, 1 chica), que antes era siempre 0.
+        self.assertEqual(await alice.receive(),
+                         (518, struct.pack("<BIB", 1, self.bob, self.server.account_gender(self.bob))))
+        self.assertEqual(await bob.receive(), (519, struct.pack("<I", self.alice) + name("Alicia") + bytes((self.server.account_gender(self.alice),))))
         await alice.send(517, name("Roberto"))
         self.assertEqual((await alice.receive())[1][0], 4)       # ya solicitado
         await alice.send(517, name("Nadie"))
@@ -529,6 +531,12 @@ class LobbyTests(ServerTestCase):
         packets = dict(await drain(alice))
         self.assertEqual(packets[505][0], 1)
         self.assertEqual(struct.unpack_from("<I", packets[505], 1 + 41)[0], 3)
+        # El icono de la fila sale del sexo del amigo (0 chico, 1 chica): antes iba un 0 fijo y la lista
+        # entera salia con cara de chico.
+        from servidor.juego import messenger as _msn
+        self.assertEqual((_msn.ICON_MALE, _msn.ICON_FEMALE), (0, 1))
+        self.assertEqual(_msn.encode_user_lists([(7, b"X", 3, 1)])[0][1 + 24], 1)
+        self.assertEqual(packets[505][1 + 24], self.server.account_gender(self.bob))
         self.assertEqual(packets[506], struct.pack("<I", self.bob))
         await drain(bob)
         # Susurro: el remitente siempre es el personaje real, aunque el paquete diga otro.
@@ -560,12 +568,12 @@ class LobbyTests(ServerTestCase):
         await bob.send(516, struct.pack("<I", self.alice))
         self.assertEqual(await alice.receive(), (507, struct.pack("<I", self.bob)))
         await bob.send(566, name("Alicia"))
-        self.assertEqual(await bob.receive(), (567, struct.pack("<BI", 1, self.alice) + name("Alicia") + b"\x00"))
+        self.assertEqual(await bob.receive(), (567, struct.pack("<BI", 1, self.alice) + name("Alicia") + bytes((self.server.account_gender(self.alice),))))
         await drain(alice)
         await alice.send(536, name("Alicia") + b"\x01" + name("Roberto") + bytes(4) + bytes((len(text),)) + text)
         self.assertEqual(await alice.receive(), (537, b"\x02"))
         await bob.send(564, b"")
-        self.assertEqual(await bob.receive(), (565, b"\x01" + struct.pack("<I", self.alice) + name("Alicia") + b"\x00"))
+        self.assertEqual(await bob.receive(), (565, b"\x01" + struct.pack("<I", self.alice) + name("Alicia") + bytes((self.server.account_gender(self.alice),))))
         await bob.send(568, name("Alicia"))
         self.assertEqual(await bob.receive(), (569, b"\x01" + name("Alicia")))
         alice.close()
