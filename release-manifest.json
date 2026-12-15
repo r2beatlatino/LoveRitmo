@@ -144,7 +144,7 @@
     "pruebas/test_musica_plana.py": "7c36b6ab99406911d1036a78511b6ec2399afe985be64901b8850974062fa5a8",
     "pruebas/test_musica_publicable.py": "bdfdd710b7c46fb56246b5c63e179e20697e6dd279d1263718ba2618338e2566",
     "pruebas/test_panel_gestion.py": "a9cce191227f0edd6e94416fb22e8f05769cc0fd8d7cc306af1d0122681a75f5",
-    "pruebas/test_private_server.py": "fb5d9ef4304fbbc2eb8d0063af042694839f94923266ca4128a7367a63c91c56",
+    "pruebas/test_private_server.py": "5e53a894bc30aca93d02c1c6f76fd4da5277a2a6b4801d7e3552dab4b3bdd1ee",
     "pruebas/test_ranuras.py": "bf46fea5347e4e62e497dca4448e1c4cf23654dada6fb7329ce76004ddc9a66e",
     "pruebas/test_teclas.py": "ca2cf3045c530eb22b48e2bd94f26fda42a9e9a3857c0174d2975974e07567aa",
     "pruebas/test_voice_chat.py": "be37c83530c2dafd1d5a1a678637c7a41c4de1901155fbf1d9edd72b32fb9ba9",

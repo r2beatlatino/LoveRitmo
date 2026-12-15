@@ -2419,7 +2419,15 @@ class RoomTests(LobbyTests):
         self.assertEqual(await drain(alice), [(2010, request)])
         alice.close()
 
+    def _sin_tablas_del_juego(self):
+        """Ropa, cuerpos y tienda salen de la instalacion del juego (LR_TABLAS o data/). Sin ellas (la CI de
+        GitHub) no hay prendas que probar y el servidor no reconoce el cuerpo: la prueba se salta."""
+        from servidor.comun.rutas import tabla
+        if not (tabla("avatar-items.json").is_file() and tabla("shop-items.json").is_file()):
+            self.skipTest("sin las tablas del juego (avatar-items.json y shop-items.json)")
+
     async def test_minishop_preview_equip_and_unowned_fallback(self):
+        self._sin_tablas_del_juego()
         from servidor.juego import shop, shop_catalog
         from servidor.juego.avatar_inventory import encode_minishop_equip, equipped_extra
 
@@ -2862,6 +2870,7 @@ class RoomTests(LobbyTests):
         bob.close()
 
     async def test_power_items_multiply_exp_beat_and_couple_rewards(self):
+        self._sin_tablas_del_juego()
         from servidor.juego import couple, rewards
         alice = await self.enter("alice", "secret1", "Alicia")
         bob = await self.enter("bob_2", "secret2", "Roberto")
