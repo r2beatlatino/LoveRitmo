@@ -181,7 +181,7 @@
     "pruebas/test_gameplay_cooperativos.py": "dc00653eeb506cae1ad303378fd80c2fb122b1a82a6aa943f06c2917bdc471cf",
     "pruebas/test_gameplay_integracion.py": "beb51ad7296c96bfa782680719e2f679e4ce017678b0f13880d1d9536ba877c9",
     "pruebas/test_gameplay_motor.py": "5390a3989b21ab85c224fe50ba7034d1f654f40c50abd12aa9831483123f322a",
-    "pruebas/test_gameplay_personajes.py": "9d32cbaacdad629c45de7a6926ff50c3f34b3babf595bd9916776f3e8642d2e7",
+    "pruebas/test_gameplay_personajes.py": "a559ccc0e78030ac6eb4cde75eac2f87fabadc0e7021812c728240a5c26d2181",
     "pruebas/test_gameplay_sincronizacion.py": "b9d9b55493f6b79ab2cf2e24f6f3e8e1ca9b34979f7ba17f4d8c5a863255e24c",
     "pruebas/test_horario_bonos.py": "b46ee08a1d2536ddaf243caec5f754eebd81d464d66517d9fdea6ed16b97acb5",
     "pruebas/test_lab_patch_ip.py": "be351ee8f2d62e34669695fc157be22a74ffab54b004a29a8c9b5ac8bd5f4a83",

@@ -282,7 +282,8 @@ class RoomCase(base.RoomTests):
         started = await self.drain_all()
         for client in self.clients:
             await client.send(80, b"")
-        await self.drain_all()
+        for client in self.clients:   # con el PC cargado, el 81 puede tardar mas que la espera de drain
+            await base.drain_until(client, lambda packets: any(p[0] == 81 for p in packets))
         if results:
             for client in self.clients:
                 await client.send(84, b"")
