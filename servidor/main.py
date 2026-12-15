@@ -27,7 +27,7 @@ from servidor.comun.protocol import ROOM_LOGGED_BODY_IDS, SC_BROADCAST_JOIN_ROOM
 from servidor.comun.transport import Codec, read_packet
 from servidor.comun import rutas
 from servidor.comun.red import normal_ip
-from servidor.juego.room_runtime import BEAT_REWARD_MAX, BEAT_REWARD_MIN, COUPLE_JUDGE_MODES, PAIR_MODES, TEAM_MODES, RoomSession, encode_chat
+from servidor.juego.room_runtime import BEAT_GOOD_MAX, BEAT_GOOD_MIN, BEAT_REWARD_MAX, BEAT_REWARD_MIN, BONUS_BEAT_MAX, COUPLE_JUDGE_MODES, PAIR_MODES, TEAM_MODES, RoomSession, encode_chat
 from servidor.juego.bots import load_settings as load_bots
 from servidor.juego import scoring
 from servidor.juego.match_results import MatchResults
@@ -1433,7 +1433,7 @@ class LabServer:
                             event("bots_config_rejected", detail=str(error))
                             bot_settings = {"count": 0}
                     theme_id = self.resolve_room_theme(account, request.music_id)
-                    room_session = RoomSession(self.music_catalog, request.mode, character_name=creation[:20] if creation else b"Jugador", level=self.characters.level(account), results=self.results, experience=max(1, self.characters.profile(account)["experience"]), room_name=request.name, password=request.password, theme_id=theme_id, bot_count=bot_settings["count"] if self.room_stage == "full" else 0, bot_profiles=bot_settings.get("profiles"), account=account, songs_path=self.songs_path, beat_reward=(self.config.get("beat_reward_min", BEAT_REWARD_MIN), self.config.get("beat_reward_max", BEAT_REWARD_MAX)), score_config=self.scoring)
+                    room_session = RoomSession(self.music_catalog, request.mode, character_name=creation[:20] if creation else b"Jugador", level=self.characters.level(account), results=self.results, experience=max(1, self.characters.profile(account)["experience"]), room_name=request.name, password=request.password, theme_id=theme_id, bot_count=bot_settings["count"] if self.room_stage == "full" else 0, bot_profiles=bot_settings.get("profiles"), account=account, songs_path=self.songs_path, beat_reward=(self.config.get("beat_reward_min", BEAT_REWARD_MIN), self.config.get("beat_reward_max", BEAT_REWARD_MAX)), score_config=self.scoring, beat_good=(self.config.get("beat_good_min", BEAT_GOOD_MIN), self.config.get("beat_good_max", BEAT_GOOD_MAX)), beat_cap=self.config.get("beat_song_cap", BONUS_BEAT_MAX))
                     seat = make_seat(require_character=False)
                     room = self.rooms.create(room_session, seat)
                     self.event("create_room", room_id=room.id, name=request.name.decode("latin-1"), mode=request.mode, option=request.option, has_password=any(request.password), music_id=request.music_id, theme_id=theme_id)

@@ -319,6 +319,71 @@ class NonstopTests(SessionCase):
             self.assertEqual(results[1][1:], song_rewards(3038 * factor, 1, 2))
 
 
+class BeatModeTests(SessionCase):
+    def note(self, session, judge, slot=0, client_beat=0):
+        body = struct.pack("<HBIHHHBfH", 13, 2, 10, 0, 1, 2, judge, 0.5, client_beat)
+        (_, reply), = session.handle(186, body, slot=slot)
+        return reply[19], struct.unpack_from("<H", reply, 20)[0]
+
+    def test_bar_fills_with_the_third_wow_even_with_a_bien_between(self):
+        # La barra del cliente sube con cada WOW y no baja con los demas juicios (0x0092b258): el servidor tiene que
+        # encender Hora Beat en la misma nota en que el cliente dibuja la barra llena.
+        session = self.session(13, beat_reward=(0, 0), beat_good=(0, 0))
+        self.assertEqual([self.note(session, judge)[0] for judge in (4, 3, 4, 1, 255, 0, 4)], [0, 0, 0, 0, 0, 0, 1])
+        # Sigue con WOW y con los tramos sin juicio; el primer juicio distinto la apaga y la barra vuelve a 0.
+        self.assertEqual([self.note(session, judge)[0] for judge in (4, 255, 4, 3, 4, 4, 2, 4)], [1, 1, 1, 0, 0, 0, 0, 1])
+
+    def test_wow_and_bien_give_beat_with_and_without_beat_time(self):
+        session = self.session(13)
+        self.assertEqual((session.beat_reward, session.beat_good), ((20, 30), (10, 15)))
+        session.beat_cap = 10 ** 6
+        seen, total = {4: set(), 3: set()}, 0
+        for judge in (4, 3, 2, 1, 0, 255) * 150:
+            shown = self.note(session, judge, client_beat=60000)[1]
+            if judge in seen:
+                seen[judge].add(shown - total)
+            else:
+                self.assertEqual(shown, total)
+            total = shown
+        self.assertEqual(seen, {4: set(range(20, 31)), 3: set(range(10, 16))})
+
+    def test_beat_cap_and_results(self):
+        session = self.session(13, 2, beat_reward=(30, 30), beat_good=(10, 10), beat_cap=100)
+        shown = [self.note(session, judge)[1] for judge in (4, 4, 3, 4, 4)]
+        self.assertEqual(shown, [30, 60, 70, 100, 100])
+        self.assertEqual(self.note(session, 3, slot=1), (0, 10))
+        results = self.results(session)
+        self.assertEqual(results[0][2], song_rewards(50, 1, 2)[1] + 100)
+        self.assertEqual(results[1][2], song_rewards(10, 2, 2)[1] + 10)
+
+    def test_players_bots_and_rematch_are_independent(self):
+        for humans in (1, 2, 4, 6):
+            session = self.session(13, humans)
+            for slot in session.humans:
+                self.assertEqual([self.note(session, 4, slot)[0] for _ in range(3)], [0, 0, 1])
+            session.finish()
+            session.started = False
+            session.start()
+            self.assertEqual(self.note(session, 4), (0, session.pair_beat[0]))
+            self.assertLessEqual(session.pair_beat[0], 30)
+
+    def test_configuration(self):
+        config = server_config.validate({})
+        names = ("beat_reward_min", "beat_reward_max", "beat_good_min", "beat_good_max", "beat_song_cap")
+        self.assertEqual([config[name] for name in names], [20, 30, 10, 15, 500])
+        config = server_config.validate(server_config.env_overrides({
+            "LR_BEAT_MIN": "1", "LR_BEAT_MAX": "2", "LR_BEAT_BIEN_MIN": "3", "LR_BEAT_BIEN_MAX": "4", "LR_BEAT_TOPE": "900"}))
+        self.assertEqual([config[name] for name in names], [1, 2, 3, 4, 900])
+        # Un server.json de antes, con sus valores escritos, sigue igual.
+        config = server_config.validate({"beat_reward_min": 10, "beat_reward_max": 29})
+        self.assertEqual([config[name] for name in names[:2]], [10, 29])
+        for raw in ({"beat_good_min": 16}, {"beat_good_max": -1}, {"beat_song_cap": 40000}):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                server_config.validate(raw)
+        with self.assertRaises(ValueError):
+            self.session(13, beat_good=(5, 1))
+
+
 class ServerScoreTests(base.ServerTestCase):
     """De extremo a extremo: dos clientes simulados, con la configuracion por defecto (150 %)."""
 

@@ -49,7 +49,9 @@ curl http://127.0.0.1:16103/salud
 | `LR_PANEL_ESCUCHA` | `panel_address` | IP de la puerta (vacía = la de `LR_ESCUCHA`, `0.0.0.0` en el contenedor) |
 | `R2_CUENTAS_URL` (alias `LR_PERMISOS_URL`) | `permisos_url` | URL **interna** del servicio de cuentas del Coordinador (red de Docker; en el compose del Coordinador, `http://cuentas:48195`): quién es GM en el chat (`.bots`) se asigna en el panel y el servidor le pregunta ahí (`GET …/cuentas/interno/permisos/<Eñeños ID>?juego=…`, con la ficha) |
 | `LR_GM_ENENOS` | `gm_enenos` | **solo respaldo del laboratorio local sin Coordinador** (con `R2_CUENTAS_URL` no se usa): Eñeños ID de los GM, separados por coma. Vacío = nadie |
-| `LR_BEAT_MIN`, `LR_BEAT_MAX` | `beat_reward_min`, `beat_reward_max` | Mucho Beat: Beat por cada WOW en Hora Beat, al azar entre los dos (ambos incluidos). Vacías = 10 y 29 |
+| `LR_BEAT_MIN`, `LR_BEAT_MAX` | `beat_reward_min`, `beat_reward_max` | Mucho Beat: Beat por cada WOW, al azar entre los dos (ambos incluidos). Vacías = 20 y 30 |
+| `LR_BEAT_BIEN_MIN`, `LR_BEAT_BIEN_MAX` | `beat_good_min`, `beat_good_max` | Mucho Beat: Beat por cada BIEN. Vacías = 10 y 15 |
+| `LR_BEAT_TOPE` | `beat_song_cap` | Mucho Beat: Beat extra por canción como mucho. Vacía = 500 |
 | `LR_BONO_SUPERPODER` | `power_percent` | % de EXP, Beat o EXP de pareja que da un superpoder durante una canción. Vacía = 100 |
 | `LR_BONO_TOPE_EXP`, `LR_BONO_TOPE_BEAT` | `exp_bonus_cap`, `beat_bonus_cap` | Tope de la suma de porcentajes de bono; los dobladores van después. Vacías = 300 y 150 |
 | `LR_PUNTOS`, `LR_PUNTOS_MODO` | `score_percent`, `score_mode_percent` | Aumento de la puntuación en %: de todos los modos (vacía = 150) y de cada modo (`17:120,30:90`). No cambia la Exp ni el Beat. Detalle en `documentacion/SERVIDOR.md`, «Puntuación» |

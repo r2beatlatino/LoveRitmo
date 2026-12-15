@@ -70,9 +70,13 @@ DEFAULTS = {
     "permisos_url": "",
     # Respaldo solo para el laboratorio local SIN Coordinador: Eñeños ID de los GM. Vacia = nadie.
     "gm_enenos": [],
-    # Mucho Beat (13): Beat por cada WOW en Hora Beat, al azar entre estos dos (ambos incluidos).
-    "beat_reward_min": 10,
-    "beat_reward_max": 29,
+    # Mucho Beat (13): Beat por cada WOW y por cada BIEN, al azar entre los dos valores (ambos incluidos), y tope por
+    # cancion. El tope de los demas modos con Beat propio (15, 21 y 25) es room_runtime.BONUS_BEAT_MAX.
+    "beat_reward_min": 20,
+    "beat_reward_max": 30,
+    "beat_good_min": 10,
+    "beat_good_max": 15,
+    "beat_song_cap": 500,
     # Bonos por objeto (servidor/juego/bonuses.py, documentacion/BONOS.md): % que da un superpoder y tope de la suma
     # de porcentajes de EXP y de Beat. Los dobladores van despues del tope.
     "power_percent": 100,
@@ -113,6 +117,9 @@ ENVIRONMENT = (
     ("LR_GM_ENENOS", "gm_enenos", list),
     ("LR_BEAT_MIN", "beat_reward_min", int),
     ("LR_BEAT_MAX", "beat_reward_max", int),
+    ("LR_BEAT_BIEN_MIN", "beat_good_min", int),
+    ("LR_BEAT_BIEN_MAX", "beat_good_max", int),
+    ("LR_BEAT_TOPE", "beat_song_cap", int),
     ("LR_BONO_SUPERPODER", "power_percent", int),
     ("LR_BONO_TOPE_EXP", "exp_bonus_cap", int),
     ("LR_BONO_TOPE_BEAT", "beat_bonus_cap", int),
@@ -273,6 +280,9 @@ def validate(raw, environ=None):
         _integer(config[field], field, low, high)
     _integer(config["beat_reward_min"], "beat_reward_min (LR_BEAT_MIN)", 0, 1000)
     _integer(config["beat_reward_max"], "beat_reward_max (LR_BEAT_MAX)", 0, 1000)
+    _integer(config["beat_good_min"], "beat_good_min (LR_BEAT_BIEN_MIN)", 0, 1000)
+    _integer(config["beat_good_max"], "beat_good_max (LR_BEAT_BIEN_MAX)", 0, 1000)
+    _integer(config["beat_song_cap"], "beat_song_cap (LR_BEAT_TOPE)", 0, 30000)
     _integer(config["power_percent"], "power_percent (LR_BONO_SUPERPODER)", 0, 1000)
     _integer(config["exp_bonus_cap"], "exp_bonus_cap (LR_BONO_TOPE_EXP)", 0, 1000)
     _integer(config["beat_bonus_cap"], "beat_bonus_cap (LR_BONO_TOPE_BEAT)", 0, 1000)
@@ -281,6 +291,8 @@ def validate(raw, environ=None):
     config["score_mode_percent"], config["score_judge_points"] = points.mode_percent, points.judge_points
     if config["beat_reward_min"] > config["beat_reward_max"]:
         raise ValueError("beat_reward_min (LR_BEAT_MIN) no puede ser mayor que beat_reward_max (LR_BEAT_MAX)")
+    if config["beat_good_min"] > config["beat_good_max"]:
+        raise ValueError("beat_good_min (LR_BEAT_BIEN_MIN) no puede ser mayor que beat_good_max (LR_BEAT_BIEN_MAX)")
     for field in ("allow_registration", "capture_login_layout"):
         if type(config[field]) is not bool:
             raise ValueError(f"{field}: debe ser true o false")

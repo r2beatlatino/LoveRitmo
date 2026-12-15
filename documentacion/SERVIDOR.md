@@ -151,7 +151,9 @@ En la plataforma, el servidor corre en un contenedor Linux armado con `despliegu
   | `LR_PUERTO_PANEL`, `LR_PANEL_ESCUCHA` (y la ficha `R2_CUENTAS_FICHA_INTERNA`) | `panel_port`, `panel_address` |
   | `R2_CUENTAS_URL` o su alias `LR_PERMISOS_URL` (URL interna del servicio de cuentas: a quién preguntarle quién es GM) | `permisos_url` |
   | `LR_GM_ENENOS` (Eñeños ID, separados por coma; solo respaldo del laboratorio sin Coordinador) | `gm_enenos` |
-  | `LR_BEAT_MIN`, `LR_BEAT_MAX` (Beat por cada WOW en la Hora Beat de Mucho Beat, al azar entre los dos; por defecto 10 y 29) | `beat_reward_min`, `beat_reward_max` |
+  | `LR_BEAT_MIN`, `LR_BEAT_MAX` (Beat por cada WOW en Mucho Beat, al azar entre los dos; por defecto 20 y 30) | `beat_reward_min`, `beat_reward_max` |
+  | `LR_BEAT_BIEN_MIN`, `LR_BEAT_BIEN_MAX` (lo mismo por cada BIEN; 10 y 15) | `beat_good_min`, `beat_good_max` |
+  | `LR_BEAT_TOPE` (Beat extra por canción como mucho en Mucho Beat; 500) | `beat_song_cap` |
   | `LR_BONO_SUPERPODER` (% que da un superpoder, 100) | `power_percent` |
   | `LR_BONO_TOPE_EXP`, `LR_BONO_TOPE_BEAT` (tope de la suma de bonos, 300 y 150; ver [BONOS.md](BONOS.md)) | `exp_bonus_cap`, `beat_bonus_cap` |
   | `LR_PUNTOS` (aumento de la puntuación en %, 150) y `LR_PUNTOS_MODO` (por modo: `17:120,30:90`); ver «Puntuación» | `score_percent`, `score_mode_percent` |
@@ -277,7 +279,7 @@ Hecho:
 - Más modos (análisis en `analisis/modos/`):
   - Batalla en equipos (2) y Trampas en equipo (7): el 135 ya no sale corrido un byte (el 134 lleva un byte de combo que el 135 no tiene; antes el carril y el juicio llegaban con basura y podía cerrar el juego) y en el 7 lleva la marca de trampa.
   - Equipos rojo y azul también en Batalla de puntaje (12), Baile 1:1 (16), Escalera del destino (21, como mucho 4 por equipo), Batalla Fam (22) y Equipo Pang Pang (25).
-  - Marcador (el 187 con el puesto y el total) en Sin parar (17 y 18: el 17 llega ya con su x1/x2/x3 por ronda; al 18 el servidor le aplica el x3 que el cliente muestra y no calcula; el combo máximo se guarda por jugador), Mucho Beat (13: cada WOW con Hora Beat da un Beat al azar entre `beat_reward_min` y `beat_reward_max`, 10 y 29 por defecto; lo decide el servidor y va sumado al 81, con el tope `BONUS_BEAT_MAX`), La rebelión de Rodolfo (20: los bots contestan al fin de compás de los humanos), Escalera del destino (21, sin la escalera) y Revientate bomba (4: 153 → 154, sin la bomba).
+  - Marcador (el 187 con el puesto y el total) en Sin parar (17 y 18: el 17 llega ya con su x1/x2/x3 por ronda; al 18 el servidor le aplica el x3 que el cliente muestra y no calcula; el combo máximo se guarda por jugador), Mucho Beat (13: cada WOW da un Beat al azar entre `beat_reward_min` y `beat_reward_max`, 20 y 30 por defecto, y cada BIEN entre `beat_good_min` y `beat_good_max`, 10 y 15, en Hora Beat o fuera de ella; lo decide el servidor y va sumado al 81, con el tope `beat_song_cap`. La barra se llena con el tercer WOW aunque haya otros juicios en medio, como la dibuja el cliente, y Hora Beat empieza en esa misma nota), La rebelión de Rodolfo (20: los bots contestan al fin de compás de los humanos), Escalera del destino (21, sin la escalera) y Revientate bomba (4: 153 → 154, sin la bomba).
   - Batalla Fam (22): ya no se congela al empezar (la canción solo arranca con el 187 sub 2 cuando todos están listos). Cada ronda la gana el equipo con más puntos y la partida quien llega a 2 victorias (regla propia).
   - Segunda tanda (las reglas marcadas como propias no vienen en el juego y se ajustan en `room_runtime.py`):
     - Torneo de batalla (27): un rival simulado por el servidor saca un juicio por nota (WOW 40 %, Cool 30 %, Normal 18 %, Bad 8 %, Miss 4 %) y suma una parte de la media del jugador; la barra de 0 a 100 se mueve según la diferencia de juicios, sin KO.
