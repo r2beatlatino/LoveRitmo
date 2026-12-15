@@ -33,6 +33,10 @@ CS_REQ_BAN, SC_LEAVE_ROOM, LEAVE_KICKED = 108, 31, 2
 CS_DUAL_EMOTION, SC_DUAL_EMOTION_ASK, CS_DUAL_EMOTION_ANSWER, SC_DUAL_EMOTION_RESULT = 58, 59, 60, 61
 CS_MULTI_EMOTION, SC_MULTI_EMOTION = 66, 67
 EMOTION_NOT_FOUND, EMOTION_WATCHER = 3, 4
+# Arranque de la cancion: cada cliente manda al terminar de cargar su latencia de ida en ms (45, 0x00858896) y no
+# empieza hasta recibir el 46 (OnRecv_EndSync, 0x0085956d) con un uint32 de ms; entonces espera ese valor menos su
+# propia latencia (0x0087f5e7). Con la latencia mas alta de la sala, mandada a todos a la vez, suena igual para todos.
+CS_SEND_LATENCY, SC_LATENCY = 45, 46
 CS_ROOMLIST_LISTEN = 91
 CS_ROOMLIST_STOP = 92
 SC_ROOMLIST_STOP = 93
@@ -59,6 +63,10 @@ LIST_SLOTS = 8
 MAX_ROOMS = 999
 SEND_TIMEOUT_S = 2.0
 FINISH_GRACE_S = 15.0
+# Desde el primer jugador que termino de cargar se espera a los demas como mucho este tiempo; el que falte empieza
+# solo, en cuanto cargue. El tope de latencia evita que un valor absurdo retrase a toda la sala (reglas propias).
+START_WAIT_S = 20.0
+MAX_START_LATENCY_MS = 1000
 # Titulo arriba (14): tras el primer fin de votacion se espera a los demas como mucho este tiempo (regla propia;
 # los clientes que ya terminaron esperan el 187 sub 4 en su pantalla de votacion).
 TITLE_VOTE_GRACE_S = 6.0
@@ -149,6 +157,10 @@ class Room:
         self.finish_task = None
         # Envia las jugadas de los modos 15/19 cuyo compañero no respondio a tiempo.
         self.pair_task = None
+        # Arranque comun de la cancion: cuenta -> latencia de quien ya cargo, si la cancion ya empezo y el plazo.
+        self.start_waiting = {}
+        self.song_live = False
+        self.start_task = None
         # Ultimo juicio de cada jugador: los resultados esperan a quien sigue jugando.
         self.activity = {}
         self.event = event or (lambda *args, **kwargs: None)
@@ -407,6 +419,7 @@ class Room:
         if seat is None:
             return []
         was_master = self.is_master(seat)
+        self.start_waiting.pop(account, None)
         if seat.group == 1:
             del self.watchers[seat.slot]
             if not self.members():
@@ -437,6 +450,7 @@ class Room:
                 self.finished.clear()
                 self.activity.clear()
                 self.cancel_finish_timer()
+                self.reset_start()
             promoted = self.move(self.watchers[min(self.watchers)], seat.slot)
         # SC_BROADCAST_LEAVE_ROOM (0x00542cf9): plaza y bloque de 8 plazas (siempre 0 en salas normales).
         packets = [(SC_BROADCAST_LEAVE_ROOM, bytes((seat.slot, 0))),
@@ -452,10 +466,14 @@ class Room:
         if self.session.started and self.finished and set(self.seats) <= self.finished:
             # Quien salio era el ultimo que faltaba por terminar la cancion.
             self.finish_task = asyncio.create_task(self.publish_results())
+        if self.start_ready():
+            # Quien salio era el ultimo que faltaba por cargar: los demas empiezan ya.
+            self.cancel_start_timer()
+            self.start_task = asyncio.create_task(self.release_start())
         return packets
 
     def close(self):
-        for task in (self.bot_task, self.finish_task, self.pair_task, self.lucky_task):
+        for task in (self.bot_task, self.finish_task, self.pair_task, self.lucky_task, self.start_task):
             if task is not None and task is not asyncio.current_task():
                 task.cancel()
 
@@ -480,6 +498,7 @@ class Room:
             self.finished.clear()
             self.activity.clear()
             self.cancel_finish_timer()
+            self.reset_start()
         if identifier == 42 and not self.session.started:
             if not self.seats and not self.session.bots:
                 await self.deliver([seat], [(43, b"\x02")])
@@ -488,6 +507,9 @@ class Room:
             gone = self.lucky.vanish()
             if gone is not None:
                 await self.deliver(self.members(), [gone])
+        if identifier == CS_SEND_LATENCY and len(body) == 4 and self.session.started:
+            await self.sync_start(seat, struct.unpack("<I", body)[0])
+            return True
         if seat.group == 1 and not (self.is_master(seat) and identifier in (38, 42, 68, CS_REQ_SLOT, CS_REQ_BAN, CS_REQ_MASTERPOWER, CS_REQ_MONSTERHUNT)):
             return await self.handle_watcher(seat, identifier, body)
         if identifier == CS_TOGGLE_PLAYER_WATCHER and not body:
@@ -574,6 +596,9 @@ class Room:
             self.title_task = asyncio.create_task(self._close_title_later(self.session.mode_state))
         if identifier in SCORES:
             self.note_activity(seat.slot)
+        if identifier == 42:
+            # Antes de repartir el 44: el 45 de quien cargue primero puede llegar mientras se manda.
+            self.reset_start()
         if identifier == 42 and replies == [(43, b"\x02")]:
             # No se pudo empezar (sin cancion o parejas incompletas): solo lo ve quien pulso empezar.
             await self.deliver([seat], replies)
@@ -905,6 +930,50 @@ class Room:
             return True
         return False
 
+    # --- arranque comun de la cancion --------------------------------------------------------------
+    async def sync_start(self, seat, latency):
+        """45 de quien termino de cargar: el 46 sale para todos a la vez cuando ya estan todos los jugadores."""
+        if self.song_live:
+            # Llego despues del arranque: con su propia latencia el cliente empieza en el acto.
+            await self.deliver([seat], [(SC_LATENCY, struct.pack("<I", latency))])
+            return
+        self.start_waiting[seat.account] = latency
+        if self.start_ready():
+            await self.release_start()
+        elif self.start_task is None or self.start_task.done():
+            self.start_task = asyncio.create_task(self._start_later())
+
+    def start_ready(self):
+        # Los espectadores esperan a los jugadores, pero nadie espera a un espectador.
+        return (self.session.started and not self.song_live and bool(self.seats)
+                and all(seat.account in self.start_waiting for seat in self.seats.values()))
+
+    async def release_start(self):
+        if self.song_live or not self.start_waiting or not self.session.started:
+            return
+        self.song_live = True
+        self.cancel_start_timer()
+        waiting, self.start_waiting = self.start_waiting, {}
+        lead = min(max(waiting.values()), MAX_START_LATENCY_MS)
+        self.session.song_started(lead / 1000)
+        missing = [seat.account for seat in self.seats.values() if seat.account not in waiting]
+        await self.deliver([seat for seat in self.members() if seat.account in waiting], [(SC_LATENCY, struct.pack("<I", lead))])
+        self.event("room_song_started", room_id=self.id, lead_ms=lead, latencies_ms=waiting, missing=missing)
+
+    async def _start_later(self):
+        await asyncio.sleep(START_WAIT_S)
+        await self.release_start()
+
+    def cancel_start_timer(self):
+        if self.start_task is not None and self.start_task is not asyncio.current_task():
+            self.start_task.cancel()
+        self.start_task = None
+
+    def reset_start(self):
+        self.song_live = False
+        self.start_waiting = {}
+        self.cancel_start_timer()
+
     def note_activity(self, slot):
         self.activity[slot] = asyncio.get_running_loop().time()
 
@@ -927,6 +996,7 @@ class Room:
         result = self.session.finish()
         self.finished.clear()
         self.cancel_finish_timer()
+        self.reset_start()
         self.event("room_results", room_id=self.id, players=len(self.seats), song=self.session.song_id)
         extras = self._apply_title_award(self.session.result_extras)
         await self.deliver(self.members(), extras + [(81, result)])
