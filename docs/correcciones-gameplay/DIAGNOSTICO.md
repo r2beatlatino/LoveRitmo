@@ -49,8 +49,9 @@ Ver [SISTEMA-COMBOS.md](SISTEMA-COMBOS.md).
 - El servidor aceptaba el 42 sin mirar a nadie.
 
 ## 10. Bomba (4)
-**Causa raíz no encontrada.** Comprobado y descartado:
-- 151 y 154 cuadran byte a byte con sus receptores (R 0x87e1dc, 0x87dcaa). El portador y el anterior no se usan como índice sin comprobar nulo.
+**Causa raíz encontrada después** ([reparacion-2/bomba.md](reparacion-2/bomba.md)): el 151 salía con 8 bytes y el cliente
+exige 7 (R 0x6b22b6). Lo que decía aquí, que el 151 cuadraba byte a byte, era falso. De la primera revisión:
+- El 154 cuadra con su receptor (R 0x87dcaa). El portador y el anterior no se usan como índice sin comprobar nulo.
 - Ninguna excepción del servidor en 180 partidas simuladas (2, 4 y 6 puestos, salidas a mitad, 149 repetidos) ni en una por red.
 - En los registros guardados no hay ninguna partida de este modo ni ningún corte hecho por el servidor.
 

@@ -30,7 +30,7 @@
 
 Los clientes simulados siguen lo leído en el ejecutable: si esa lectura tiene un error, la prueba también lo tiene.
 
-Las partidas enteras del modo Bomba pasan también **sin** los arreglos: no reproducen el cierre denunciado.
+Las partidas enteras del modo Bomba pasan también **sin** los arreglos: no reproducen el cierre denunciado, porque sus clientes no comprobaban el largo de los paquetes. Lo reproduce `test_reparacion2_bomba.py` ([reparacion-2/bomba.md](reparacion-2/bomba.md)).
 
 ## Qué mirar dentro del juego
 Nada de esto se ha visto todavía en pantalla.

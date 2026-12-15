@@ -1889,9 +1889,10 @@ class RoomSession:
         return next((s for s in humans if s > slot), humans[0])
 
     def bomb_give(self, slot, previous):
-        # 151 (0x0087e1dc): portador | anterior (0xFF = ninguno) | 0 | 5 bytes sin uso.
+        # 151 (0x0087e1dc): portador | anterior (0xFF = ninguno) | 0 | u32 sin uso. Son 7 bytes exactos (0x006b22bc):
+        # con otro largo el cliente corta la conexion (PE_BADSIZE, 0x006aefe9).
         self.mode_state.update(carrier=slot, since=time.monotonic(), exploded=None)
-        return [(151, bytes((slot, previous if previous in self.humans else 0xFF, 0)) + bytes(5))]
+        return [(151, bytes((slot, previous if previous in self.humans else 0xFF, 0)) + bytes(4))]
 
     def bomb_step(self, slot, judge):
         """Quien lleva la bomba. Con un WOW la pasa al siguiente; con otro juicio el cliente ya la ve

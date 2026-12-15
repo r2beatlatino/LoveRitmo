@@ -1167,7 +1167,7 @@ class RoomTests(LobbyTests):
             cases[mode].insert(0, (note, [(187, note[:3] + b"\0" + struct.pack("<I", 10) + note[7:18])]))
         bomb = struct.pack("<IHHHBf", 70, 1, 2, 3, 4, 0.5)
         # La primera nota del 4 tambien saca la bomba (151) para el primer jugador.
-        cases[4] = [(None, [(154, b"\0" + struct.pack("<I", 70) + bomb[4:]), (151, bytes((0, 0xFF, 0)) + bytes(5))])]
+        cases[4] = [(None, [(154, b"\0" + struct.pack("<I", 70) + bomb[4:]), (151, bytes((0, 0xFF, 0)) + bytes(4))])]
         for mode, steps in cases.items():
             await alice.send(25, create_room_body(mode=mode))
             await drain(alice)
@@ -2101,11 +2101,11 @@ class RoomTests(LobbyTests):
         await alice.send(153, note(100, 3))
         packets = [await bob.receive(), await bob.receive()]
         self.assertEqual([i for i, _ in packets], [154, 151])
-        self.assertEqual(packets[1][1], bytes((0, 0xFF, 0)) + bytes(5))
+        self.assertEqual(packets[1][1], bytes((0, 0xFF, 0)) + bytes(4))
         # Alicia lleva la bomba y hace WOW: pasa a Roberto.
         await alice.send(153, note(100, 4))
         packets = [await bob.receive(), await bob.receive()]
-        self.assertEqual(packets[1], (151, bytes((1, 0, 0)) + bytes(5)))
+        self.assertEqual(packets[1], (151, bytes((1, 0, 0)) + bytes(4)))
         await drain(alice)
         # Roberto falla con la bomba: explota y pierde el 20 %.
         await bob.send(153, note(500, 2))
@@ -2116,7 +2116,7 @@ class RoomTests(LobbyTests):
         await bob.send(149, b"")
         await alice.send(149, b"")
         for client in (alice, bob):
-            self.assertEqual(await drain(client), [(151, bytes((0, 1, 0)) + bytes(5))])
+            self.assertEqual(await drain(client), [(151, bytes((0, 1, 0)) + bytes(4))])
         alice.close()
         bob.close()
 

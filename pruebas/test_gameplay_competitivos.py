@@ -669,7 +669,7 @@ class ClienteBomba:
                     if slot == self.carrier and judge != WOW:
                         self.explosions += 1
             else:
-                assert (identifier, len(body), body[3:]) == (151, 8, bytes(5)), identifier
+                assert (identifier, len(body), body[3:]) == (151, 7, bytes(4)), identifier
                 assert body[0] in self.slots and (body[1] in self.slots or body[1] == 0xFF)
                 self.carrier = body[0]
                 self.passes.append(body[0])
