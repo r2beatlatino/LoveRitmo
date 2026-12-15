@@ -47,7 +47,9 @@ FIGHT_NOTES = 30         # Baile 1:1 (16): notas del luchador que dura cada pele
 # Sin parar (17) y Sin parar de locura (18), CGameController_Classic: los puntos de cada nota pasan por la
 # regla del modo (0x0086d9ec). La del 17 (5) es puntos * (ronda + 1) (0x009030b7): el 186 ya llega con x1/x2/x3.
 # La del 18 (6) los deja igual (0x009030b0) aunque el 18 dibuja siempre "x3" (0x008a75fa), y su contador propio
-# solo cambia con el total del 187 (0x008a8664): el x3 lo pone el servidor (inferido).
+# solo cambia con el total del 187 (0x008a8664): el x3 lo pone el servidor (inferido). Sobre cada flecha el cliente
+# dibuja sus puntos seguidos de "x3" (0x008a6dbc, 0x00779533), igual que en el 17, donde si los multiplica. En el 17
+# el bono de combo queda fuera del multiplicador (se suma despues, 0x00903216); en el 18 llega junto y va dentro.
 NONSTOP_FACTOR = {17: 1, 18: 3}
 ROUND_TOTAL = 4
 ROUND_RATES = (30, 30, 40, 40)
