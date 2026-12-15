@@ -807,18 +807,20 @@ class RoomTests(LobbyTests):
             real_handle = rooms.Room.handle
 
             async def handle(room, seat, identifier, body):
-                if identifier != 42 or room.session.started:
+                if identifier != 42 or not room.is_master(seat):
                     return await real_handle(room, seat, identifier, body)
+                match, away = room.session.match_id, [(other, other.away) for other in room.members()]
                 for other in room.members():
                     other.away = rooms.PRESENT
                     other.ready = other.group == 0 and not room.is_master(other)
                 room.session.song_drawn = True
-                done = await real_handle(room, seat, identifier, body)
-                if not room.session.started:
-                    # No empezo por otra cosa (parejas a medias...): nadie queda listo, para poder cambiar de equipo.
-                    for other in room.members():
-                        other.ready = False
-                return done
+                try:
+                    return await real_handle(room, seat, identifier, body)
+                finally:
+                    if room.session.match_id == match:
+                        # No empezo por otra cosa (parejas a medias, partida en curso...): todo como estaba.
+                        for other, place in away:
+                            other.ready, other.away = False, place
             patches.append(mock.patch.object(rooms.Room, "handle", handle))
         for patch in patches:
             patch.start()

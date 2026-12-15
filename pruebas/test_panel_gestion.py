@@ -164,9 +164,11 @@ class PersonasTests(PanelTestCase):
                          (self.alice, "Alicia", ALICE_EID, False, False))
         campos = {c["nombre"]: c["valor"] for c in ficha["campos"]}
         self.assertEqual((campos["Nivel"], campos["Pareja"], campos["Fam"]), (1, "-", "-"))
-        self.assertIn("Pelo 1", campos["Ropa puesta"])
+        # Con las tablas del juego, 1..5 no son prendas de su ranura y sale la ropa de fabrica.
+        puesta = self.server.characters.current_appearance(self.alice)
+        self.assertIn(f"Pelo {puesta[0]}", campos["Ropa puesta"])
         self.assertEqual(ficha["monedas"], {"cash": 0, "bonus_cash": 0, "beat": 0, "points": 0, "hearts": 0, "exp": 0})
-        self.assertEqual(ficha["apariencia"]["prendas"][4], {"parte": "Zapatos", "id": 5})
+        self.assertEqual(ficha["apariencia"]["prendas"][4], {"parte": "Zapatos", "id": puesta[4]})
         self.assertEqual(ficha["movimientos"], [])
         # Sin contraseñas, hashes ni usuarios en la respuesta.
         texto = json.dumps(ficha)
@@ -570,6 +572,8 @@ class BotsTests(BotsTestCase):
         self.assertEqual((await self.post("bots", {"sala": 1, "cantidad": 2}))[0], 409)
         room.session.mode = 1
         # En plena partida no se tocan.
+        await bob.send(40, b"\x01")   # sin todos listos, el 42 se rechaza
+        await base.drain(bob)
         await alice.send(42, b"")
         await base.drain(alice)
         status, error = await self.post("bots", {"sala": 1, "cantidad": 0})
