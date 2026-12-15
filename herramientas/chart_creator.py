@@ -1228,6 +1228,73 @@ def save_chart_to_overlay(
     return {"mode": "updated", "id": sid, "filename": new_fn, "bars": len(bars), "backup": str(backup) if backup else None}
 
 
+PROJECT_META_TYPES = {
+    "id": int, "title": str, "singer": str, "difficulty": int, "bpm": float,
+    "start_delay": float, "second": float, "filename": str, "sound_source_sn": int,
+}
+# Campo del bloque -> valor si falta (None: obligatorio).
+PROJECT_BAR_FIELDS = {
+    "length": None, "key_pattern": None, "m1": None, "m2": 0, "key_sound": 0,
+    "dance": 501, "dance_ok": 601, "dance_fail": 201, "mcam": 0, "dcam": 0,
+}
+
+
+def parse_project_doc(doc) -> tuple[dict, list[dict]]:
+    """Valida un proyecto .json del creador y devuelve (meta, bloques) normalizados.
+
+    Lanza ValueError con un mensaje legible si falta algo o un valor esta fuera de rango (por ejemplo un
+    MissionID mayor que 625), en vez de dejar que falle despues al dibujar."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("meta"), dict) or not isinstance(doc.get("bars"), list):
+        raise ValueError("El proyecto debe tener 'meta' (objeto) y 'bars' (lista de bloques).")
+    m = doc["meta"]
+    missing = [k for k in PROJECT_META_TYPES if k not in m]
+    if missing:
+        raise ValueError(f"Faltan datos en 'meta': {', '.join(missing)}.")
+    meta: dict = {}
+    for key, typ in PROJECT_META_TYPES.items():
+        try:
+            if typ is str and not isinstance(m[key], str):
+                raise TypeError
+            meta[key] = typ(m[key])
+        except (TypeError, ValueError):
+            raise ValueError(f"'meta.{key}' no es valido: {m[key]!r}.") from None
+    if meta["bpm"] <= 0:
+        raise ValueError("El BPM debe ser mayor a 0.")
+    if not doc["bars"]:
+        raise ValueError("El proyecto no tiene bloques.")
+    bars: list[dict] = []
+    for idx, raw in enumerate(doc["bars"], 1):
+        if not isinstance(raw, dict):
+            raise ValueError(f"El bloque {idx} no es un objeto.")
+        bar: dict = {}
+        for key, default in PROJECT_BAR_FIELDS.items():
+            if key not in raw and default is None:
+                raise ValueError(f"Al bloque {idx} le falta '{key}'.")
+            val = raw.get(key, default)
+            if isinstance(val, bool) or not isinstance(val, (int, float, str)):
+                raise ValueError(f"Bloque {idx}: '{key}' no es un numero: {val!r}.")
+            try:
+                bar[key] = int(val)
+            except ValueError:
+                raise ValueError(f"Bloque {idx}: '{key}' no es un numero: {val!r}.") from None
+        if bar["length"] < 1:
+            raise ValueError(f"Bloque {idx}: 'length' debe ser al menos 1.")
+        if not 1 <= bar["key_pattern"] <= 4:
+            raise ValueError(f"Bloque {idx}: 'key_pattern' debe estar entre 1 y 4.")
+        for key in ("m1", "m2"):
+            if not 0 <= bar[key] <= MISSION_MAX_ID:
+                raise ValueError(f"Bloque {idx}: '{key}' debe estar entre 0 y {MISSION_MAX_ID} (es {bar[key]}).")
+        arrows = raw.get("arrows")
+        # Flechas grabadas: se conservan solo si tienen la forma que espera la vista previa.
+        if (
+            isinstance(arrows, list) and len(arrows) == 4
+            and all(isinstance(slot, list) and all(isinstance(c, int) and 1 <= c <= 8 for c in slot) for slot in arrows)
+        ):
+            bar["arrows"] = [list(slot) for slot in arrows]
+        bars.append(bar)
+    return meta, bars
+
+
 def export_chart_zip(
     dest_zip: Path,
     server_root: Path,
@@ -2742,8 +2809,11 @@ def launch_gui(initial_server: Path | None = None) -> int:
         src = filedialog.askopenfilename(title="Abrir proyecto de chart", filetypes=[("Proyecto JSON", "*.json")])
         if not src:
             return
-        doc = json.loads(Path(src).read_text(encoding="utf-8"))
-        m = doc["meta"]
+        try:
+            m, bars = parse_project_doc(json.loads(Path(src).read_text(encoding="utf-8")))
+        except (OSError, ValueError) as err:  # json.JSONDecodeError es un ValueError
+            messagebox.showerror("Proyecto inválido", f"No se pudo abrir {Path(src).name}:\n{err}")
+            return
         id_var.set(str(m["id"]))
         title_var.set(m["title"])
         singer_var.set(m["singer"])
@@ -2753,7 +2823,7 @@ def launch_gui(initial_server: Path | None = None) -> int:
         sec_var.set(str(m["second"]))
         file_var.set(m["filename"])
         sn_var.set(str(m["sound_source_sn"]))
-        state["bars"] = doc["bars"]
+        state["bars"] = bars
         state["selected_bar"] = 0
         refresh_tree()
         load_selected_bar_to_editor()

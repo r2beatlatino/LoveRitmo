@@ -355,5 +355,42 @@ class ImportLovespaceTests(SyntheticServerTest):
         self.assertFalse((self.overlay / "Sound/BKG/bpm_malo.snb").exists())
 
 
+class ProjectJsonTests(unittest.TestCase):
+    """Hallazgo 7: un proyecto .json invalido se rechaza con un mensaje en vez de romper el redibujado."""
+
+    def test_valid_project_roundtrip(self):
+        bar = dict(BARS[0], arrows=[[1, 2], [3], [4, 1], [2, 3]])
+        doc = json.loads(json.dumps({"meta": chart_meta(5001, "Tema", "tema"), "bars": [bar, BARS[1]]}))
+        meta, bars = cc.parse_project_doc(doc)
+        self.assertEqual(meta, chart_meta(5001, "Tema", "tema"))
+        self.assertEqual(bars[0]["arrows"], [[1, 2], [3], [4, 1], [2, 3]])
+        self.assertEqual([b["m1"] for b in bars], [b["m1"] for b in BARS])
+        self.assertEqual(cc.compute_bar_times(bars, meta["bpm"], meta["start_delay"])[0][0], 2.0)
+
+    def test_invalid_projects_raise_value_error(self):
+        good = {"meta": chart_meta(5001, "Tema", "tema"), "bars": [dict(BARS[0])]}
+        broken = [
+            [],
+            {"meta": good["meta"]},
+            {"meta": {k: v for k, v in good["meta"].items() if k != "bpm"}, "bars": good["bars"]},
+            {"meta": dict(good["meta"], bpm=0), "bars": good["bars"]},
+            {"meta": dict(good["meta"], id="abc"), "bars": good["bars"]},
+            {"meta": good["meta"], "bars": []},
+            {"meta": good["meta"], "bars": [dict(BARS[0], m1=700)]},
+            {"meta": good["meta"], "bars": [dict(BARS[0], key_pattern=9)]},
+            {"meta": good["meta"], "bars": [{k: v for k, v in BARS[0].items() if k != "length"}]},
+            {"meta": good["meta"], "bars": [dict(BARS[0], m2="x")]},
+        ]
+        for doc in broken:
+            with self.subTest(doc=doc), self.assertRaises(ValueError):
+                cc.parse_project_doc(doc)
+
+    def test_malformed_recorded_arrows_are_dropped(self):
+        doc = {"meta": chart_meta(5001, "Tema", "tema"), "bars": [dict(BARS[0], arrows=[[1], "x"])]}
+        _, bars = cc.parse_project_doc(doc)
+        self.assertNotIn("arrows", bars[0])
+        cc.sample_bar_arrows(bars[0])
+
+
 if __name__ == "__main__":
     unittest.main()
