@@ -19,6 +19,11 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Archivar un personaje desde el launcher: desaparece de la lista, la ranura queda vacía y el nombre se
   puede usar con otro personaje. Restaurarlo desde el panel lo devuelve con su ropa, monedas y amigos.
 
+### Arranque en ventana ([PANTALLA_LIBRE.md](PANTALLA_LIBRE.md#siempre-arranca-en-ventana))
+- [ ] Con la pantalla completa guardada en las opciones del juego, cerrar y volver a abrir: abre en ventana, sin
+      «Failed creating the Direct3D device.». Lo mismo con `UISetting.dat` renombrado.
+- [ ] Desde las opciones, pasar a pantalla completa y volver a ventana.
+
 ### Bonos ([BONOS.md](BONOS.md))
 - [ ] Comprar «Dobla tu EXP»: el inventario muestra 100 usos. Tras una canción de más de 30 s, la EXP sale doble y al
   volver a la sala quedan 99.

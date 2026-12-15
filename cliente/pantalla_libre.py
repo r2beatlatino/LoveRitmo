@@ -18,7 +18,8 @@ cada vez que se crea o se reinicia el dispositivo. No hay ninguna constante por 
   C10 enteros de interfaz (centrados y anclas) en 1024x768.
   C11 pasada de la onda de la barra con la camara 2D en 1024x768.
   C12 intro 3D de la partida estirada a toda la pantalla.
-  C0  el backbuffer ya no se fuerza a 1024x768 (y la ventana inicial puede tener otro tamano).
+  C0  el backbuffer ya no se fuerza a 1024x768 (y la ventana inicial puede tener otro tamano). El primer
+      dispositivo se crea siempre en ventana: el tamano pedido puede no ser un modo del monitor.
   + esconder paneles de interfaz estacionados fuera de la caja 4:3 (antes invisibles, ahora en los costados).
 """
 import json
@@ -378,6 +379,10 @@ def install(source, window=None, section_rva=None):
     # C0
     put(0x96BD72, 'c7461000040000', b'')
     put(0x96BD79, 'c7461400030000', b'')
+    # El primer dispositivo, siempre en ventana. El original lee aqui UISetting.dat (0x96bd00) y pisa Windowed cuando
+    # DXUT ya valido el tamano para ventana: sin el archivo o con la opcion guardada queda en pantalla completa con un
+    # tamano que puede no ser un modo del monitor ('Failed creating the Direct3D device.'). mov eax, 1.
+    put(0x96BD82, 'e879ffffff', bytes.fromhex('b801000000'))
     if window:
         w, h = window
         put(0x6AEF3C, '6800030000', b'\x68' + struct.pack('<I', int(h)))
