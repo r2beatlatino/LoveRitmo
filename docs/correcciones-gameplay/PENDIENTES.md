@@ -22,7 +22,7 @@ La causa del cierre no está encontrada y el problema **no se da por resuelto**.
 1. ¿Se acepta que el contador propio no muestre el 150 %, o se baja el aumento en esos modos?
 2. ¿«Puntuación de pareja» es el modo 15 (Parejas al ataque), que es el corregido, o el 3?
 3. Escenario: ¿los 6 WOW son sumados entre los dos (así está) o 6 cada uno?
-4. Modo Beat: ¿se mantiene el tope de 500 por canción? Con los valores nuevos se alcanza con 20 WOW.
+4. Modo Beat: ¿se mantiene el tope de 500 por canción? Con los valores nuevos se alcanza con 20 WOW en Hora Beat.
 5. Monstruo: ¿sirven los 50 a 300 Beat por carta, y la vida y el daño elegidos?
 
 ## Por confirmar

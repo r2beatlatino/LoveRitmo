@@ -1158,9 +1158,10 @@ class RoomTests(LobbyTests):
             21: [(struct.pack("<HBB5B", 21, 2, 0, 1, 2, 3, 4, 5)[:8], [(187, struct.pack("<HBB", 21, 2, 0))])],
         }
         beat = struct.pack("<HBIHHHBfH", 13, 2, 200, 1, 2, 3, 4, 0.5, 30)
-        # El WOW da el Beat del servidor (aqui fijo en 25): el 30 que dice el cliente no cuenta.
+        # En Hora Beat (desde el 4.º WOW) cada WOW da el Beat del servidor (aqui fijo en 25): el 30 del cliente no cuenta.
         self.server.config["beat_reward_min"] = self.server.config["beat_reward_max"] = 25
-        cases[13].append((beat, [(187, struct.pack("<HBBI", 13, 2, 0, 200) + beat[7:18] + b"\0" + struct.pack("<H", 25))]))
+        for number, (beat_time, total) in enumerate(((0, 0), (0, 0), (1, 0), (1, 25)), 1):
+            cases[13].append((beat, [(187, struct.pack("<HBBI", 13, 2, 0, 200 * number) + beat[7:18] + struct.pack("<BH", beat_time, total))]))
         for mode in (20, 21):
             note = struct.pack("<HBIHhHBf", mode, 1 if mode == 20 else 5, 10, 0, -1, 5, 4, 0.5)
             cases[mode].insert(0, (note, [(187, note[:3] + b"\0" + struct.pack("<I", 10) + note[7:18])]))
@@ -1352,15 +1353,15 @@ class RoomTests(LobbyTests):
         self.assertEqual((room_runtime.BEAT_REWARD_MIN, room_runtime.BEAT_REWARD_MAX), (20, 30))
         session = self.mucho_beat_session()
         self.assertEqual(session.beat_reward, (20, 30))
-        # Cada WOW suma un valor entre 20 y 30, tambien antes de Hora Beat y diga lo que diga el cliente; el
-        # acumulado va en el 187 (el cliente lo asigna).
+        # Cada WOW jugado en Hora Beat suma un valor entre 20 y 30, diga lo que diga el cliente; los tres que llenan
+        # la barra, nada. El acumulado va en el 187 (el cliente lo asigna).
         total = 0
         for step in range(15):
             beat_time, shown = self.mucho_beat_note(session, 4, client_beat=7)
             self.assertEqual(beat_time, int(step >= 2))
-            self.assertTrue(20 <= shown - total <= 30, shown - total)
+            self.assertTrue(20 <= shown - total <= 30 if step >= 3 else shown == 0, shown - total)
             total = shown
-        # El juicio sin nota (255) no suma; otro juicio corta Hora Beat y tampoco suma.
+        # El juicio sin nota (255) no suma; otro juicio corta Hora Beat (el BIEN de esta sesion da 0).
         self.assertEqual(self.mucho_beat_note(session, 255), (1, total))
         self.assertEqual(self.mucho_beat_note(session, 3), (0, total))
         # El 81 lleva el Beat juntado, con el tope de siempre.
@@ -1372,6 +1373,7 @@ class RoomTests(LobbyTests):
         session = self.mucho_beat_session((10, 29))
         # Semilla fija: sin ella, la prueba de chi cuadrado a p = 0.001 falla por azar 1 de cada 1000 veces.
         session.rng = random.Random(20261214)
+        session.mode_state["beat_time"][0] = 1   # solo se gana en Hora Beat
         counts = {}
         for _ in range(10000):
             gained = session.bpp_add_beat(0, 4)
@@ -1389,7 +1391,7 @@ class RoomTests(LobbyTests):
     def test_mucho_beat_reward_is_configurable(self):
         from servidor.comun import server_config
         session = self.mucho_beat_session((3, 3))
-        for _ in range(3):
+        for _ in range(6):   # tres llenan la barra y tres suman
             beat_time, shown = self.mucho_beat_note(session, 4)
         self.assertEqual((beat_time, shown), (1, 9))
         with self.assertRaises(ValueError):

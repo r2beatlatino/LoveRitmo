@@ -381,31 +381,32 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
                 self.assertEqual((pid, len(resp)), (187, 22))
                 return resp[19], struct.unpack_from("<H", resp, 20)[0]
 
-            # El tercer WOW activa Hora Beat de inmediato; cada WOW suma Beat en el HUD incluso jugando solo
-            self.assertEqual(send_phrase(4), (0, 1))
-            self.assertEqual(send_phrase(4), (0, 2))
-            self.assertEqual(send_phrase(4), (1, 3))
-            self.assertEqual(send_phrase(4), (1, 4))
-            self.assertEqual(send_phrase(255), (1, 4))  # progreso/heartbeat no rompe ni suma
+            # El tercer WOW activa Hora Beat de inmediato; desde ahi cada WOW suma Beat en el HUD incluso jugando solo
+            self.assertEqual(send_phrase(4), (0, 0))
+            self.assertEqual(send_phrase(4), (0, 0))
+            self.assertEqual(send_phrase(4), (1, 0))
+            self.assertEqual(send_phrase(4), (1, 1))
+            self.assertEqual(send_phrase(255), (1, 1))  # progreso/heartbeat no rompe ni suma
 
             # Un juicio del bot en tick_bots (slot!=0) no debe romper la Hora Beat del jugador humano
             session.bot_clock = 0.0
             with mock.patch.object(session.rng, "choices", return_value=[3]):
                 bot_pkts = session.tick_bots(now=4.5)
             self.assertTrue(bot_pkts)
-            self.assertEqual(send_phrase(4, slot=0), (1, 5))
+            self.assertEqual(send_phrase(4, slot=0), (1, 2))
 
             # Cualquier juicio distinto de WOW (Bien=3) corta Hora Beat al instante y exige otros 3 WOW
-            self.assertEqual(send_phrase(3), (0, 5))
-            self.assertEqual(send_phrase(4), (0, 6))
-            self.assertEqual(send_phrase(4), (0, 7))
-            self.assertEqual(send_phrase(4), (1, 8))
+            self.assertEqual(send_phrase(3), (0, 2))
+            self.assertEqual(send_phrase(4), (0, 2))
+            self.assertEqual(send_phrase(4), (0, 2))
+            self.assertEqual(send_phrase(4), (1, 2))
+            self.assertEqual(send_phrase(4), (1, 3))
 
             # Al terminar la partida (>=30s), el paquete 81 y self.rewards[0] suman los Beat juntados en la cancion
             session.started_at -= 45.0
             res = session.finish()
             base_exp, base_beat = song_rewards(session.scores[0], 1, 1)
-            self.assertEqual(session.rewards[0], (base_exp, base_beat + 8))
+            self.assertEqual(session.rewards[0], (base_exp, base_beat + 3))
             self.assertEqual(struct.unpack_from("<hh", res, 27 + 5), session.rewards[0])
 
     def test_battle_tournament_18b_packets_and_bots(self):
