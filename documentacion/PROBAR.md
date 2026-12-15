@@ -190,6 +190,7 @@ Hacen falta dos clientes, por ejemplo con Sandboxie.
 - [ ] **Tercera tanda de modos** (12, 16, 20, 21 y 30):
   - Ajustar la duración de duelos y peleas, la vida del jefe y los premios.
   - En la escalera, comprobar el sentido de los carriles.
+  - En la escalera, que nadie se cierre al empezar (con 2 jugadores, con más y con alguien mirando) y que se vuelva a la sala.
 - [ ] **Derrota al monstruo** (30):
   - Los ataques se ven y se esquivan con WOW.
   - El Beat y los corazones no se descuentan dos veces.
