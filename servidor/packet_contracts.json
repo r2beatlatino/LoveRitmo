@@ -3,2232 +3,3124 @@
     {
       "id": 600,
       "name": "NULL_PACKET",
-      "transform_selector": 4294967295
+      "transform_selector": 4294967295,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 601,
       "name": "CS_LOGIN_WEB",
-      "transform_selector": 4294967295
+      "transform_selector": 4294967295,
+      "client_size": 40,
+      "client_size_exact": true
     },
     {
       "id": 603,
       "name": "CS_LOGIN_DIRECT",
-      "transform_selector": 4294967295
+      "transform_selector": 4294967295,
+      "client_size": 78,
+      "client_size_exact": true
     },
     {
       "id": 604,
       "name": "SC_LOGIN_RESULT",
-      "transform_selector": 4294967295
+      "transform_selector": 4294967295,
+      "client_size": 4101,
+      "client_size_exact": false
     },
     {
       "id": 605,
       "name": "SC_USER_INFO",
-      "transform_selector": 4294967295
+      "transform_selector": 4294967295,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 610,
       "name": "CS_LOGOUT",
-      "transform_selector": 4294967295
+      "transform_selector": 4294967295,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 611,
       "name": "SC_ACCOUNTKICK",
-      "transform_selector": 4294967295
+      "transform_selector": 4294967295,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 703,
       "name": "SA_NOTIFY",
-      "transform_selector": 4294967295
+      "transform_selector": 4294967295,
+      "client_size": 121,
+      "client_size_exact": false
     },
     {
       "id": 500,
       "name": "CS_REQ_MSNON",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 501,
       "name": "SC_REQ_MSNON",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 502,
       "name": "SC_SEND_MSNON",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 11,
+      "client_size_exact": true
     },
     {
       "id": 504,
       "name": "SC_SEND_GROUPLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1201,
+      "client_size_exact": false
     },
     {
       "id": 505,
       "name": "SC_SEND_MSNLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 921,
+      "client_size_exact": false
     },
     {
       "id": 506,
       "name": "SC_SEND_CONNECT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 507,
       "name": "SC_SEND_UNCONNECT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 508,
       "name": "CS_MSN_GROUPADD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 509,
       "name": "SC_MSN_GROUPADD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 510,
       "name": "CS_MSN_GROUPSUB",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 511,
       "name": "SC_MSN_GROUPSUB",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 512,
       "name": "CS_MSN_GROUPRENEW",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 24,
+      "client_size_exact": true
     },
     {
       "id": 513,
       "name": "SC_MSN_GROUPRENEW",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 514,
       "name": "CS_MSN_GROUPMOVE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8,
+      "client_size_exact": true
     },
     {
       "id": 515,
       "name": "SC_MSN_GROUPMOVE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 516,
       "name": "CS_MSN_USERDEL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 517,
       "name": "CS_MSN_REQCONNECT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 518,
       "name": "SC_MSN_REQCONNECT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 6,
+      "client_size_exact": true
     },
     {
       "id": 519,
       "name": "SC_MSN_SENDCONNECT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 25,
+      "client_size_exact": true
     },
     {
       "id": 520,
       "name": "CS_MSN_REQACCEPT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 521,
       "name": "SC_MSN_REQACCEPT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 522,
       "name": "SC_MSN_SENDACCEPT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 523,
       "name": "CS_MSN_MEMORENEW",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 524,
       "name": "SC_MSN_MEMORENEW",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 525,
       "name": "CS_MSN_SETOPTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 3,
+      "client_size_exact": true
     },
     {
       "id": 526,
       "name": "SC_MSN_MAIL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 606,
+      "client_size_exact": false
     },
     {
       "id": 527,
       "name": "CS_MSN_ADDMAIL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 664,
+      "client_size_exact": false
     },
     {
       "id": 528,
       "name": "SC_MSN_ADDMAIL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 529,
       "name": "CS_MSN_SUBMAIL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8,
+      "client_size_exact": true
     },
     {
       "id": 530,
       "name": "CS_MSN_CHECKMAIL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8,
+      "client_size_exact": true
     },
     {
       "id": 531,
       "name": "CS_MSN_MAILITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8,
+      "client_size_exact": true
     },
     {
       "id": 532,
       "name": "SC_MSN_MAILITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 210,
+      "client_size_exact": false
     },
     {
       "id": 534,
       "name": "CS_MSN_BLOCKED",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 535,
       "name": "SC_MSN_BLOCKED",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 6,
+      "client_size_exact": true
     },
     {
       "id": 536,
       "name": "CS_MSN_REQWHISPER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 346,
+      "client_size_exact": false
     },
     {
       "id": 537,
       "name": "SC_MSN_REQWHISPER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 538,
       "name": "SC_MSN_SENDWHISPER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 165,
+      "client_size_exact": false
     },
     {
       "id": 539,
       "name": "CS_MSN_SHOUT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 121,
+      "client_size_exact": false
     },
     {
       "id": 540,
       "name": "SC_MSN_SHOUT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 141,
+      "client_size_exact": false
     },
     {
       "id": 541,
       "name": "CS_MSN_REQINSTANCE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 346,
+      "client_size_exact": false
     },
     {
       "id": 542,
       "name": "SC_MSN_REQINSTANCE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": false
     },
     {
       "id": 543,
       "name": "SC_MSN_SENDINSTANCE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 165,
+      "client_size_exact": false
     },
     {
       "id": 544,
       "name": "CS_REQ_INVITE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 545,
       "name": "SC_REQ_INVITE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 32,
+      "client_size_exact": true
     },
     {
       "id": 546,
       "name": "CS_SEND_INVITE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 547,
       "name": "SC_SEND_INVITE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 25,
+      "client_size_exact": true
     },
     {
       "id": 548,
       "name": "CS_SEND_INVITEINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 549,
       "name": "SC_SEND_INVITEINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 10,
+      "client_size_exact": true
     },
     {
       "id": 550,
       "name": "CS_MSN_COUPLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 40,
+      "client_size_exact": true
     },
     {
       "id": 551,
       "name": "SC_MSN_COUPLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 29,
+      "client_size_exact": true
     },
     {
       "id": 552,
       "name": "SC_MSN_RENEWINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 13,
+      "client_size_exact": true
     },
     {
       "id": 553,
       "name": "CS_MSN_CHARINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 21,
+      "client_size_exact": true
     },
     {
       "id": 554,
       "name": "SC_MSN_CHARINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 555,
       "name": "CS_MSN_CHARINFORENEW",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 131,
+      "client_size_exact": true
     },
     {
       "id": 556,
       "name": "CS_MSN_RENAME",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 557,
       "name": "SC_MSN_RENAME",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 21,
+      "client_size_exact": true
     },
     {
       "id": 558,
       "name": "SC_MSN_NOTIFYRENAME",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 24,
+      "client_size_exact": true
     },
     {
       "id": 901,
       "name": "CS_KEEPALIVE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 902,
       "name": "SC_KEEPALIVE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 903,
       "name": "CS_DISCONNECT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 1,
       "name": "CS_LOGIN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 24,
+      "client_size_exact": true
     },
     {
       "id": 2,
       "name": "SC_LOGIN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 41,
+      "client_size_exact": false
     },
     {
       "id": 3,
       "name": "CS_REQ_SVRLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 4,
       "name": "SC_SEND_SVRLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5402,
+      "client_size_exact": false
     },
     {
       "id": 5,
       "name": "CS_GAMELOGIN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 48,
+      "client_size_exact": true
     },
     {
       "id": 6,
       "name": "SC_GAMELOGIN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 3,
+      "client_size_exact": true
     },
     {
       "id": 7,
       "name": "SC_DUPLICATELOGIN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 8,
       "name": "CS_REQ_CHARINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 9,
       "name": "SC_CHARINFO_RES",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 10,
       "name": "SC_CHARINFO_DETAIL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 80,
+      "client_size_exact": true
     },
     {
       "id": 11,
       "name": "CS_CREATE_CHARINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 40,
+      "client_size_exact": true
     },
     {
       "id": 12,
       "name": "SC_CREATE_CHARINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 13,
       "name": "CS_REQ_EQUIPITEMLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 14,
       "name": "SC_SEND_EQUIPITEMLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 230,
+      "client_size_exact": false
     },
     {
       "id": 15,
       "name": "CS_REQ_INVENTORY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 16,
       "name": "SC_SEND_INVENTORY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 7,
+      "client_size_exact": true
     },
     {
       "id": 17,
       "name": "SC_SEND_INVENTORY_ITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 18,
       "name": "SC_SEND_INVENTORY_ACCESSORY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 19,
       "name": "SC_SEND_INVENTORY_MYROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 20,
       "name": "SC_SEND_INVENTORY_FLOOR",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 21,
       "name": "SC_SEND_INVENTORY_WALL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 22,
       "name": "SC_SEND_INVENTORY_FLOORFURNITURE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 23,
       "name": "SC_SEND_INVENTORY_WALLFURNITURE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 24,
       "name": "SC_SEND_INVENTORY_EVENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 26,
       "name": "SC_CREATE_ROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 3,
+      "client_size_exact": true
     },
     {
       "id": 27,
       "name": "CS_JOIN_ROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 12,
+      "client_size_exact": true
     },
     {
       "id": 28,
       "name": "CS_FASTJOIN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 29,
       "name": "SC_JOIN_ROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 25,
       "name": "CS_CREATE_ROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 35,
+      "client_size_exact": false
     },
     {
       "id": 30,
       "name": "CS_LEAVE_ROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 31,
       "name": "SC_LEAVE_ROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 32,
       "name": "CS_REQ_ROOMLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 33,
       "name": "SC_SEND_ROOMLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 14,
+      "client_size_exact": false
     },
     {
       "id": 34,
       "name": "SC_BROADCAST_JOIN_ROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8004,
+      "client_size_exact": false
     },
     {
       "id": 35,
       "name": "SC_BROADCAST_LEAVE_ROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 36,
       "name": "CS_TOGGLE_PLAYER_WATCHER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 37,
       "name": "SC_TOGGLE_PLAYER_WATCHER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": false
     },
     {
       "id": 38,
       "name": "CS_REQ_ROOMINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 34,
+      "client_size_exact": false
     },
     {
       "id": 39,
       "name": "SC_SEND_ROOMINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 74,
+      "client_size_exact": false
     },
     {
       "id": 40,
       "name": "CS_REQ_READY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 41,
       "name": "SC_BROADCAST_READY_RESULT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 6,
+      "client_size_exact": false
     },
     {
       "id": 42,
       "name": "CS_REQ_GAME_START",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 43,
       "name": "SC_SEND_GAME_START",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 44,
       "name": "SC_BROADCAST_GAME_START",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 45,
       "name": "CS_SEND_LATENCY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 46,
       "name": "SC_LATENCY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 47,
       "name": "CS_SEND_CHAT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 122,
+      "client_size_exact": false
     },
     {
       "id": 48,
       "name": "SC_BROADCAST_CHAT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 144,
+      "client_size_exact": false
     },
     {
       "id": 910,
       "name": "CS_REQ_KEY",
-      "transform_selector": 0
+      "transform_selector": 0,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 911,
       "name": "SC_INTERIMKEY",
-      "transform_selector": 0
+      "transform_selector": 0,
+      "client_size": 24,
+      "client_size_exact": true
     },
     {
       "id": 912,
       "name": "CS_INTERIMKEY",
-      "transform_selector": 0
+      "transform_selector": 0,
+      "client_size": 24,
+      "client_size_exact": true
     },
     {
       "id": 913,
       "name": "SC_SEND_KEY",
-      "transform_selector": 0
+      "transform_selector": 0,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 49,
       "name": "CS_SEND_MOVE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 50,
       "name": "SC_BROADCAST_MOVE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 22,
+      "client_size_exact": true
     },
     {
       "id": 51,
       "name": "CS_SEND_STAND",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 16,
+      "client_size_exact": true
     },
     {
       "id": 52,
       "name": "SC_BROADCAST_STAND",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 18,
+      "client_size_exact": true
     },
     {
       "id": 53,
       "name": "CS_REQ_SETSTAND",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 16,
+      "client_size_exact": true
     },
     {
       "id": 54,
       "name": "SC_SEND_SETSTAND",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 289,
+      "client_size_exact": false
     },
     {
       "id": 55,
       "name": "SC_BROADCAST_SETSTAND",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 18,
+      "client_size_exact": true
     },
     {
       "id": 56,
       "name": "CS_SEND_EMOTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 12,
+      "client_size_exact": true
     },
     {
       "id": 57,
       "name": "SC_BROADCAST_EMOTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 14,
+      "client_size_exact": true
     },
     {
       "id": 58,
       "name": "CS_ASK_DUALEMOTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8,
+      "client_size_exact": true
     },
     {
       "id": 59,
       "name": "SC_ASK_DUALEMOTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8,
+      "client_size_exact": true
     },
     {
       "id": 60,
       "name": "CS_ANS_DUALEMOTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 9,
+      "client_size_exact": true
     },
     {
       "id": 61,
       "name": "SC_ANS_DUALEMOTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 9,
+      "client_size_exact": true
     },
     {
       "id": 66,
       "name": "CS_REQ_MULTIEMOTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 325,
+      "client_size_exact": false
     },
     {
       "id": 67,
       "name": "SC_BROADCAST_MULTIEMOTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 325,
+      "client_size_exact": false
     },
     {
       "id": 68,
       "name": "CS_SEND_GAMEINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 18,
+      "client_size_exact": true
     },
     {
       "id": 69,
       "name": "SC_BROADCAST_GAMEINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 22,
+      "client_size_exact": true
     },
     {
       "id": 70,
       "name": "CS_REQ_SEED",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 71,
       "name": "SC_SEND_SEED",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 72,
       "name": "CS_SEND_JUDGEMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 18,
+      "client_size_exact": true
     },
     {
       "id": 73,
       "name": "SC_BROADCAST_JUDGEMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 19,
+      "client_size_exact": true
     },
     {
       "id": 74,
       "name": "CS_SEND_BONUS",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 75,
       "name": "SC_SEND_BONUS",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 6,
+      "client_size_exact": true
     },
     {
       "id": 80,
       "name": "CS_SEND_GAMEQUIT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 81,
       "name": "SC_BROADCAST_GAMEQUIT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 82,
       "name": "CS_REQ_CHANGEEQUIP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 250,
+      "client_size_exact": false
     },
     {
       "id": 83,
       "name": "SC_SEND_CHANGEEQUIP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 84,
       "name": "CS_SEND_RANKQUIT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 85,
       "name": "SC_BROADCAST_RANKQUIT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 86,
       "name": "SC_BROADCAST_ROOMMASTER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 10,
+      "client_size_exact": true
     },
     {
       "id": 87,
       "name": "CS_REQ_SLOT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 3,
+      "client_size_exact": true
     },
     {
       "id": 88,
       "name": "SC_BROADCAST_SLOT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 3,
+      "client_size_exact": true
     },
     {
       "id": 89,
       "name": "CS_REQ_EVENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 90,
       "name": "SC_SEND_EVENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 91,
       "name": "CS_ROOMLIST_LISTEN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 92,
       "name": "CS_ROOMLIST_STOP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 93,
       "name": "SC_ROOMLIST_STOP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 94,
       "name": "CS_ROOMLIST_RENEW",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 95,
       "name": "SC_ROOMLIST_RENEW",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 96,
       "name": "SC_ROOMLIST_INFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 73,
+      "client_size_exact": true
     },
     {
       "id": 97,
       "name": "SC_ROOMLIST_DELETE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 98,
       "name": "CS_DESC_EVENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 122,
+      "client_size_exact": false
     },
     {
       "id": 99,
       "name": "SC_DESC_EVENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 121,
+      "client_size_exact": false
     },
     {
       "id": 100,
       "name": "CS_REQ_MYROOMCOMPOSITION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 101,
       "name": "SC_SEND_MYROOMCOMPOSITION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 395,
+      "client_size_exact": false
     },
     {
       "id": 102,
       "name": "CS_CHANGE_MYROOMCOMPOSITION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 395,
+      "client_size_exact": false
     },
     {
       "id": 103,
       "name": "SC_CHANGE_MYROOMCOMPOSITION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 104,
       "name": "CS_ITEM_BUY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 12,
+      "client_size_exact": true
     },
     {
       "id": 105,
       "name": "SC_ITEM_BUY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 63,
+      "client_size_exact": false
     },
     {
       "id": 106,
       "name": "CS_PARTSITEM_BUY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 126,
+      "client_size_exact": false
     },
     {
       "id": 107,
       "name": "SC_PARTSITEM_BUY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 435,
+      "client_size_exact": false
     },
     {
       "id": 108,
       "name": "CS_REQ_BAN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 109,
       "name": "CS_CHANGE_EQUIPCOMPOSITION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 250,
+      "client_size_exact": false
     },
     {
       "id": 110,
       "name": "SC_CHANGE_EQUIPCOMPOSITION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 111,
       "name": "CS_TOGGLE_TEAM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 112,
       "name": "SC_TOGGLE_TEAM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 113,
       "name": "CS_REQ_BATTLEORDER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 114,
       "name": "SC_SEND_BATTLEORDER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 17,
+      "client_size_exact": false
     },
     {
       "id": 115,
       "name": "CS_SEND_TEAMMISSION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 7,
+      "client_size_exact": true
     },
     {
       "id": 116,
       "name": "SC_BROADCAST_TEAMMISSION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 22,
+      "client_size_exact": true
     },
     {
       "id": 117,
       "name": "SC_BROADCAST_BATTLER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 118,
       "name": "CS_REQ_BATTLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 119,
       "name": "SC_BROADCAST_BATTLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 120,
       "name": "CS_REQ_BATTLERESULT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 121,
       "name": "SC_BROADCAST_BATTLERESULT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 122,
       "name": "CS_ENTER_LOBBY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 123,
       "name": "CS_REQ_WISHLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 124,
       "name": "SC_SEND_WISHLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 501,
+      "client_size_exact": false
     },
     {
       "id": 125,
       "name": "CS_REQ_WISHLISTADD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 126,
       "name": "CS_REQ_WISHLISTSUB",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 127,
       "name": "CS_ITEM_DELETE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 128,
       "name": "SC_ITEM_DELETE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 7,
+      "client_size_exact": false
     },
     {
       "id": 129,
       "name": "CS_REQ_CHANNELINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 130,
       "name": "SC_SEND_CHANNELINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 801,
+      "client_size_exact": false
     },
     {
       "id": 131,
       "name": "CS_REQ_USERLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 132,
       "name": "SC_SEND_USERLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1301,
+      "client_size_exact": false
     },
     {
       "id": 133,
       "name": "CS_SEND_MUSICBOX",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 10,
+      "client_size_exact": true
     },
     {
       "id": 189,
       "name": "CS_SEND_MUSICBOXLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 194,
       "name": "CS_REQ_TUTORIALCLEAR",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 195,
       "name": "SC_SEND_TUTORIALCLEAR",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 196,
       "name": "CS_REQ_VIEWROOM_DETAIL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 197,
       "name": "SC_SEND_VIEWROOM_DETAIL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 198,
       "name": "CS_ITEM_SELL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 199,
       "name": "SC_ITEM_SELL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 10,
+      "client_size_exact": true
     },
     {
       "id": 200,
       "name": "SC_SEND_ADDBEAT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8,
+      "client_size_exact": true
     },
     {
       "id": 201,
       "name": "CS_SEND_DOWNLOAD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 202,
       "name": "SC_BROADCAST_DOWNLOAD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 203,
       "name": "CS_BKG_SERVERLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 204,
       "name": "SC_BKG_SERVERLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5002,
+      "client_size_exact": false
     },
     {
       "id": 134,
       "name": "CS_SEND_TEAMJUDGEMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 17,
+      "client_size_exact": true
     },
     {
       "id": 135,
       "name": "SC_BROADCAST_TEAMJUDGEMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 29,
+      "client_size_exact": true
     },
     {
       "id": 136,
       "name": "SC_SEND_ECONOMIC",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 137,
       "name": "CS_CHECK_MAILITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 12,
+      "client_size_exact": true
     },
     {
       "id": 138,
       "name": "CS_REQ_PRESENTITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 12,
+      "client_size_exact": true
     },
     {
       "id": 139,
       "name": "SC_SEND_PRESENTITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 39,
+      "client_size_exact": false
     },
     {
       "id": 140,
       "name": "CS_INVENTORY_PRESNTITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 141,
       "name": "CS_ROLLBACK_MAILITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 142,
       "name": "CS_REQ_TUTORIALLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 143,
       "name": "SC_SEND_TUTORIALLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 6002,
+      "client_size_exact": false
     },
     {
       "id": 144,
       "name": "CS_REQ_TUTORIAL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 13,
+      "client_size_exact": true
     },
     {
       "id": 145,
       "name": "SC_SEND_TUTORIAL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 13,
+      "client_size_exact": true
     },
     {
       "id": 146,
       "name": "SC_SEND_DELETEITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 147,
       "name": "CS_SEND_COUPLEJUDGEMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 13,
+      "client_size_exact": true
     },
     {
       "id": 148,
       "name": "SC_BROADCAST_COUPLEJUDGEMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 136,
+      "client_size_exact": false
     },
     {
       "id": 149,
       "name": "CS_REQ_BOMBMISSION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 150,
       "name": "CS_SEND_BOMBMISSION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 151,
       "name": "SC_BROADCAST_BOMBMISSION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 7,
+      "client_size_exact": true
     },
     {
       "id": 152,
       "name": "CS_SEND_BOMBNEXT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 153,
       "name": "CS_SEND_BOMBJUDGEMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 15,
+      "client_size_exact": true
     },
     {
       "id": 154,
       "name": "SC_BROADCAST_BOMBJUDGEMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 16,
+      "client_size_exact": true
     },
     {
       "id": 155,
       "name": "SC_BROADCAST_BOMB",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 156,
       "name": "SC_BROADCAST_EMPTY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1024,
+      "client_size_exact": false
     },
     {
       "id": 157,
       "name": "CS_REQ_MUSICDATA",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8,
+      "client_size_exact": true
     },
     {
       "id": 158,
       "name": "SC_SEND_MUSICDATA",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 280,
+      "client_size_exact": true
     },
     {
       "id": 159,
       "name": "CS_REQ_DOSTATE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 160,
       "name": "SC_BROADCAST_DOSTATE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 3,
+      "client_size_exact": true
     },
     {
       "id": 161,
       "name": "CS_REQ_MEETINGLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 162,
       "name": "SC_SEND_MEETINGLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 17,
+      "client_size_exact": false
     },
     {
       "id": 163,
       "name": "CS_SEND_MEETINGJUDGEMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 17,
+      "client_size_exact": true
     },
     {
       "id": 164,
       "name": "SC_BROADCAST_MEETINGJUDGEMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 22,
+      "client_size_exact": true
     },
     {
       "id": 165,
       "name": "CS_SEND_MEETING",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 166,
       "name": "SC_BROADCAST_MEETING",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 17,
+      "client_size_exact": false
     },
     {
       "id": 167,
       "name": "CS_SEND_GAMEGUARD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 168,
       "name": "SC_SEND_GAMEGUARD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 169,
       "name": "SC_SEND_GAMEGUARD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2048,
+      "client_size_exact": false
     },
     {
       "id": 170,
       "name": "CS_SEND_EXTRALOG",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 259,
+      "client_size_exact": false
     },
     {
       "id": 171,
       "name": "CS_USERLIST_LISTEN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 172,
       "name": "SC_USERLIST_ANSWER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8096,
+      "client_size_exact": false
     },
     {
       "id": 173,
       "name": "CS_REQ_RANKING",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 174,
       "name": "SC_SEND_RANKING",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1267,
+      "client_size_exact": false
     },
     {
       "id": 175,
       "name": "CS_REQ_MASTERPOWER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 3,
+      "client_size_exact": true
     },
     {
       "id": 176,
       "name": "SC_SEND_MASTERPOWER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 177,
       "name": "CS_REQ_CHANNELOUT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 178,
       "name": "SC_SEND_CHANNELOUT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 179,
       "name": "CS_SEND_TEAMSURVIVERJUDGMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 15,
+      "client_size_exact": true
     },
     {
       "id": 180,
       "name": "SC_BROADCAST_TEAMSURVIVERJUDGMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 148,
+      "client_size_exact": false
     },
     {
       "id": 181,
       "name": "SC_REQ_RENAME",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 182,
       "name": "CS_REQ_ECONOMIC",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 183,
       "name": "CS_REQ_SAVEITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 184,
       "name": "CS_REQ_USEITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 185,
       "name": "SC_SEND_USEITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 186,
       "name": "CS_SEND_GAMEMODE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 187,
       "name": "SC_SEND_GAMEMODE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 188,
       "name": "SC_SEND_INVENTORY_SET",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 300,
       "name": "CS_COM_ENTERMYROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 301,
       "name": "SC_COM_ENTERMYROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 9,
+      "client_size_exact": false
     },
     {
       "id": 306,
       "name": "CS_COM_MYROOMLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 307,
       "name": "SC_COM_MYROOMLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 481,
+      "client_size_exact": true
     },
     {
       "id": 308,
       "name": "CS_COM_BILLBOARDCOUNT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 309,
       "name": "SC_COM_BILLBOARDCOUNT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 310,
       "name": "CS_COM_BILLBOARDADD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 250,
+      "client_size_exact": false
     },
     {
       "id": 311,
       "name": "CS_COM_BILLBOARDSUB",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 9,
+      "client_size_exact": true
     },
     {
       "id": 312,
       "name": "CS_COM_BILLBOARDPAGE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 313,
       "name": "SC_COM_BILLBOARDPAGEINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 312,
+      "client_size_exact": false
     },
     {
       "id": 314,
       "name": "SC_COM_BILLBOARDPAGE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 317,
       "name": "SC_COM_MYROOMUV",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8,
+      "client_size_exact": true
     },
     {
       "id": 404,
       "name": "CS_REQUEST_GUILDINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 405,
       "name": "SC_RESULT_GUILDINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1166,
+      "client_size_exact": false
     },
     {
       "id": 406,
       "name": "CS_REQUEST_GUILDMEMBERLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 407,
       "name": "SC_RESULT_GUILDMEMBERLIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 6401,
+      "client_size_exact": false
     },
     {
       "id": 408,
       "name": "CS_REQUEST_CREATE_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 124,
+      "client_size_exact": true
     },
     {
       "id": 409,
       "name": "SC_RESULT_CREATE_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 410,
       "name": "CS_REQUEST_INVITE_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 411,
       "name": "SC_RESULT_INVITE_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 21,
+      "client_size_exact": true
     },
     {
       "id": 412,
       "name": "SC_REQUEST_INVITE_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 44,
+      "client_size_exact": true
     },
     {
       "id": 413,
       "name": "CS_REQUEST_JOIN_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 25,
+      "client_size_exact": true
     },
     {
       "id": 414,
       "name": "SC_RESULT_JOIN_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 21,
+      "client_size_exact": true
     },
     {
       "id": 415,
       "name": "SC_BROADCAST_JOIN_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 32,
+      "client_size_exact": true
     },
     {
       "id": 418,
       "name": "CS_REQUEST_KICKOUT_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 419,
       "name": "SC_RESULT_KICKOUT_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 9,
+      "client_size_exact": true
     },
     {
       "id": 421,
       "name": "CS_REQUEST_DISSOLVE_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 422,
       "name": "SC_RESULT_DISSOLVE_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 423,
       "name": "CS_REQUEST_CLASS_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 424,
       "name": "SC_RESULT_CLASS_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 429,
       "name": "CS_REQUEST_MODIFY_GUILDINTRO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 800,
+      "client_size_exact": true
     },
     {
       "id": 431,
       "name": "SC_BROADCAST_MODIFY_GUILDINTRO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 800,
+      "client_size_exact": true
     },
     {
       "id": 432,
       "name": "CS_REQUEST_NAMING_GUILDLEVEL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 100,
+      "client_size_exact": true
     },
     {
       "id": 434,
       "name": "SC_BROADCAST_NAMING_GUILDLEVEL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 100,
+      "client_size_exact": true
     },
     {
       "id": 437,
       "name": "CS_GUILD_CHAT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 121,
+      "client_size_exact": false
     },
     {
       "id": 438,
       "name": "SC_BROADCAST_GUILD_CHAT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 141,
+      "client_size_exact": false
     },
     {
       "id": 486,
       "name": "SC_NOTIFY_LOGOUT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 6,
+      "client_size_exact": true
     },
     {
       "id": 487,
       "name": "CS_REQUEST_MODIFY_URL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 100,
+      "client_size_exact": true
     },
     {
       "id": 488,
       "name": "SC_BROADCAST_MODIFY_URL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 100,
+      "client_size_exact": true
     },
     {
       "id": 489,
       "name": "CS_CHANGE_GUILD_MASTER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": true
     },
     {
       "id": 490,
       "name": "SC_CHANGE_GUILD_MASTER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 21,
+      "client_size_exact": true
     },
     {
       "id": 491,
       "name": "SC_BC_CHANGE_GUILD_MASTER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 492,
       "name": "CS_CHANGE_GUILD_MARK",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 10,
+      "client_size_exact": true
     },
     {
       "id": 493,
       "name": "SC_CHANGE_GUILD_MARK",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 11,
+      "client_size_exact": true
     },
     {
       "id": 494,
       "name": "SC_BC_CHANGE_GUILD_MARK",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 10,
+      "client_size_exact": true
     },
     {
       "id": 495,
       "name": "CS_CHANGE_GUILD_NAME",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 496,
       "name": "SC_CHANGE_GUILD_NAME",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 21,
+      "client_size_exact": true
     },
     {
       "id": 497,
       "name": "SC_BC_CHANGE_GUILD_NAME",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 560,
       "name": "CS_MSN_CASH_SHOUT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 125,
+      "client_size_exact": false
     },
     {
       "id": 561,
       "name": "SC_MSN_CASH_SHOUT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 145,
+      "client_size_exact": false
     },
     {
       "id": 208,
       "name": "SC_USER_EVENT_COUNT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 210,
       "name": "SC_USER_EVENT_PROPERTY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 211,
       "name": "CS_USER_EVENT_SHOP_BUY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 212,
       "name": "SC_USER_EVENT_SHOP_BUY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 216,
       "name": "SC_WORD_EVENT_COUNT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 30,
+      "client_size_exact": false
     },
     {
       "id": 217,
       "name": "CS_WORD_EVENT_COUPON",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 218,
       "name": "SC_WORD_EVENT_COUPON",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 6,
+      "client_size_exact": true
     },
     {
       "id": 220,
       "name": "SC_WORD_EVENT_PROPERTY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 221,
       "name": "CS_WORD_EVENT_SHOP_INFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 222,
       "name": "SC_WORD_EVENT_SHOP_INFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 141,
+      "client_size_exact": false
     },
     {
       "id": 223,
       "name": "CS_WORD_EVENT_SHOP_APP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 224,
       "name": "SC_WORD_EVENT_SHOP_APP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 146,
+      "client_size_exact": false
     },
     {
       "id": 225,
       "name": "CS_REQ_ALLWOWCOMBO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 226,
       "name": "CS_REQ_SENDHEART",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8,
+      "client_size_exact": true
     },
     {
       "id": 227,
       "name": "SC_ANS_SENDHEART",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 53,
+      "client_size_exact": true
     },
     {
       "id": 228,
       "name": "CS_REQ_CODYUPDATE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 7531,
+      "client_size_exact": false
     },
     {
       "id": 229,
       "name": "CS_REQ_CODYLOAD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 230,
       "name": "SC_SEND_CODYLOAD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 7531,
+      "client_size_exact": false
     },
     {
       "id": 231,
       "name": "CS_USER_RANK_INFO_REQ",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 232,
       "name": "SC_USER_RANK_INFO_ANS",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8192,
+      "client_size_exact": false
     },
     {
       "id": 233,
       "name": "CS_USER_RANK_PAGE_REQ",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 234,
       "name": "SC_USER_RANK_PAGE_ANS",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 235,
       "name": "CS_USER_RANK_FIND_REQ",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 21,
+      "client_size_exact": true
     },
     {
       "id": 236,
       "name": "SC_USER_RANK_FIND_ANS",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 237,
       "name": "CS_REQ_USERINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 21,
+      "client_size_exact": true
     },
     {
       "id": 238,
       "name": "SC_SEND_USERINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 239,
       "name": "CS_REQ_MAKECOUPLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 633,
+      "client_size_exact": false
     },
     {
       "id": 240,
       "name": "SC_ANS_MAKECOUPLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 242,
       "name": "SC_SEND_ADDCOUPLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 134,
+      "client_size_exact": true
     },
     {
       "id": 243,
       "name": "CS_REQ_RENEWCOUPLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 9,
+      "client_size_exact": true
     },
     {
       "id": 244,
       "name": "SC_ANS_RENEWCOUPLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 10,
+      "client_size_exact": true
     },
     {
       "id": 245,
       "name": "CS_REQ_COUPLEINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 246,
       "name": "SC_ANS_COUPLEINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 247,
       "name": "CS_SEND_EXTRAINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 248,
       "name": "SC_BROADCAST_EXTRAINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 253,
       "name": "CS_REQ_GENERICINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 254,
       "name": "SC_ANS_GENERICINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 269,
       "name": "CS_REQ_WRITEDESTINY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 124,
+      "client_size_exact": true
     },
     {
       "id": 270,
       "name": "CS_REQ_READDESTINY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": true
     },
     {
       "id": 271,
       "name": "SC_ANS_READDESTINY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 129,
+      "client_size_exact": true
     },
     {
       "id": 272,
       "name": "CS_SEND_NEWCOUPLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 273,
       "name": "SC_SEND_NEWCOUPLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 562,
       "name": "CS_MSN_VISITUSER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 563,
       "name": "SC_MSN_VISITUSER",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 47,
+      "client_size_exact": true
     },
     {
       "id": 255,
       "name": "CS_REQ_LOGIN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 256,
       "name": "SC_ANS_LOGIN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 267,
       "name": "CS_SEND_SOFTNYXXIGNCODE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8192,
+      "client_size_exact": false
     },
     {
       "id": 268,
       "name": "SC_SEND_SOFTNYXXIGNCODE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8192,
+      "client_size_exact": false
     },
     {
       "id": 749,
       "name": "CS_REQ_PING",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 3,
+      "client_size_exact": false
     },
     {
       "id": 750,
       "name": "SC_ANS_PING",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 28,
+      "client_size_exact": false
     },
     {
       "id": 274,
       "name": "CS_REQ_STAMP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": false
     },
     {
       "id": 275,
       "name": "SC_ANS_STAMP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 39,
+      "client_size_exact": false
     },
     {
       "id": 277,
       "name": "SC_ANS_CHAT_BLOCK",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 29,
+      "client_size_exact": false
     },
     {
       "id": 278,
       "name": "CS_REQ_CHAT_BLOCK",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 564,
       "name": "CS_MSN_BLOCKED_LIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": false
     },
     {
       "id": 565,
       "name": "SC_MSN_BLOCKED_LIST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1255,
+      "client_size_exact": false
     },
     {
       "id": 566,
       "name": "CS_MSN_BLOCKED_ADD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 567,
       "name": "SC_MSN_BLOCKED_ADD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 26,
+      "client_size_exact": true
     },
     {
       "id": 568,
       "name": "CS_MSN_BLOCKED_DEL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 20,
+      "client_size_exact": true
     },
     {
       "id": 569,
       "name": "SC_MSN_BLOCKED_DEL",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 21,
+      "client_size_exact": true
     },
     {
       "id": 1500,
       "name": "CS_REQ_RANDOMBOX",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 100,
+      "client_size_exact": false
     },
     {
       "id": 1502,
       "name": "CS_REQ_ACCESSGAGE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": false
     },
     {
       "id": 1503,
       "name": "SC_ANS_ACCESSGAGE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 50,
+      "client_size_exact": false
     },
     {
       "id": 288,
       "name": "CS_GENERIC_PET",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 50,
+      "client_size_exact": false
     },
     {
       "id": 289,
       "name": "SC_GENERIC_PET",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 1504,
       "name": "CS_REQ_SNEMOTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": false
     },
     {
       "id": 1505,
       "name": "SC_ANS_SNEMOTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 13,
+      "client_size_exact": false
     },
     {
       "id": 470,
       "name": "CS_GENERIC_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8100,
+      "client_size_exact": false
     },
     {
       "id": 471,
       "name": "SC_GENERIC_GUILD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8100,
+      "client_size_exact": false
     },
     {
       "id": 285,
       "name": "CS_LAST_WEEK_RANK_REQ",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 286,
       "name": "SC_LAST_WEEK_RANK_ANS",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1024,
+      "client_size_exact": false
     },
     {
       "id": 295,
       "name": "SC_SEND_QUEST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 294,
       "name": "CS_REQ_QUEST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 100,
+      "client_size_exact": false
     },
     {
       "id": 297,
       "name": "SC_NOTIFY_QUEST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 763,
       "name": "CS_SEND_GOLDENTIME",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": false
     },
     {
       "id": 764,
       "name": "SC_SEND_GOLDENTIME",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 124,
+      "client_size_exact": false
     },
     {
       "id": 767,
       "name": "CS_SEND_ITEMONOFF",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": false
     },
     {
       "id": 768,
       "name": "SC_SEND_ITEMONOFF",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2503,
+      "client_size_exact": false
     },
     {
       "id": 1506,
       "name": "SC_SEND_INVENTORY_DISCOUNTCOUPON",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2501,
+      "client_size_exact": false
     },
     {
       "id": 298,
       "name": "CS_USE_HOROSCOPES",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 299,
       "name": "SC_USER_HOROSCOPES",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 7,
+      "client_size_exact": true
     },
     {
       "id": 778,
       "name": "CS_REQ_LOGINEVENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": false
     },
     {
       "id": 779,
       "name": "SC_ANS_LOGINEVENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": false
     },
     {
       "id": 783,
       "name": "SC_ANS_CASHEVENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": false
     },
     {
       "id": 292,
       "name": "CS_GENERIC_MANITO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": false
     },
     {
       "id": 293,
       "name": "SC_GENERIC_MANITO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 11,
+      "client_size_exact": false
     },
     {
       "id": 283,
       "name": "CS_REQ_BATTLETOURNAMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1024,
+      "client_size_exact": false
     },
     {
       "id": 284,
       "name": "SC_ANS_BATTLETOURNAMENT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1024,
+      "client_size_exact": false
     },
     {
       "id": 298,
       "name": "CS_USE_HOROSCOPES",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": true
     },
     {
       "id": 299,
       "name": "SC_USER_HOROSCOPES",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 7,
+      "client_size_exact": true
     },
     {
       "id": 2004,
       "name": "CS_SEND_JUMP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": false
     },
     {
       "id": 2005,
       "name": "SC_SEND_JUMP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": false
     },
     {
       "id": 2006,
       "name": "SC_SEND_REWARDITEM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 39,
+      "client_size_exact": false
     },
     {
       "id": 759,
       "name": "CS_REQ_MAP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 760,
       "name": "SC_SEND_MAP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4096,
+      "client_size_exact": false
     },
     {
       "id": 2007,
       "name": "CS_REQ_COUPLELEVELINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": true
     },
     {
       "id": 2008,
       "name": "SC_ANS_COUPLELEVELINFO",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": true
     },
     {
       "id": 2009,
       "name": "CS_REQ_DRESSINGROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2048,
+      "client_size_exact": false
     },
     {
       "id": 2010,
       "name": "SC_REQ_DRESSINGROOM",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2048,
+      "client_size_exact": false
     },
     {
       "id": 2011,
       "name": "CS_REQ_VEHICLES",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 9,
+      "client_size_exact": false
     },
     {
       "id": 2012,
       "name": "SC_ANS_VEHICLES",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 9,
+      "client_size_exact": false
     },
     {
       "id": 774,
       "name": "CS_SEND_TIMEGAGE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": false
     },
     {
       "id": 775,
       "name": "SC_SEND_TIMEGAGE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 128,
+      "client_size_exact": false
     },
     {
       "id": 2018,
       "name": "CS_REQ_USER_TIMEGAGE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 6,
+      "client_size_exact": false
     },
     {
       "id": 2019,
       "name": "SC_REQ_USER_TIMEGAGE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 7,
+      "client_size_exact": false
     },
     {
       "id": 2015,
       "name": "CS_REQ_COMBINATION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 35,
+      "client_size_exact": false
     },
     {
       "id": 2016,
       "name": "SC_ANS_COMBINATION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 26,
+      "client_size_exact": true
     },
     {
       "id": 2022,
       "name": "CS_REQ_COLLECTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1024,
+      "client_size_exact": false
     },
     {
       "id": 2023,
       "name": "SC_SEND_COLLECTION",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1024,
+      "client_size_exact": false
     },
     {
       "id": 570,
       "name": "SC_INIT_PERSONALCONNECTIONS",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1,
+      "client_size_exact": false
     },
     {
       "id": 571,
       "name": "SC_NOTIFY_INIT_PERSONALCONNECTIONS",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 4,
+      "client_size_exact": false
     },
     {
       "id": 2020,
       "name": "CS_REQ_MUSIC_HOT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 0,
+      "client_size_exact": false
     },
     {
       "id": 2021,
       "name": "SC_ANS_MUSIC_HOT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1024,
+      "client_size_exact": false
     },
     {
       "id": 2026,
       "name": "CS_REQ_PUZZLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2,
+      "client_size_exact": false
     },
     {
       "id": 2027,
       "name": "SC_SEND_PUZZLE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 34,
+      "client_size_exact": false
     },
     {
       "id": 2024,
       "name": "CS_REQ_MONSTERHUNT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 3,
+      "client_size_exact": false
     },
     {
       "id": 2025,
       "name": "SC_ANS_MONSTERHUNT",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 10,
+      "client_size_exact": false
     },
     {
       "id": 2031,
       "name": "CS_REQ_ATTENDANCE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 22,
+      "client_size_exact": false
     },
     {
       "id": 2032,
       "name": "SC_SEND_ATTENDANCE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": false
     },
     {
       "id": 2033,
       "name": "SC_SEND_INVENTORY_FLOWERGARDEN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 2034,
       "name": "CS_REQ_FLOWERGARDEN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1024,
+      "client_size_exact": false
     },
     {
       "id": 2035,
       "name": "SC_ANS_FLOWERGARDEN",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8000,
+      "client_size_exact": false
     },
     {
       "id": 2036,
       "name": "CS_GUILD_BOARD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 101,
+      "client_size_exact": false
     },
     {
       "id": 2037,
       "name": "SC_GUILD_BOARD",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 8192,
+      "client_size_exact": false
     },
     {
       "id": 2038,
       "name": "CS_REQ_HANDGRIP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 11,
+      "client_size_exact": true
     },
     {
       "id": 2039,
       "name": "SC_ANS_HANDGRIP",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 11,
+      "client_size_exact": true
     },
     {
       "id": 2040,
       "name": "CS_REQ_QUICKMATCH",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 1024,
+      "client_size_exact": false
     },
     {
       "id": 2041,
       "name": "SC_ANS_QUICKMATCH",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 2048,
+      "client_size_exact": false
     },
     {
       "id": 2045,
       "name": "CS_REQ_HOTTIME",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 5,
+      "client_size_exact": false
     },
     {
       "id": 2046,
       "name": "SC_ANS_HOTTIME",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 950,
+      "client_size_exact": false
     },
     {
       "id": 2051,
       "name": "CS_REQ_INSTANCE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 9,
+      "client_size_exact": false
     },
     {
       "id": 2052,
       "name": "SC_ANS_INSTANCE",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 200,
+      "client_size_exact": false
     },
     {
       "id": 2063,
@@ -2243,22 +3135,30 @@
     {
       "id": 2081,
       "name": "CS_REQ_ITEM_NOTYFY_CAST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 500,
+      "client_size_exact": false
     },
     {
       "id": 2082,
       "name": "SC_ANS_ITEM_NOTIFY_CAST",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 500,
+      "client_size_exact": false
     },
     {
       "id": 2083,
       "name": "CS_REQ_FAMSTORY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 14,
+      "client_size_exact": true
     },
     {
       "id": 2084,
       "name": "SC_ANS_FAMSTORY",
-      "transform_selector": 1
+      "transform_selector": 1,
+      "client_size": 17,
+      "client_size_exact": true
     },
     {
       "id": 2055,

@@ -230,14 +230,14 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             songs_path.write_text(json.dumps([{"ID": 2124, "BPM": 120, "Second": 180, "StartDelayTime": 0}]), encoding="utf-8")
             catalog = SimpleNamespace(entries={"0:2124": {}})
 
-            # Modo Bomba (4): 153 (15B) -> 154 (16B) y 151 (8B)
+            # Modo Bomba (4): 153 (15B) -> 154 (16B) y 151 (7B)
             bomb = RoomSession(catalog, mode=4, songs_path=songs_path, bot_count=0)
             bomb.start()
             bomb_judge = struct.pack("<IHHHBf", 1200, 1, 2, 1, 4, 1.5)     # la nota va desde 1 (0x0087e158)
             pkts = bomb.handle(153, bomb_judge, slot=0)
             self.assertEqual(pkts[0][0], 154)
             self.assertEqual((len(pkts[0][1]), pkts[0][1][0], struct.unpack_from("<I", pkts[0][1], 1)[0]), (16, 0, 1200))
-            self.assertEqual([(p, len(b)) for p, b in pkts[1:]], [(151, 8)])
+            self.assertEqual([(p, len(b)) for p, b in pkts[1:]], [(151, 7)])
 
             # Modo Cita (5): 163 (17B) -> 164 (22B)
             meet = RoomSession(catalog, mode=5, songs_path=songs_path, bot_count=0)
