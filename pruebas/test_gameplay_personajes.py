@@ -1,4 +1,4 @@
-"""Pelo y equipamiento de los personajes.
+"""Pelo y equipamiento y listo obligatorio.
 
 La ropa usa un catalogo inventado (no hace falta el juego). Un SN es 1000 * (cuerpo + 1) + parte: parte 1..5 es la
 ropa de fabrica (cabeza, cara, torso, pantalon, zapatos) y 11..15 la de la tienda.
@@ -8,8 +8,8 @@ import time
 import unittest
 from unittest import mock
 
-from pruebas import test_private_server  # noqa: F401  (niveles de prueba si no hay tablas)
-from servidor.juego import avatar_inventory, shop, shop_catalog
+from pruebas import test_private_server as base
+from servidor.juego import avatar_inventory, rooms, shop, shop_catalog
 from servidor.juego.avatar_inventory import AVATAR_FORMS, BODY_ITEMS, SLOT_PARTS
 from servidor.juego.characters import CharacterStore
 
@@ -219,6 +219,323 @@ class HairTests(unittest.TestCase):
         self.assertEqual((saved, detail["reason"]), (False, "prenda_no_poseida"))
         self.assertEqual(self.rows(), from_room)
 
+
+class RoomCase(base.RoomTests):
+    """Servidor y clientes simulados de RoomTests, sin repetir sus pruebas y sin el listo automatico."""
+
+    AUTO_READY = False
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.clients = []
+
+    async def asyncTearDown(self):
+        for client in self.clients:
+            client.close()
+        await super().asyncTearDown()
+
+    async def people(self, count, appearance=(1, 2, 3, 4, 5), mode=1):
+        """`count` jugadores dentro de la sala 1; el primero es el dueño."""
+        self.server.guard.max_per_ip = 2 * count + 4
+        users = [("alice", "secret1", "Alicia"), ("bob_2", "secret2", "Roberto")]
+        for number in range(2, count):
+            self.accounts.create(f"extra{number}", "secret9")
+            users.append((f"extra{number}", "secret9", f"Extra{number}"))
+        for index, user in enumerate(users[:count]):
+            client = await self.enter(*user, appearance=appearance)
+            self.clients.append(client)
+            if index == 0:
+                await client.send(25, base.create_room_body(mode=mode))
+                await base.drain_until(client, lambda packets: any(p[0] == 69 for p in packets))
+            else:
+                await self.join(client)
+        await self.drain_all()
+        self.room = self.server.rooms.get(1)
+        return self.clients
+
+    async def newcomer(self, appearance=(1, 2, 3, 4, 5)):
+        self.accounts.create("carla", "secret3")
+        self.clients.append(await self.enter("carla", "secret3", "Carla", appearance=appearance))
+        return await self.join(self.clients[-1])
+
+    async def join(self, client):
+        await client.send(base.TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        return await base.drain_until(client, lambda packets: any(p[0] == 69 for p in packets))
+
+    async def ready(self, client, value=1):
+        await client.send(40, bytes((value,)))
+        return await base.drain_until(client, lambda packets: packets)
+
+    async def everyone_ready(self):
+        for client in self.clients[1:]:
+            await self.ready(client)
+        await self.drain_all()
+
+    async def play(self, results=True):
+        """El dueño empieza, todos terminan y, con results, cierran los resultados."""
+        await self.clients[0].send(42, b"")
+        started = await self.drain_all()
+        for client in self.clients:
+            await client.send(80, b"")
+        await self.drain_all()
+        if results:
+            for client in self.clients:
+                await client.send(84, b"")
+            await self.drain_all()
+        return started
+
+    async def drain_all(self):
+        return [await base.drain(client) for client in self.clients]
+
+    def ready_slots(self):
+        return [slot for slot, seat in sorted(self.room.seats.items()) if seat.ready]
+
+
+for _name in dir(base.RoomTests):
+    if _name.startswith("test_"):
+        setattr(RoomCase, _name, None)
+
+
+class ReadyTests(RoomCase):
+    async def start_needs_everyone(self, count):
+        clients = await self.people(count)
+        await clients[0].send(42, b"")
+        self.assertEqual(await clients[0].receive(), (43, b"\x02"))   # suelta la espera del cliente
+        for client in clients[1:-1]:
+            await self.ready(client)
+        await self.drain_all()
+        await clients[0].send(42, b"")
+        self.assertEqual(await self.drain_all(), [[(43, b"\x02")], *[[]] * (count - 1)])   # a los demas, nada
+        self.assertFalse(self.room.session.started)
+        await self.ready(clients[-1])
+        await self.drain_all()
+        await clients[0].send(42, b"")
+        self.assertEqual(await self.drain_all(), [[(43, b"\x01"), (44, b"")]] * count)
+        self.assertTrue(self.room.session.started)
+
+    async def test_two_players(self):
+        await self.start_needs_everyone(2)
+
+    async def test_four_players(self):
+        await self.start_needs_everyone(4)
+
+    async def test_six_players(self):
+        await self.start_needs_everyone(6)
+
+    async def test_master_alone_starts(self):
+        [master] = await self.people(1)
+        await master.send(42, b"")
+        self.assertEqual(await base.drain(master), [(43, b"\x01"), (44, b"")])
+
+    async def test_mark_is_a_toggle_and_repeats_do_not_flip_it(self):
+        alice, bob, carla = await self.people(3)
+        mark = (41, struct.pack("<BBI", 1, 1, self.bob))
+        self.assertEqual(await self.ready(bob), [mark])
+        self.assertEqual([await base.drain(alice), await base.drain(carla)], [[mark], [mark]])
+        # Repetido: solo se contesta a quien lo pide (su cliente espera el 41); los demas invertirian la marca.
+        self.assertEqual(await self.ready(bob), [mark])
+        self.assertEqual([await base.drain(alice), await base.drain(carla)], [[], []])
+        self.assertEqual(self.ready_slots(), [1])
+        self.assertEqual(await self.ready(bob, 2), [mark])
+        self.assertEqual([await base.drain(alice), await base.drain(carla)], [[mark], [mark]])
+        self.assertEqual(self.ready_slots(), [])
+
+    async def test_newcomer_sees_who_is_ready_and_has_to_confirm(self):
+        alice, bob = await self.people(2)
+        await self.ready(bob)
+        await self.drain_all()
+        joined = await self.newcomer()
+        self.assertEqual({body[4]: body[8] for identifier, body in joined if identifier == 34}, {0: 0, 1: 1, 2: 0})
+        self.assertNotIn(41, [identifier for identifier, _ in joined])
+        await self.drain_all()
+        await alice.send(42, b"")
+        self.assertEqual(await alice.receive(), (43, b"\x02"))
+
+    async def test_new_master_is_not_asked_and_the_old_one_is(self):
+        alice, bob = await self.people(2)
+        await self.ready(bob)
+        await self.drain_all()
+        await alice.send(175, bytes((1, 1, 0)))
+        self.assertIn(86, [identifier for identifier, _ in await base.drain(bob)])
+        await base.drain(alice)
+        self.assertEqual(self.ready_slots(), [])
+        await bob.send(42, b"")
+        self.assertEqual(await bob.receive(), (43, b"\x02"))
+        await self.ready(alice)
+        await self.drain_all()
+        await bob.send(42, b"")
+        self.assertEqual(await self.drain_all(), [[(43, b"\x01"), (44, b"")]] * 2)
+
+    async def test_people_leaving_stop_blocking_and_the_heir_can_start(self):
+        alice, bob, carla, dario = await self.people(4)
+        await self.ready(bob)
+        await self.ready(dario)
+        await self.drain_all()
+        carla.close()   # se corta sin confirmar
+        await base.drain_until(alice, lambda packets: any(p[0] == 35 for p in packets))
+        self.assertEqual(self.room.not_ready(), [])
+        alice.close()
+        await base.drain_until(bob, lambda packets: any(p[0] == 86 for p in packets))
+        self.assertEqual((self.room.master, self.ready_slots()), (1, [3]))
+        await bob.send(42, b"")
+        self.assertEqual(await base.drain(bob), [(43, b"\x01"), (44, b"")])
+
+    async def test_watchers_and_bots_are_not_asked(self):
+        alice, bob, carla = await self.people(3)
+        await self.ready(bob)
+        await self.ready(carla)
+        await self.drain_all()
+        await carla.send(36, b"")
+        # El 37 conserva la marca en el cliente al cambiar de puesto: se quita antes.
+        self.assertEqual([identifier for identifier, _ in await base.drain(alice)][:2], [41, 37])
+        self.assertEqual((len(self.room.watchers), self.ready_slots()), (1, [1]))
+        with mock.patch.dict(self.room.session.bots, {5: {"name": "Bot"}}):
+            self.assertEqual(self.room.not_ready(), [])
+        await carla.send(36, b"")   # vuelve a jugar: otra vez sin confirmar
+        await self.drain_all()
+        self.assertEqual([seat.slot for seat in self.room.not_ready()], [2])
+
+    async def test_every_match_asks_again(self):
+        alice, _bob, _carla = await self.people(3)
+        for _match in range(2):
+            await self.everyone_ready()
+            started = await self.play()
+            self.assertEqual([packets[-1] for packets in started], [(44, b"")] * 3)
+            self.assertEqual(self.ready_slots(), [])
+            await alice.send(42, b"")
+            packets = await base.drain_until(alice, lambda packets: any(p[0] == 43 for p in packets))
+            self.assertEqual(packets[-1], (43, b"\x02"))
+
+    async def test_who_is_still_in_the_results_gets_the_marks_when_back(self):
+        alice, bob = await self.people(2)
+        await self.everyone_ready()
+        await self.play(results=False)
+        await bob.send(84, b"")
+        await base.drain(bob)
+        await self.ready(bob)
+        # Al volver, el cliente borra las marcas de los ocho puestos: lo que llegue antes se pierde.
+        self.assertEqual(await base.drain(alice), [])
+        await alice.send(84, b"")
+        self.assertNotIn(41, [identifier for identifier, _ in await base.drain(alice)])
+        await alice.send(87, bytes((7, 0, 3)))   # ya esta en la sala de espera
+        self.assertEqual([identifier for identifier, _ in await base.drain(alice)], [41, 88])
+        await alice.send(42, b"")
+        self.assertEqual([p[0] for p in await base.drain(alice)][-2:], [43, 44])
+
+    async def test_marks_arrive_even_if_the_client_sends_nothing(self):
+        with mock.patch.object(rooms, "RETURN_SETTLE_S", 1.0):
+            alice, bob = await self.people(2)
+            await self.everyone_ready()
+            await self.play(results=False)
+            await bob.send(84, b"")
+            await base.drain(bob)
+            await self.ready(bob)
+            await alice.send(84, b"")
+            packets = await base.drain_until(alice, lambda packets: any(p[0] == 41 for p in packets))
+            self.assertEqual([p for p in packets if p[0] == 41], [(41, struct.pack("<BBI", 1, 1, self.bob))])
+
+    async def test_disconnect_in_the_middle_of_a_match(self):
+        alice, bob, carla = await self.people(3)
+        await self.everyone_ready()
+        await alice.send(42, b"")
+        await self.drain_all()
+        carla.close()
+        await base.drain_until(alice, lambda packets: any(p[0] == 35 for p in packets))
+        for client in (alice, bob):
+            await client.send(80, b"")
+        await base.drain(alice)
+        await base.drain(bob)
+        self.assertEqual([seat.slot for seat in self.room.not_ready()], [1])
+        await alice.send(42, b"")
+        self.assertEqual((await base.drain(alice))[-1], (43, b"\x02"))
+
+    async def test_team_cannot_change_while_ready(self):
+        alice, bob = await self.people(2, mode=2)
+        await self.ready(bob)
+        team = self.room.session.teams[1]
+        await bob.send(111, bytes((3 - team,)))
+        await self.drain_all()
+        self.assertEqual((self.room.session.teams[1], self.ready_slots()), (team, [1]))
+
+
+class RoomClothesTests(RoomCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        use_fake_tables(self)
+        self.store = self.server.characters
+
+    @staticmethod
+    def look(packets, account):
+        """Las siete claves (cuerpo..conjunto) y los accesorios del ultimo 34 de esa cuenta."""
+        body = [body for identifier, body in packets if identifier == 34 and struct.unpack_from("<I", body)[0] == account][-1]
+        return struct.unpack_from("<7I", body, 105), [struct.unpack_from("<I", body, 165 + 12 * n)[0] for n in range(body[164])]
+
+    async def test_minishop_outfit_is_kept_everywhere(self):
+        alice, bob = await self.people(2, appearance=factory(GIRL))
+        give(self.store, self.alice, 1, new(GIRL, 0))
+        for kind, sn in ((9, SET_GIRL), (7, HAT), (7, WINGS)):
+            give(self.store, self.alice, kind, sn)
+        outfit = [new(GIRL, 0), *factory(GIRL)[1:]]
+        request = minishop(self.alice, GIRL, outfit, SET_GIRL, (HAT, WINGS))
+        await alice.send(2009, request)
+        self.assertEqual([await alice.receive(), await bob.receive()], [(2010, request)] * 2)
+        self.assertEqual(self.store.current_appearance(self.alice), outfit)
+        worn = ((GIRL + 1, *outfit, SET_GIRL), [HAT, WINGS])
+        self.assertEqual(self.look(await self.newcomer(factory(GIRL)), self.alice), worn)   # quien entra despues
+        await self.everyone_ready()
+        await self.play()
+        self.assertEqual(self.room.seats[0].appearance, outfit)
+        # Se reconecta y vuelve a entrar.
+        alice.close()
+        await base.drain_until(bob, lambda packets: any(p[0] == 86 for p in packets))
+        login, _ = await self.login_as("alice", "secret1")
+        login.close()
+        self.clients[0] = alice = base.FakeClient(self.server)
+        await alice.connect(self.ports[1])
+        await alice.send(5, b"alice\0")
+        await alice.receive()
+        self.assertEqual(self.look(await self.join(alice), self.alice), worn)
+
+    async def test_trying_clothes_on_is_only_a_preview(self):
+        alice, bob = await self.people(2, appearance=factory(GIRL))
+        trying = [new(GIRL, 0), *factory(GIRL)[1:]]
+        shown = (2010, preview(self.alice, GIRL, trying))
+        await alice.send(2009, shown[1])
+        self.assertEqual([await alice.receive(), await bob.receive()], [shown] * 2)
+        self.assertEqual(self.store.current_appearance(self.alice), factory(GIRL))
+        self.assertEqual(self.room.seats[0].appearance, factory(GIRL))
+        # Cierra con la prenda sin comprar: todos vuelven a ver lo guardado, con su pelo.
+        await alice.send(2009, minishop(self.alice, GIRL, trying))
+        back = (2010, minishop(self.alice, GIRL, factory(GIRL)))
+        self.assertEqual([await alice.receive(), await bob.receive()], [back] * 2)
+        self.assertIsNone(self.store.equipped(self.alice))
+
+    async def test_clothes_changed_while_another_is_in_the_results_arrive_later(self):
+        alice, bob = await self.people(2, appearance=factory(GIRL))
+        hair = give(self.store, self.alice, 1, new(GIRL, 0))
+        await self.everyone_ready()
+        await self.play(results=False)
+        await alice.send(84, b"")
+        first = self.alice * 1000000
+        await alice.send(109, struct.pack("<7I", first + 1, hair, *range(first + 3, first + 7), NOTHING) + bytes(9))
+        self.assertIn((110, b"\x01"), await base.drain(alice))
+        self.assertEqual(await base.drain(bob), [])
+        await bob.send(84, b"")
+        await base.drain(bob)
+        await bob.send(40, b"\x01")
+        packets = await base.drain(bob)
+        self.assertEqual([identifier for identifier, _ in packets], [83, 41])
+        self.assertEqual(struct.unpack_from("<6I", packets[0][1], 4), (GIRL + 1, new(GIRL, 0), *factory(GIRL)[1:]))
+
+    async def test_newcomer_knows_who_is_in_the_minishop(self):
+        _alice, bob = await self.people(2, appearance=factory(GIRL))
+        await bob.send(2009, bytes((1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4)))
+        await self.drain_all()
+        joined = await self.newcomer(factory(GIRL))
+        self.assertEqual({body[4]: body[7] for identifier, body in joined if identifier == 34}, {0: 0, 1: 1, 2: 0})
+
+
+del _name
 
 if __name__ == "__main__":
     unittest.main()

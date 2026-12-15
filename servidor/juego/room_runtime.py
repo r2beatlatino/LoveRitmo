@@ -467,6 +467,10 @@ class RoomSession:
             packets.append((112, bytes((slot, self.teams[slot]))))
         return packets
 
+    def bot_ready_packets(self):
+        """41 de cada bot: siempre estan listos. Invierte la marca, asi que solo sirve con ella quitada."""
+        return [(41, struct.pack("<BBI", 1, slot, 1000 + slot)) for slot in sorted(self.bots)]
+
     def remove_bot(self, slot):
         """Saca el bot de ese puesto (solo en la sala de espera)."""
         if self.started:
@@ -1709,9 +1713,6 @@ class RoomSession:
             # 0x00531943: selector, tick, cantidad y pares (slot, ping).
             slots = sorted(self.occupied())
             return [(750, b"\x02" + body[1:3] + bytes((len(slots),)) + b"".join(struct.pack("<BH", s, 0) for s in slots))]
-        if identifier == 40 and len(body) == 1:
-            # 0x00537ee2: resultado, slot, identificador de personaje.
-            return [(41, struct.pack("<BBI", 1, slot, self.humans[slot]["account"]))]
         if identifier == 56 and len(body) == 12:
             # Receptor 0x0054170d: dos bytes (grupo y slot) y los tres uint32 del original.
             return [(57, bytes((0, slot)) + body)]

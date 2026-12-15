@@ -15,7 +15,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, ROOM_SLOT_BYTES, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
+from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, ROOM_SLOT_BYTES, SC_SEND_CHANGEEQUIP, encode_change_equip, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
 from servidor.juego import lucky_box
 from servidor.juego.avatar_inventory import character_gender
 from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, PAIR_MODES, encode_chat
@@ -69,8 +69,20 @@ from servidor.juego.rewards import MIN_REWARD_S  # noqa: E402  (un solo umbral p
 PLAYING_IDLE_S = 30.0
 BOT_TICK_S = 0.05
 
+# Listo: 40 <1> lo pone (0x005377d0) y 40 <2> lo quita (0x00533184); el cliente elige segun la marca que
+# tiene y queda a la espera del 41. El 41 con resultado 1 NO lleva el estado: invierte la marca (info+0xa) de
+# ese puesto (0x00537ee2). Por eso solo se manda cuando cambia, y quien entra la recibe en el 34 (byte 8).
+CS_REQ_READY, SC_BROADCAST_READY = 40, 41
+# Donde esta cada jugador. El 44 hace que el cliente, al volver a montar la sala de espera, borre las marcas de
+# listo de los ocho puestos (0x005465a8): lo que llegue antes se pierde. Se sabe que ya volvio por su primer
+# paquete de la sala de espera; si no manda ninguno, RETURN_SETTLE_S despues de cerrar los resultados (84)
+# (regla propia: en los registros vuelve en 0,2-2,4 s).
+PRESENT, PLAYING, LEAVING = 0, 1, 2
+RETURN_SETTLE_S = 5.0
+WAITING_ROOM_PACKETS = {CS_REQ_READY, 36, 42, 49, 56, 58, 60, 66, 68, 87, 108, 111, 175, 2004}
+
 # Respuestas que ven todos los jugadores de la sala (incluido quien hizo la peticion).
-TO_ALL = {40, 42, 47, 49, 56, 68, 111, 149}
+TO_ALL = {42, 47, 49, 56, 68, 111, 149}
 # Juicios: la respuesta lleva el slot del jugador; los demas la reciben igual para ver su puntuacion.
 SCORES = {72, 74, 134, 153, 163, 179, 186}
 # Fiesta de encuentros (5): orden de cada genero (161 -> 162) y elecciones de pareja (165 -> 166).
@@ -116,12 +128,25 @@ class Seat:
     experience: int
     # 0 = jugador, 1 = espectador. El cliente guarda la sala como 3 grupos x 8 puestos (clave grupo*8+puesto).
     group: int = 0
+    # Confirmo que esta listo (40). Al entrar, al volver de una cancion o al cambiar de puesto, no.
+    ready: bool = False
     # (marca, nombre) de su Fam o None: el 34 la muestra como «[Fam]».
     fam: tuple = None
     titles: tuple = (0, 0, 0)
     keep_title: int = 0
     whole_set: int = 0xFFFFFFFF
     accessories: tuple = ()
+    # En la mini tienda (2009 sel 1, estado 4): el cliente no deja empezar al dueño mientras haya alguien.
+    in_shop: bool = False
+    # PRESENT en la sala de espera, PLAYING desde el 44 y LEAVING desde que cierra los resultados (84).
+    away: int = 0
+
+    def wear(self, store):
+        """Lleva puesto lo que hay guardado: la misma ropa que ven el inventario, el 14 y el 34."""
+        from servidor.juego.avatar_inventory import equipped_extra
+        self.appearance = store.current_appearance(self.account)
+        self.whole_set, accessories = equipped_extra(store, self.account)
+        self.accessories = tuple(accessories)
 
 
 # Salas donde el cliente fuerza el grupo 0 (0x0040cd9d): ahi no hay espectadores.
@@ -170,6 +195,8 @@ class Room:
         self.fixed_teams = {}
         self.lucky_task = None
         self.title_task = None
+        # 83 de quien cambio de ropa mientras otros seguian en la cancion o en los resultados: cuenta -> cuerpo.
+        self.looks = {}
 
     # --- consulta -------------------------------------------------------------------------------
     def seat_of(self, account):
@@ -178,6 +205,10 @@ class Room:
     def members(self):
         """Jugadores y espectadores: todo lo que se envia "a la sala"."""
         return [*self.seats.values(), *self.watchers.values()]
+
+    def present(self):
+        """Quienes tienen montada la sala de espera."""
+        return [seat for seat in self.members() if seat.away == PRESENT]
 
     def free_watcher_slot(self):
         if self.id in NO_WATCHER_ROOMS:
@@ -295,14 +326,65 @@ class Room:
 
     @staticmethod
     def player_packets(seat):
-        packets = [(34, encode_room_player(seat.account, seat.name, seat.appearance, slot=seat.slot, level=seat.level,
-                                           experience=seat.experience, group=seat.group, fam=seat.fam,
-                                           titles=seat.titles, keep_title=seat.keep_title,
-                                           whole_set=seat.whole_set, accessories=seat.accessories))]
-        if seat.group == 0:
-            # El 41 siempre es del grupo 0 y el cliente no comprueba nulo (0x00537fee): nunca de un espectador.
-            packets.append((41, bytes((1, seat.slot)) + seat.account.to_bytes(4, "little")))
-        return packets
+        return [(34, encode_room_player(seat.account, seat.name, seat.appearance, slot=seat.slot, level=seat.level,
+                                        experience=seat.experience, group=seat.group, fam=seat.fam,
+                                        titles=seat.titles, keep_title=seat.keep_title,
+                                        whole_set=seat.whole_set, accessories=seat.accessories,
+                                        ready=seat.ready, in_shop=seat.in_shop))]
+
+    # --- listo ----------------------------------------------------------------------------------
+    @staticmethod
+    def ready_packet(seat):
+        """41 que invierte la marca de ese puesto. Siempre es del grupo 0 y el cliente no comprueba nulo
+        (0x00537fee): nunca de un espectador ni a quien no lo tiene en su sala."""
+        return SC_BROADCAST_READY, bytes((1, seat.slot)) + seat.account.to_bytes(4, "little")
+
+    def not_ready(self):
+        """Jugadores que tienen que confirmar y no lo hicieron. No cuentan el dueño, los espectadores ni los bots."""
+        return [seat for _slot, seat in sorted(self.seats.items()) if not seat.ready and not self.is_master(seat)]
+
+    async def set_ready(self, seat, body):
+        """40: deja al jugador listo (1) o no listo (2). Repetirlo no cambia nada para los demas."""
+        if body not in (b"\x01", b"\x02") or seat.group != 0:
+            return False
+        packet = self.ready_packet(seat)
+        if self.is_master(seat):
+            # El dueño no confirma. Le llega si lo nombraron mientras pulsaba: dos 41 sueltan su espera sin dejar marca.
+            await self.deliver([seat], [packet, packet])
+            return True
+        wanted = body == b"\x01"
+        if self.session.started or wanted == seat.ready:
+            await self.deliver([seat], [packet])
+            return True
+        seat.ready = wanted
+        await self.deliver(self.present(), [packet])
+        return True
+
+    def look_changed(self, seat):
+        """Apunta la ropa nueva para quien aun no volvio a la sala de espera. Devuelve su 83."""
+        packet = (SC_SEND_CHANGEEQUIP, encode_change_equip(seat.account, seat.name, seat.appearance, seat.whole_set, seat.accessories))
+        self.looks[seat.account] = packet
+        return packet
+
+    def leave_results(self, seat):
+        seat.away = LEAVING
+        asyncio.get_running_loop().call_later(RETURN_SETTLE_S, lambda: asyncio.ensure_future(self.settle(seat)))
+
+    async def settle(self, seat):
+        """El jugador volvio a la sala de espera: se le pone al dia quien esta listo y la ropa que cambio."""
+        if seat.away == PRESENT or self.session.started or self.seat_of(seat.account) is not seat:
+            return
+        seat.away = PRESENT
+        packets = [self.ready_packet(other) for _slot, other in sorted(self.seats.items()) if other.ready]
+        packets += self.session.bot_ready_packets()
+        packets += [packet for account, packet in self.looks.items() if account != seat.account]
+        await self.deliver([seat], packets)
+
+    def begin(self):
+        """Empezo la partida: para la siguiente hay que volver a confirmar."""
+        self.looks.clear()
+        for seat in self.members():
+            seat.ready, seat.in_shop, seat.away = False, False, PLAYING
 
     def _apply_title_award(self, packets):
         """En Titulo arriba (14), guarda el titulo en BD y envia 34 antes del 187 sub 4."""
@@ -407,6 +489,7 @@ class Room:
         if seat is None:
             return []
         was_master = self.is_master(seat)
+        self.looks.pop(account, None)
         if seat.group == 1:
             del self.watchers[seat.slot]
             if not self.members():
@@ -419,6 +502,7 @@ class Room:
                     self.master, self.master_group = min(self.seats), 0
                 else:
                     self.master, self.master_group = min(self.watchers), 1
+                self.master_seat().ready = False   # el 86 tambien le borra la marca (0x00806c8e)
                 packets.append(self.master_packet())
                 self.event("room_master_changed", room_id=self.id, account_id=self.master_seat().account)
             return packets
@@ -447,6 +531,7 @@ class Room:
             packets += self._apply_title_award(self.session.title_close())
         if was_master:
             self.master, self.master_group = min(self.seats), 0
+            self.master_seat().ready = False   # el 86 tambien le borra la marca (0x00806c8e)
             packets.append(self.master_packet())
             self.event("room_master_changed", room_id=self.id, account_id=self.master_seat().account)
         if self.session.started and self.finished and set(self.seats) <= self.finished:
@@ -462,6 +547,10 @@ class Room:
     # --- peticiones durante la sala -----------------------------------------------------------
     async def handle(self, seat, identifier, body):
         """Procesa una peticion de un jugador sentado. Devuelve False si se rechazo."""
+        if seat.away != PRESENT and identifier in WAITING_ROOM_PACKETS:
+            await self.settle(seat)
+        if identifier == CS_REQ_READY:
+            return await self.set_ready(seat, body)
         if identifier == lucky_box.CS_LUCKY_BOX:
             return await self.lucky_request(seat, body)
         if identifier in MASTER_ONLY and not self.is_master(seat):
@@ -481,6 +570,12 @@ class Room:
             self.activity.clear()
             self.cancel_finish_timer()
         if identifier == 42 and not self.session.started:
+            waiting = self.not_ready()
+            if waiting:
+                # 43 <2>: el cliente suelta la espera del 42 y dice que faltan jugadores por confirmar (0x00538116).
+                self.event("room_start_refused", room_id=self.id, reason="faltan_listos", accounts=[s.account for s in waiting])
+                await self.deliver([seat], [(43, b"\x02")])
+                return True
             if not self.seats and not self.session.bots:
                 await self.deliver([seat], [(43, b"\x02")])
                 return True
@@ -529,6 +624,7 @@ class Room:
             if slot not in pool or (slot == self.master and group == self.master_group):
                 return False
             self.master, self.master_group = slot, group
+            self.master_seat().ready = False   # el 86 tambien le borra la marca (0x00806c8e)
             self.event("room_master_changed", room_id=self.id, account_id=self.master_seat().account)
             await self.deliver(self.members(), [self.master_packet()])
             if self.on_change is not None:
@@ -561,9 +657,14 @@ class Room:
             replies = self.session.monster_request(body, seat.slot, self.master)
             await self.deliver(self.seats.values() if body[:1] == b"\x02" else [seat], replies)
             return True
+        if identifier == 111 and seat.ready:
+            # El cliente tampoco deja cambiar de equipo estando listo (WAITROOM_READYTEAM).
+            return False
         replies = self.session.handle(identifier, body, seat.slot)
         if replies is None:
             return False
+        if identifier == 84:
+            self.leave_results(seat)
         if identifier == 68 and self.session.mode in PAIR_MODES and self.session.bots:
             # Paso a un modo de parejas: los bots salen de la sala, como al crearla (set_bots no los deja).
             replies = replies + self.set_bots(0, [])
@@ -581,6 +682,8 @@ class Room:
         if self.session.only_sender:
             # Respuestas que solo debe ver quien pidio (escalera: desbloqueo y resultado).
             await self.deliver([seat], self.session.only_sender)
+        if identifier == 42 and self.session.started:
+            self.begin()
         if identifier in TO_ALL:
             await self.deliver(self.members(), replies)
         elif identifier in SCORES:
@@ -715,9 +818,12 @@ class Room:
             # Fin de cancion de quien solo miraba: los resultados dependen de los jugadores.
             return True
         # Carga y arranque del escenario para quien observa durante una partida (mismos acuses que un jugador).
-        if identifier in (45, 70, 89, 201, 749):
+        # Y el cierre de los resultados (84), que tambien recibe: sin el 85 no volveria a la sala de espera.
+        if identifier in (45, 70, 84, 89, 201, 749):
             direct = self.session.handle(identifier, body, slot=0)
             if direct is not None:
+                if identifier == 84:
+                    self.leave_results(seat)
                 await self.deliver([seat], direct)
                 return True
         self.event("room_request_rejected", room_id=self.id, identifier=identifier, detail="espectador")
@@ -757,6 +863,10 @@ class Room:
             # Resultado != 1: el cliente dice que no hay puesto (WAITROOM_NOSLOT) y no mueve a nadie.
             await self.deliver([requester], [(SC_TOGGLE_PLAYER_WATCHER, bytes(5))])
             return False
+        if target.ready:
+            # El 37 conserva la marca al mover de puesto: se quita antes.
+            target.ready = False
+            await self.deliver(self.present(), [self.ready_packet(target)])
         packets = self.move(target)
         self.event("room_watcher_toggled", room_id=self.id, account_id=target.account, group=target.group)
         await self.deliver(self.members(), packets)
