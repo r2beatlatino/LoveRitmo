@@ -25,12 +25,23 @@ BONUS_BEAT_MODES = (13, 15, 21, 25)
 NPC_JUDGES, NPC_WEIGHTS = (4, 3, 2, 1, 0), (40, 30, 18, 8, 4)   # Torneo (27): juicios del rival y su probabilidad
 TOURNAMENT_MULT = {4: 1.0, 3: 0.75, 2: 0.5, 1: 0.25, 0: 0.0}      # factor por juicio para empatar en WOW vs WOW
 BALANCE_STEP = 2         # la barra se mueve 2 por cada punto de juicio de diferencia (sin KO: entre 1 y 100)
+TOURNAMENT_WAIT_S = 1.0  # Torneo (27): espera a los que faltan por contestar una nota antes de que juegue el rival
 STARS_START = 100        # Capturar WOW (23): cada jugador (humano o bot) empieza con 100 estrellas
+# Estrellas que el WOW le quita a cada rival sin WOW: 1, o 2 si quien lo saca esta en locura (Fever). La locura es el
+# ultimo byte del 186 (etapa+0x115: 1 en "mi Fever activado", 0x008d4b32; 0 al acabar, 0x00911e6a). El 2 lo pidio el
+# equipo y encaja con el cliente: en locura solo hay estrellas rojas pares, BONE_RSTAR_2..14 = 2 por cada uno de los
+# 7 rivales posibles, y fuera de ella amarillas BONE_YSTAR_1..7.
+WOW_STEAL, WOW_STEAL_FEVER = 1, 2
+WOW_SAME_NOTE_S = 0.4    # dos juicios a menos de esto son de la misma nota (regla propia; un compas a 200 BPM dura 1,2 s)
 TITLE_COUNT = 189        # Titulo arriba (14): ids de titletable
 BOMB_PASS_S = 8.0        # Revientate bomba (4): sin nota del portador en este tiempo la bomba pasa
 BOMB_RESPAWN_S = 2.0     # tras explotar, la bomba vuelve a salir pasado este tiempo
 BOMB_PENALTY = 0.2       # la explosion quita el 20 % de la puntuacion
 SURVIVAL_MISSES = 10     # Sobrevivencia (8): Miss seguidos para quedar eliminado
+# Ultimo byte de cada registro del 180 (8, 0x008b83a7) y del 187 sub 3 (22, 0x008d2fd5): con 1 el cliente escribe
+# "생존" (sigue vivo) y dibuja el juicio; con 2, "탈락" (eliminado), lo tumba y dibuja el juicio de esa nota. Con
+# cualquier otro valor NO dibuja el juicio de nadie, ni el propio.
+SURVIVAL_ALIVE, SURVIVAL_OUT = 1, 2
 # Tercera tanda (reglas propias):
 DUEL_NOTES = 4           # Batalla de puntaje (12): frases/compases de los duelistas por cruce (~5-6 s)
 BPP_BEAT_WOWS = 3        # Mucho Beat (13): WOW que llenan la barra y activan Hora Beat (0x0095b4fa)
@@ -41,7 +52,11 @@ BEAT_REWARD_MIN = 20
 BEAT_REWARD_MAX = 30
 BEAT_GOOD_MIN = 10
 BEAT_GOOD_MAX = 15
-FIGHT_NOTES = 30         # Baile 1:1 (16): notas del luchador que dura cada pelea
+# Baile 1:1 (16): notas que dura cada pelea, contando las de los dos luchadores (uno por secuencia cada uno: 8 son 4
+# secuencias, como los duelos del 12). El marcador de los equipos solo cambia al acabar una pelea (0x008c052a). Regla
+# propia: con 30 hacian falta 15 secuencias y una cancion tiene 27 (mediana de songs.json; la mas corta, 12), asi que
+# el marcador se movia una vez, o ninguna.
+FIGHT_NOTES = 8
 # Rodolfo (20), PARAM\EventModeRoundCount.slk: TOTAL_ROUND = 4 y ROUNDRATE_1..4. La barra de cada ronda se
 # llena con los WOW de todos; su objetivo es max(1, (compases - 2) * ROUNDRATE * jugadores / 100) (0x0086d697).
 # Sin parar (17) y Sin parar de locura (18), CGameController_Classic: los puntos de cada nota pasan por la
@@ -81,6 +96,10 @@ PAIR_MODES = (3, 9, 15, 19)
 COUPLE_JUDGE_MODES = (3, 9)
 # Modos donde los bots juegan (tick_bots): en los demas se quedan quietos en la sala.
 BOT_MODES = (1, 2, 6, 7, 8, 12, 13, 14, 20, 21, 23, 27, 28, 29, 30)
+# Modos donde un bot sentado estorba y por eso sale de la sala: en los de parejas quedaria sin pareja; en el Baile 1:1
+# (16) el cliente lo pone a pelear cuando le toca y, como no contesta, la pelea no avanza; en Revientate bomba (4) el
+# cliente espera la nota de cada puesto para cerrar la ronda (0x0087dfa5).
+NO_BOT_MODES = (*PAIR_MODES, 4, 16)
 PAIR_TEAMS = (1, 2, 3, 4)
 # Medidor de corazon de cada pareja (0..100): puntos por juicio del 147. El cliente no trae la tabla
 # (la calculaba el servidor original): propuesta, ajustable. Al llegar a 100 la pareja gana un corazon.
@@ -140,7 +159,7 @@ class RoomSession:
         from servidor.juego.bots import validate_settings
         # En los modos de parejas no juegan bots (set_bots tampoco los deja): quedarian en el equipo 0, que el
         # cliente cuenta al comprobar las parejas del Escenario amistoso (0x005401b2) y la sala no empezaria.
-        if mode in PAIR_MODES:
+        if mode in NO_BOT_MODES:
             bot_count = 0
         settings = validate_settings({"count": bot_count, **({"profiles": bot_profiles} if bot_profiles is not None else {})})
         self.bot_count = settings["count"]
@@ -281,6 +300,9 @@ class RoomSession:
         return len(teams) >= 2 and 0 not in teams and all(teams.count(team) == 2 for team in set(teams))
 
     def remove_human(self, slot):
+        if self.started and self.mode == 27 and slot in self.humans:
+            # Torneo: el equipo son todos los jugadores; lo que sumo quien se va sigue contando contra el rival.
+            self.mode_state["left"] += self.scores.get(slot, 0)
         self.humans.pop(slot, None)
         self.scores.pop(slot, None)
         self.forget_scoring(slot)
@@ -342,6 +364,7 @@ class RoomSession:
         if self.mode in PAIR_MODES and not self.pairs_ready():
             # El cliente ya lo comprueba antes de enviar el 42 (WAITROOM_COUPLE_NOT_READY).
             return [(43, b"\x02")]
+        sides, chosen = [], dict(self.teams)
         if self.mode in TEAM_MODES:
             for s in sorted(self.occupied()):
                 if self.teams.get(s, 0) not in (1, 2):
@@ -349,9 +372,13 @@ class RoomSession:
                     t1 = sum(1 for k in occupied if self.teams.get(k) == 1)
                     t2 = sum(1 for k in occupied if self.teams.get(k) == 2)
                     self.teams[s] = 1 if t1 <= t2 else 2
+                    # Los clientes forman los equipos con su propio dato (+0xc, 0x008bfb61): sin este 112 seguiria
+                    # en el equipo 0 y sus puntos no se verian en ningun marcador.
+                    sides.append((112, bytes((s, self.teams[s]))))
         if self.mode in (12, 16) and not all(self.team_lists()):
             # Duelos rojo contra azul: hace falta al menos uno en cada equipo (un equipo vacio deja al
-            # luchador en 0xFF en el cliente).
+            # luchador en 0xFF en el cliente). No se empieza: los equipos quedan como los ve la sala.
+            self.teams = chosen
             return [(43, b"\x02")]
         self.pair_state = ({team: {"gauge": 0, "hearts": 0, "state": 0, "wows": 0, "left": 0, "together": 0, "streak": 0,
                                    "played": {}, "note": None}
@@ -387,7 +414,7 @@ class RoomSession:
         self.song_event = self.bonuses.event() if self.bonuses is not None else None
         self.started_at = time.monotonic()
         # 0x00538116 confirma; 0x0053e3ed comienza la carga con la cancion sincronizada.
-        return [(43, b"\x01"), *extra, (44, b"")]
+        return [*sides, (43, b"\x01"), *extra, (44, b"")]
 
     def abandon(self):
         """Partida que nadie termino: vuelve a la sala de espera sin guardar resultados."""
@@ -503,6 +530,8 @@ class RoomSession:
                 match = self.match_id if slot == 0 else f"{self.match_id}-{slot}"
                 self.results.save(match, self.song_id, self.mode, self.scores[slot], self.judgement_counts[slot], human["account"])
         self.started = False
+        if self.mode == 27:
+            self.pending = {}
         return self.final_result
 
     def song_power(self, header):
@@ -636,10 +665,11 @@ class RoomSession:
 
     def team_score(self, slot, score, tail, mark=0):
         # 0x8b4b63 (29 bytes): slot | u32 total | u16 x | i16 carril | u16 | u8 juicio | f32 | u32 puntos rojo
-        # | u32 puntos azul | u16 combo rojo | u16 combo azul | u8 marca (la trampa en el modo 7, 0x8cdc3d).
+        # | u32 puntos azul | u16 locura rojo | u16 locura azul | u8 marca (la trampa en el modo 7, 0x8cdc3d).
         totals = [sum(self.slot_score(s) for s, team in self.teams.items() if team == t) for t in (1, 2)]
-        combos = [min(65535, sum(self.human_combos.get(s, 0) + self.bot_combos.get(s, 0)
-                                 for s, team in self.teams.items() if team == t)) for t in (1, 2)]
+        # La locura es el nivel que manda cada cliente (byte 6 del 134). Los bots no tienen: sumar aqui su racha hacia
+        # retroceder la barra del equipo cada vez que fallaban (0x00759019).
+        combos = [min(65535, sum(self.human_combos.get(s, 0) for s, team in self.teams.items() if team == t)) for t in (1, 2)]
         return bytes((slot,)) + struct.pack("<I", score) + tail[:11] + struct.pack("<IIHHB", *[min(0xffffffff,t) for t in totals], *combos, mark)
 
     def monster_score(self, slot, score, dance, judge, moment, flag=0):
@@ -1018,7 +1048,9 @@ class RoomSession:
         if self.mode == 16:
             return {"notes": 0, "points": {1: 0, 2: 0}}
         if self.mode == 27:
-            return {"npc": 0, "balance": 50, "last_npc": 2, "mision": 0, "last_base": self.scoring.scale(5000, self.mode)}
+            # notes: (puntos, juicio, base de respaldo) de la nota en curso; left: puntos de quienes se fueron;
+            # dances: ultimo baile visto con cada juicio, para los bots.
+            return {"npc": 0, "balance": 50, "last_npc": 2, "last_base": self.scoring.scale(5000, self.mode), "notes": [], "left": 0, "dances": {}}
         if self.mode == 25:
             return {team: {"state": 0, "wows": 0, "left": 0, "streak": 0} for team in (1, 2)}
         if self.mode == 23:
@@ -1029,6 +1061,8 @@ class RoomSession:
                 "credit": {},
                 "bot_gauge": {},
                 "bot_fever": {},
+                "steal": {},
+                "played": {},
                 "last": {},
                 "intro": set(),
             }
@@ -1198,7 +1232,7 @@ class RoomSession:
     def tournament_packet(self, slot, total, tail, npc_judge):
         """Paquete 187 sub 1 de Torneo de batalla (28 B, 0x008e43fa)."""
         state = self.mode_state
-        players = min(0xffffffff, sum(self.slot_score(s) for s in self.occupied()))
+        players = min(0xffffffff, state["left"] + sum(self.slot_score(s) for s in self.occupied()))
         # Solo el valor enviado: la barra guardada sigue moviendose por juicios.
         shown = self._clamp_tournament_balance(state["balance"], players, state["npc"])
         return (
@@ -1208,34 +1242,94 @@ class RoomSession:
 
     def tournament_score(self, sub, body, slot):
         """Torneo de batalla (27). 186 de 16/18 bytes (0x008e3caf pone 0x12=18) -> 187 de 28 (0x008e43fa):
-        puntos de los jugadores | barra 0..100 | puntos del rival | juicio del rival | 1 | puesto, total y el resto."""
+        puntos de los jugadores | barra 0..100 | puntos del rival | juicio del rival | 1 | puesto, total y el resto.
+
+        El rival juega UNA vez por nota, no una por jugador (R):
+        - Cada 187 hace bailar al rival (0x008e480d -> 0x008e3d9f): su baile sale de la misma tabla que el de los
+          jugadores (mision y juicio) y de un generador propio (etapa+0x90) sembrado con la misma semilla que el de los
+          jugadores (etapa+0x84): 0x008e2362 y 0x008e2386. Con un 187 por nota los dos generadores van a la par y, con
+          el mismo juicio, rival y jugadores hacen el mismo baile. Un 187 por jugador adelantaba el del rival y lo
+          hacia bailar varias veces por nota.
+        - La etapa tambien registra el 73 (0x008e0e3, receptor 0x008e324f): total, juicio y baile de un jugador sin
+          tocar al rival. Con el sale al instante cada nota menos la ultima, que cierra la ronda con el 187."""
         if sub != 1 or len(body) not in (16, 18):
             raise ValueError("Juicio de Torneo inválido")
         value, = struct.unpack_from("<I", body, 3)
-        mision, judge = struct.unpack_from("<HB", body, 9)
+        dance, mision, judge = struct.unpack_from("<hHB", body, 7)
+        if judge not in (0, 1, 2, 3, 4, 255):
+            # Indexa sin comprobar las tablas del receptor (0x008e4618).
+            raise ValueError("Juicio de Torneo inválido")
+        state, tail = self.mode_state, body[7:16]
         before = self.scores.get(slot, 0)
         total = self.add_score(slot, value)
-        self.mode_state["mision"] = mision
+        if judge == 255:
+            # Sin nota que juzgar: solo el total, sin gastar el turno del rival.
+            return [(73, self.tournament_note(slot, total, tail))]
+        packets = []
+        pending = self.pending.get(0)
+        if pending is not None and (pending["key"] != mision or slot in pending["records"]):
+            # Empieza otra nota y alguien no contesto la anterior: el rival juega la que quedo abierta.
+            packets += self.tournament_close()
+            pending = None
+        if pending is None:
+            pending = self.pending[0] = {"key": mision, "records": {}, "since": time.monotonic(), "wait": TOURNAMENT_WAIT_S}
+            if dance != -1:
+                state["dances"][judge] = dance
+            packets += self.tournament_bots(dance, mision, tail[5:9])
+        pending["records"][slot] = tail
         # El rival suma segun lo que valio la nota del jugador: la misma escala que el marcador.
-        npc = self.tournament_step(total - before, judge, total / max(1, self.judgement_counts.get(slot, 1)))
-        return [(187, self.tournament_packet(slot, total, body[7:16], npc))]
+        state["notes"].append((total - before, judge, total / max(1, self.judgement_counts.get(slot, 1))))
+        if set(pending["records"]) >= set(self.humans):
+            return packets + self.tournament_close(slot, total, tail)
+        return [*packets, (73, self.tournament_note(slot, total, tail))]
 
-    def tournament_step(self, value, judge, fallback_base):
-        """Una nota contra el rival (humano o bot): sortea su juicio, le suma puntos y mueve la barra."""
+    @staticmethod
+    def tournament_note(slot, total, tail):
+        """73 (19 bytes, 0x008e324f): puesto | total | u16 | u8 | baile, mision, juicio y tiempo | u16."""
+        return bytes((slot,)) + struct.pack("<I", total) + bytes(3) + tail[:9] + bytes(2)
+
+    def tournament_bots(self, dance, mision, moment):
+        """Los bots contestan la misma nota que las personas, con un baile que ya uso alguien con ese juicio (el
+        indice vale para la tabla del cliente) o, si aun no hay, con el de esta nota."""
+        state, packets = self.mode_state, []
+        for slot, profile in self.bots.items():
+            judge, points = self.bot_judge(slot, profile)
+            state["notes"].append((points, judge, points))
+            tail = struct.pack("<hHB", state["dances"].get(judge, dance), mision, judge) + moment
+            packets.append((73, self.tournament_note(slot, self.bot_scores[slot], tail)))
+        return packets
+
+    def tournament_close(self, slot=None, total=0, tail=b""):
+        """El rival juega la nota: un solo juicio para todos. Sin `slot` (faltaba alguien por contestar) el 187 repite
+        a quien ya la jugo con juicio 255 y baile -1: el receptor solo fija su total (0x008e4576)."""
+        pending = self.pending.pop(0, None)
+        notes, self.mode_state["notes"] = self.mode_state["notes"], []
+        if not self.started or pending is None or not notes:
+            return []
+        if slot is None:
+            slot = next((s for s in pending["records"] if s in self.humans), next(iter(sorted(self.humans)), None))
+            if slot is None:
+                return []
+            total = self.scores[slot]
+            tail = struct.pack("<hHB", -1, pending["key"], 255) + next(iter(pending["records"].values()))[5:9]
+        return [(187, self.tournament_packet(slot, total, tail, self.tournament_step(notes)))]
+
+    def tournament_step(self, notes):
+        """Una nota contra el rival: sortea su juicio, le suma lo que valdria ese juicio en la nota de cada jugador y
+        mueve la barra segun la diferencia media de juicio."""
         state = self.mode_state
-        npc = self.rng.choices(NPC_JUDGES, NPC_WEIGHTS)[0]
-        state["last_npc"] = npc
-        mult = TOURNAMENT_MULT.get(judge, 0.0)
-        if mult > 0 and value > 0:
-            base = value / mult
-            state["last_base"] = base
-        else:
-            base = state.get("last_base") or fallback_base
-        state["npc"] = min(0xffffffff, state["npc"] + int(round(base * TOURNAMENT_MULT[npc])))
-        if judge in TOURNAMENT_MULT:
-            # Solo cambia la barra si hay diferencia de juicio: WOW vs WOW deja el mismo balance (choque modo 3),
-            # WOW vs BIEN sube rojo y BIEN vs WOW baja hacia azul.
-            state["balance"] = max(1, min(100, state["balance"] + BALANCE_STEP * (judge - npc)))
+        npc = state["last_npc"] = self.rng.choices(NPC_JUDGES, NPC_WEIGHTS)[0]
+        for value, judge, fallback_base in notes:
+            mult = TOURNAMENT_MULT[judge]
+            if mult > 0 and value > 0:
+                base = state["last_base"] = value / mult
+            else:
+                base = state["last_base"] or fallback_base
+            state["npc"] = min(0xffffffff, state["npc"] + int(round(base * TOURNAMENT_MULT[npc])))
+        # Solo cambia la barra si hay diferencia de juicio: WOW vs WOW deja el mismo balance (choque modo 3),
+        # WOW vs BIEN sube rojo y BIEN vs WOW baja hacia azul.
+        gap = sum(judge for _, judge, _ in notes) / len(notes) - npc
+        state["balance"] = max(1, min(100, state["balance"] + round(BALANCE_STEP * gap)))
         return npc
 
     def team_pang_score(self, sub, body, slot):
@@ -1360,7 +1454,9 @@ class RoomSession:
         return [(187, struct.pack("<HBB", 23, 1, len(records)) + b"".join(records))]
 
     def wow_fighter_step(self, slot, judge, tail):
-        """Capturar WOW (23): si sacas WOW robas 1 estrella a cada rival sin WOW; si no sacas WOW pierdes 1 estrella."""
+        """Capturar WOW (23): un WOW le quita a cada rival sin WOW 1 estrella, o 2 si quien lo saca esta en locura
+        (WOW_STEAL_FEVER). Se las lleva quien hizo el WOW. Cada nota paga una sola vez, aunque haya varios WOW, y nadie
+        baja de 0: con 1 estrella paga 1."""
         state = self.mode_state
         state["last"][slot] = tail[:13]
         state["stars"].setdefault(slot, STARS_START)
@@ -1372,44 +1468,71 @@ class RoomSession:
             prev = state["last"].get(v) or b"\0" * 13
             return struct.pack("<HBHHBfB", 0, prev[2], 0xFFFF, 0, 0xFF, 0.0, 0)
 
+        def thief_tail(t, fever):
+            # Quien ya mostro su WOW: solo cambian sus estrellas (del color de su locura). Repetir su juicio y su
+            # baile los volveria a dibujar (0x008d7f3a y 0x008d7fae).
+            prev = state["last"].get(t) or b"\0" * 13
+            return struct.pack("<HBHHBfB", 0, prev[2], 0xFFFF, 0, 0xFF, 0.0, int(fever))
+
         rivals = [s for s in sorted(self.occupied()) if s != slot]
+        steal = state.setdefault("steal", {})     # lo que cobra el WOW actual de cada ladron
+        played = state.setdefault("played", {})   # momento de la cancion del ultimo juicio de cada uno
+        moment, = struct.unpack_from("<f", tail, 8)
+        played[slot] = moment
+
+        def settle():
+            # Con este juicio quedan saldados los WOW de esta nota y de las anteriores. Sin esto, dos WOW a la vez
+            # dejaban deuda y el siguiente BIEN de uno pagaba el WOW viejo del otro.
+            for r in rivals:
+                if state["last_judge"].get(r) == 4 and played.get(r, moment) <= moment + WOW_SAME_NOTE_S:
+                    credit.setdefault(r, set()).add(slot)
+
         # credit[ladron] = rivales que ya le pagaron por su WOW actual: un WOW cobra como mucho 1 a cada uno.
         credit = state.setdefault("credit", {})
         if judge == 4:
             state["last_judge"][slot] = 4
             state["charged"][slot] = False
             credit[slot] = set()
+            steal[slot] = WOW_STEAL_FEVER if tail[12] else WOW_STEAL
             victims = [
                 v for v in rivals
                 if state["stars"].get(v, STARS_START) > 0
                 and state["last_judge"].get(v) in (0, 1, 2, 3)
                 and not state["charged"].get(v, False)
+                # Una persona que aun no jugo esta nota no paga por la anterior: pagara con su juicio de esta.
+                and (v in self.bots or played.get(v, moment) >= moment - WOW_SAME_NOTE_S)
             ]
+            # Los que ya jugaron esta nota (tambien con WOW, o sin estrellas) no le deben nada a este WOW.
+            credit[slot].update(v for v in rivals if abs(played.get(v, moment + 1) - moment) < WOW_SAME_NOTE_S)
+            settle()
             if victims:
-                gained = len(victims)
-                state["stars"][slot] += gained
-                records = [self._wow_fighter_record(slot, gained, tail)]
-                for v in victims:
-                    state["stars"][v] -= 1
+                paid = {v: min(steal[slot], state["stars"].get(v, STARS_START)) for v in victims}
+                state["stars"][slot] = min(0xFFFF, state["stars"][slot] + sum(paid.values()))
+                records = [self._wow_fighter_record(slot, sum(paid.values()), tail)]
+                for v, amount in paid.items():
+                    state["stars"][v] -= amount
                     state["charged"][v] = True
                     credit[slot].add(v)
-                    records.append(self._wow_fighter_record(v, -1, victim_tail(v)))
+                    records.append(self._wow_fighter_record(v, -amount, victim_tail(v)))
                 return [(187, struct.pack("<HBB", 23, 1, len(records)) + b"".join(records))]
             return [(187, struct.pack("<HBB", 23, 1, 1) + self._wow_fighter_record(slot, 0, tail))]
 
         state["last_judge"][slot] = judge
         state["charged"][slot] = False
         wow_rivals = [r for r in rivals if state["last_judge"].get(r) == 4 and slot not in credit.get(r, set())]
+        settle()
         if wow_rivals and state["stars"].get(slot, STARS_START) > 0:
             thief = wow_rivals[0]
             credit.setdefault(thief, set()).add(slot)
             state["stars"].setdefault(thief, STARS_START)
-            state["stars"][slot] -= 1
-            state["stars"][thief] += 1
+            fever = steal.get(thief, WOW_STEAL) == WOW_STEAL_FEVER
+            paid = min(steal.get(thief, WOW_STEAL), state["stars"][slot])
+            state["stars"][slot] -= paid
+            state["stars"][thief] = min(0xFFFF, state["stars"][thief] + paid)
             state["charged"][slot] = True
             return [(187, struct.pack("<HBB", 23, 1, 2)
-                     + self._wow_fighter_record(thief, 1)
-                     + self._wow_fighter_record(slot, -1, tail))]
+                     + self._wow_fighter_record(thief, paid, thief_tail(thief, fever))
+                     + self._wow_fighter_record(slot, -paid, tail))]
         return [(187, struct.pack("<HBB", 23, 1, 1) + self._wow_fighter_record(slot, 0, tail))]
 
     def wow_fighter_score(self, sub, body, slot):
@@ -1487,7 +1610,7 @@ class RoomSession:
                 return []
             state["ready"].clear()
             return [(187, struct.pack("<HB", 22, 2))]
-        if sub == 3 and len(body) == 18:
+        if sub == 3 and len(body) == 18 and (body[13] <= 4 or body[9:11] == b"\xff\xff"):
             value, = struct.unpack_from("<I", body, 3)
             before = self.scores.get(slot, 0)
             total = self.add_score(slot, value)
@@ -1495,9 +1618,9 @@ class RoomSession:
             if team in (1, 2):
                 state["points"][team] = min(0xffffffff, state["points"][team] + total - before)
             # 0x008d2cdc: ronda completa (0) | puntos rojo | puntos azul | victorias | n | registro de 17
-            # bytes (puesto, total, combo, baile, mision, juicio, tiempo, 0 = sigue igual).
+            # bytes (puesto, total, combo, baile, mision, juicio, tiempo, 1 = vivo: sin el no se ve el juicio).
             return [(187, struct.pack("<HBBIIBBB", 22, 3, 0, state["points"][1], state["points"][2], state["wins"][1], state["wins"][2], 1)
-                     + bytes((slot,)) + struct.pack("<I", total) + body[7:18] + b"\0")]
+                     + bytes((slot,)) + struct.pack("<I", total) + body[7:18] + bytes((SURVIVAL_ALIVE,)))]
         if sub == 4 and len(body) == 3:
             # Notas de la ronda terminadas. Cuando terminan todos gana la ronda el equipo con mas puntos
             # (regla propia). En la ultima ronda un empate se lo lleva quien tenga mas puntos en total.
@@ -1595,6 +1718,8 @@ class RoomSession:
 
     def flush_pair(self, team):
         """187 con lo que esta esperando. Solo puestos con jugador: un puesto vacio cierra el cliente."""
+        if self.mode == 27:
+            return self.tournament_close()
         pending = self.pending.pop(team, None)
         records = {s: r for s, r in (pending or {"records": {}})["records"].items() if s in self.humans}
         if not records:
@@ -1681,15 +1806,17 @@ class RoomSession:
         return min(255, sum(wows.get(s, 0) for s, t in self.teams.items() if t == team))
 
     def survival_state(self, slot, judge):
-        """1 la primera vez que un jugador queda eliminado (Miss seguidos, regla propia); si no, 0."""
-        state = self.mode_state if self.mode == 8 else None
-        if state is None or slot in state["out"]:
-            return 0
+        """SURVIVAL_OUT desde que un jugador queda eliminado (Miss seguidos, regla propia); si no, SURVIVAL_ALIVE."""
+        state = self.mode_state
+        if slot in state["out"]:
+            return SURVIVAL_OUT
+        if judge > 4:
+            return SURVIVAL_ALIVE            # sin nota que juzgar: ni falla ni corta la racha de fallos
         state["misses"][slot] = state["misses"].get(slot, 0) + 1 if judge == 0 else 0
         if state["misses"][slot] < SURVIVAL_MISSES:
-            return 0
+            return SURVIVAL_ALIVE
         state["out"].add(slot)
-        return 1
+        return SURVIVAL_OUT
 
     def next_human(self, slot):
         humans = sorted(self.humans)
@@ -1722,7 +1849,7 @@ class RoomSession:
             return self.bomb_give(self.next_human(carrier), carrier)
         return []
 
-    def survival_score(self, slot, score, tail, alive_state=0):
+    def survival_score(self, slot, score, tail, alive_state=SURVIVAL_ALIVE):
         # 0x8b8133: cabecera 12 y registros de 17 bytes (máximo 8).
         # u8 0 | u32 puntos rojo | u32 puntos azul | u8 WOW rojo | u8 WOW azul | u8 registros. Los WOW van al
         # contador CRndTeamSurvival::TeamWow (0x00901ff3; lo lee 0x0075f286), el cliente lanza su efecto
@@ -1730,7 +1857,6 @@ class RoomSession:
         # puntos (0x008b6c7f). Es un u8: se manda hasta 255.
         header = struct.pack("<BIIBBB", 0, self.team_total(1), self.team_total(2),
                              self.team_wows(1), self.team_wows(2), 1)
-        # Ultimo byte: 1 = eliminado (0x009025c6), 0 = sin cambios.
         return header + bytes((slot,)) + struct.pack("<I",score) + tail[:11] + bytes((alive_state,))
 
     def song_started(self, lead=0.0):
@@ -1738,11 +1864,20 @@ class RoomSession:
         if self.bot_step == 0:
             self.bot_clock = time.monotonic() + lead + SONG_LEAD_S.get(self.mode, 0.0)
 
+    def bot_judge(self, slot, profile):
+        """Una nota de bot: sortea el juicio con su precision y suma combo, racha de WOW y puntos."""
+        judge = 4 if self.rng.randrange(100) < profile["accuracy"] else self.rng.randrange(4)
+        self.bot_combos[slot] = self.bot_combos[slot] + 1 if judge >= 2 else 0
+        self.bot_wows[slot] = self.bot_wows.get(slot, 0) + 1 if judge == 4 else 0
+        before = self.bot_scores[slot]
+        total = self.add_bot_score(slot, (0, 300, 600, 850, 1000)[judge], judge)
+        return judge, total - before
+
     def tick_bots(self, now=None):
         if not self.started or self.bot_clock is None or not self.bots:
             return []
-        if self.mode not in BOT_MODES or self.mode == 20:
-            # Rodolfo (20): los bots solo contestan al fin de compas de los humanos (rodolfo_note).
+        if self.mode not in BOT_MODES or self.mode in (20, 27):
+            # Rodolfo (20) y Torneo (27): los bots contestan a la vez que los humanos (rodolfo_note, tournament_bots).
             return []
         song = self.songs[self.song_id]
         elapsed = (time.monotonic() if now is None else now) - self.bot_clock
@@ -1767,13 +1902,8 @@ class RoomSession:
                     cycle_len, red_slot, blue_slot = self._ace_cycle_slots()
                     if not cycle_len or slot not in (red_slot, blue_slot):
                         continue
-                accuracy = profile["accuracy"]
-                judge = 4 if self.rng.randrange(100) < accuracy else self.rng.randrange(4)
-                self.bot_combos[slot] = self.bot_combos[slot] + 1 if judge >= 2 else 0
-                self.bot_wows[slot] = self.bot_wows.get(slot, 0) + 1 if judge == 4 else 0
-                points = (0, 300, 600, 850, 1000)[judge]
                 before = self.bot_scores[slot]
-                points = self.add_bot_score(slot, points, judge) - before
+                judge, points = self.bot_judge(slot, profile)
                 # Dance 1 aparece en juicios capturados del cliente; en Batalla Grupal note_id es base 1 (0x008b4f75).
                 tail = struct.pack("<HhhBf", 0, 1, 1 if self.mode in (2, 7) else 0, judge, moment)
                 if self.mode == 30:
@@ -1816,13 +1946,9 @@ class RoomSession:
                         bot_gauge = g
                         if g >= 100:
                             state["bot_fever"][slot] = 5
-                    bot_tail = struct.pack("<HBHHBfB", 0, bot_gauge, 0xFFFF, 1, judge, moment, 0)
+                    # En locura (medidor lleno) su WOW cobra lo mismo que el de una persona.
+                    bot_tail = struct.pack("<HBHHBfB", 0, bot_gauge, 0xFFFF, 1, judge, moment, int(fever_left > 0))
                     packets.extend(self.wow_fighter_step(slot, judge, bot_tail))
-                elif self.mode == 27:
-                    # Cada nota de bot tambien juega contra el rival: si no, los bots suben solos el marcador.
-                    npc = self.tournament_step(points, judge, points)
-                    tail = struct.pack("<HHBf", 1, self.mode_state.get("mision", 0), judge, moment)
-                    packets.append((187, self.tournament_packet(slot, self.bot_scores[slot], tail, npc)))
                 elif self.mode == 8:
                     self.survival_wow(slot, judge)
                     packets.append((180, self.survival_score(slot, self.bot_scores[slot], tail)))
@@ -1869,11 +1995,19 @@ class RoomSession:
             self.teams[slot] = body[0]
             return [(112, bytes((slot, body[0])))]
         if identifier == 179:
-            if len(body) != 15 or not self.started:
+            # El juicio indexa sin comprobar las tablas del receptor (0x008b835f, 0x008b838a): solo 0..4, salvo con
+            # baile -1, que el receptor no dibuja.
+            if len(body) != 15 or not self.started or self.mode != 8 or (body[10] > 4 and body[6:8] != b"\xff\xff"):
                 raise ValueError("Juicio de supervivencia inválido")
             total = self.add_score(slot, struct.unpack_from("<I",body)[0])
             self.survival_wow(slot, body[10])
-            return [(180, self.survival_score(slot, total, body[4:], self.survival_state(slot, body[10])))]
+            tail = body[4:]
+            if slot in self.mode_state["out"]:
+                # Ya eliminado: sigue mandando notas (0x008b612c no mira si esta vivo) pero su avatar se queda en la
+                # animacion de derrota (CGameEvent_TeamSurvival_Suffer). Con baile -1 el receptor se salta el
+                # registro entero (0x008b82f3): ni baila ni sale su juicio. Los puntos del equipo van en la cabecera.
+                tail = tail[:2] + b"\xff\xff" + tail[4:]
+            return [(180, self.survival_score(slot, total, tail, self.survival_state(slot, body[10])))]
         if identifier == 134:
             if len(body) != 17 or not self.started:
                 raise ValueError("Juicio de equipo inválido")
@@ -1883,9 +2017,8 @@ class RoomSession:
             # el carril sale con basura (0x008b4d21 indexa con el sin comprobar).
             return [(135, self.team_score(slot, total, body[4:6] + body[7:16], body[16] if self.mode == 7 else 0))]
         if identifier == 149:
-            # Tras explotar la bomba (0x0087d7f0), cada cliente programa CBombEvent_ReqBombMission y,
-            # pasada la espera, manda el 149 vacio (0x009131a7) para pedir la siguiente. El primero que
-            # llega la reparte; los demas 149 de la misma explosion no cambian nada.
+            # CBombEvent_ReqBombMission: pasada su espera, cada cliente manda el 149 vacio (0x009131a7) para pedir la
+            # bomba. El primero que llega la reparte; los demas no cambian nada.
             if body or not self.started or self.mode != 4:
                 raise ValueError("Peticion de bomba invalida")
             state, carrier = self.mode_state, self.mode_state.get("carrier")
@@ -1900,6 +2033,10 @@ class RoomSession:
             # Revientate bomba (0x0087e0f0): el 72 sin los tres ultimos bytes. 154 (16 bytes, 0x0087dd43):
             # puesto | u32 total | el resto. Quien lleva la bomba (151) lo decide bomb_step.
             if len(body) != 15 or not self.started or self.mode != 4:
+                raise ValueError("Juicio de bomba inválido")
+            lane, key, judge = struct.unpack_from("<HHB", body, 6)
+            if judge != 255 and (judge > 4 or (lane != 0xFFFF and key == 0)):
+                # El receptor indexa sin comprobar el juicio (0x0087dd6a) y la nota (key*4-4, 0x0087df82).
                 raise ValueError("Juicio de bomba inválido")
             total = self.add_score(slot, struct.unpack_from("<I", body)[0])
             return [(154, bytes((slot,)) + struct.pack("<I", total) + body[4:15])] + self.bomb_step(slot, body[10])

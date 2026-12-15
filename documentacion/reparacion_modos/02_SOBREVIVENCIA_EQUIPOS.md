@@ -49,8 +49,18 @@ Resultado: correcto (ver PRUEBAS.md).
 
 ## Pendientes / incertidumbre
 - [V] en el juego.
-- No hay pruebas de si un jugador eliminado sigue mandando el 179. `+0x242` es un indicador genérico, no de eliminación. Sus WOW cuentan igual que sus puntos.
+- Un jugador eliminado sigue mandando el 179 (el emisor 0x8b612c no mira si está vivo; `+0x242` es un indicador genérico). Sus WOW cuentan igual que sus puntos.
 - `TeamSurvivalModeValues.slk` (tabla del cliente dentro de los paquetes) puede tener las reglas originales de eliminación; no se extrajo.
+
+## Corrección posterior: el byte `estado` (R)
+El último byte de cada registro estaba al revés: **1 = sigue vivo** (registro «생존», 0x8b8406) y **2 = eliminado**
+(«탈락», 0x8b83b5). Con 0, que es lo que mandaba el servidor, el cliente no dibuja el juicio de nadie, ni el propio, y la
+eliminación no se veía. Ahora va 1 en cada nota y 2 en la que elimina; las notas siguientes de un eliminado llevan baile
+-1, que el receptor se salta (0x8b82f3), para no cortar su animación de derrota. El 187 sub 3 de la Batalla Fam (22) tiene
+el mismo byte (0x8d2fd5) y también va en 1.
+
+Sin usar: `h0 = 2` en el 180 cierra la ronda y revive a todos (`CGameEvent_TeamSurvival_ResetSurvivor`); no se conoce la
+regla original.
 
 ## Efectos secundarios
 Ninguno fuera del modo 8.

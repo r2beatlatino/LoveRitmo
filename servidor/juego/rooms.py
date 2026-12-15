@@ -19,7 +19,7 @@ from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, ROOM_SLOT_BYTES, 
 from servidor.comun.transport import write_packets
 from servidor.juego import lucky_box
 from servidor.juego.avatar_inventory import character_gender
-from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, PAIR_MODES, encode_chat
+from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, NO_BOT_MODES, PAIR_FLUSH_S, TEAM_MODES, encode_chat
 
 CS_JOIN_ROOM = 27
 SC_JOIN_ROOM_RESULT = 29
@@ -595,9 +595,12 @@ class Room:
             return False
         # Las cartas se cobran y se guardan antes de contestar: si el jugador se cae al recibirla, ya es suya.
         paid = self.pay_cards()
-        if identifier == 68 and self.session.mode in PAIR_MODES and self.session.bots:
-            # Paso a un modo de parejas: los bots salen de la sala, como al crearla (set_bots no los deja).
+        if identifier == 68 and self.session.mode in NO_BOT_MODES and self.session.bots:
+            # Paso a un modo donde los bots estorban: salen de la sala, como al crearla (set_bots no los deja).
             replies = replies + self.set_bots(0, [])
+            if self.session.mode in TEAM_MODES:
+                # El reparto del 68 contaba con los bots: sin ellos podia quedar un equipo vacio.
+                replies = replies + self.session.assign_teams()
         replies = self._apply_title_award(replies)
         if (identifier == 186 and self.session.mode == 14 and body[2:3] == b"\x04" and not replies
                 and self.session.started and not self.session.mode_state.get("winner_sent")
@@ -905,8 +908,8 @@ class Room:
     async def _flush_pairs(self):
         while self.session.pending:
             # Hasta que venza la jugada mas antigua: con un ritmo fijo, una podia esperar casi el doble.
-            oldest = min(pending["since"] for pending in self.session.pending.values())
-            await asyncio.sleep(max(0.01, oldest + PAIR_FLUSH_S - time.monotonic()))
+            due = min(pending["since"] + pending.get("wait", PAIR_FLUSH_S) for pending in self.session.pending.values())
+            await asyncio.sleep(max(0.01, due - time.monotonic()))
             # Margen para la resolucion del reloj de Windows (unos 15 ms).
             packets = self.session.flush_stale(PAIR_FLUSH_S * 0.9)
             if packets:

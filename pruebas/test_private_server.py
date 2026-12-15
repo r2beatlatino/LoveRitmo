@@ -1882,7 +1882,7 @@ class RoomTests(LobbyTests):
         for miss in range(10):
             await alice.send(179, struct.pack("<IHHHBf", 0, 0, 0, 0, 0, 0.5))
             body = (await bob.receive())[1]
-            self.assertEqual(body[-1], 1 if miss == 9 else 0)
+            self.assertEqual(body[-1], 2 if miss == 9 else 1)      # 2 = eliminado, 1 = vivo (0x008b83a7)
         alice.close()
         bob.close()
 
@@ -2029,9 +2029,9 @@ class RoomTests(LobbyTests):
         body = self.survival_note(session, 1, 4, value=150)
         self.assertEqual((body[9], body[10]), (1, 1))
         self.assertEqual(struct.unpack_from("<II", body, 1), (100, 150))
-        # La eliminacion (10 Miss seguidos) sigue igual y sus WOW cuentan igual que sus puntos.
+        # La eliminacion son 10 Miss seguidos (1 = vivo, 2 = eliminado) y sus WOW cuentan igual que sus puntos.
         states = [self.survival_note(session, 0, 0)[-1] for _ in range(room_runtime.SURVIVAL_MISSES)]
-        self.assertEqual(states, [0] * (room_runtime.SURVIVAL_MISSES - 1) + [1])
+        self.assertEqual(states, [1] * (room_runtime.SURVIVAL_MISSES - 1) + [2])
         self.assertEqual(self.survival_note(session, 0, 4)[9], 2)
         # u8: mas de 255 WOW se mandan como 255.
         for _ in range(300):

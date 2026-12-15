@@ -45,7 +45,7 @@ Resultado: correcto (ver PRUEBAS.md).
 
 ## Pendientes
 - [V] en el juego con dos clientes.
-- Reglas propias del servidor, sin cambiar: cada pelea dura `FIGHT_NOTES = 30` notas y la gana quien hizo más puntos en ella. El cliente no trae esa regla.
+- Regla propia: cada pelea dura `FIGHT_NOTES = 8` notas (4 secuencias de los dos luchadores) y la gana quien hizo más puntos en ella. El cliente no trae esa regla. Antes eran 30: el marcador solo cambia al acabar una pelea, y con 27 secuencias por canción (mediana de `songs.json`, 12 la más corta) se movía una vez o ninguna.
 - Si la canción acaba a mitad de una pelea no hay sub 2: el marcador y el desempate se quedan con el valor de la pelea anterior.
 - Jugador que se va: sus puntos dejan de contar para el equipo, como ya hacía el servidor. No sé si el original hacía lo mismo.
 

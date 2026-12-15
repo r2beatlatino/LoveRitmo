@@ -61,7 +61,7 @@ class SessionCase(unittest.TestCase):
             slot = next(free)
             session.add_human(slot, 100 + slot, b"P%d" % slot, 1, 1)
         session.teams.update(teams or {})
-        self.assertEqual(session.start()[0], (43, b"\x01"))
+        self.assertIn((43, b"\x01"), session.start())
         return session
 
     @staticmethod
@@ -106,7 +106,7 @@ class ScoreRaiseTests(SessionCase):
     # Puntos de un paquete en cada modo que manda su nota por el camino comun: (modo, identificador, cuerpo, donde
     # esta el total en la respuesta).
     def notes(self, value):
-        short = struct.pack("<IHhhBf", value, 0, 1, 0, 4, 1.0)
+        short = struct.pack("<IHhhBf", value, 0, 1, 1, 4, 1.0)
         return {1: (72, note_72(value), 1), 6: (72, note_72(value), 1), 28: (72, note_72(value), 1),
                 2: (134, struct.pack("<IHBhhBfB", value, 0, 0, 1, 0, 4, 1.0, 0), 1),
                 7: (134, struct.pack("<IHBhhBfB", value, 0, 0, 1, 0, 4, 1.0, 0), 1),
@@ -235,7 +235,7 @@ class ScoreRaiseTests(SessionCase):
         self.assertEqual(self.results(session)[0][0], U32)
 
     def test_bots_get_the_same_raise(self):
-        for mode in (1, 2, 8, 13, 14, 21, 23, 27, 29, 30):
+        for mode in (1, 2, 8, 13, 14, 21, 23, 29, 30):   # el 27 juega con la nota de las personas
             totals = []
             for config in (scoring.NEUTRAL, UP):
                 session = self.session(mode, 1, bots=3, score_config=config)
@@ -276,7 +276,7 @@ class ScoreRaiseTests(SessionCase):
 
     def test_bomb_takes_the_same_part(self):
         session = self.session(4, 2, score_config=UP)
-        note = lambda value, judge: struct.pack("<IHhhBf", value, 0, 1, 0, judge, 1.0)
+        note = lambda value, judge: struct.pack("<IHhhBf", value, 0, 1, 1, judge, 1.0)
         session.handle(153, note(10000, 255), slot=0)   # reparte la bomba al puesto 0
         session.handle(153, note(0, 1), slot=0)         # le explota
         self.assertEqual((session.scores[0], session.base_score(0)), (12000, 8000))
