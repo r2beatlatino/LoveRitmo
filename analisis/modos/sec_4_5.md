@@ -12,7 +12,7 @@ R = leído en full.asm (dirección). I = inferido. Cuerpos desde el cursor 4, li
   Juicio 0xFF salta los efectos. Con carril −1 no hay efecto de carril (R 0x87dd54, 0x87dd6f).
   **Explosión**: si `slot == portador` (+0x114), la cámara de la bomba está activa (0x5475c1 de +0xaf) y `juicio ≠ 4`, explota en el cliente (0x87d9a0, R 0x87ddc6–0x87ddfc).
   La explosión apaga la cámara (0x7a9ef0(0), R 0x87da79) y no vuelve a explotar hasta el siguiente 151. Si el portador soy yo, efecto de "game over" local (0x7581f9(1)). **No envía nada al servidor.**
-* **151** (receptor 0x87e1dc, 8 bytes): `u8 portador | u8 b | u8 c | 5 bytes sin uso` (R 0x87e1ed–0x87e21f). Guarda +0x114/+0x115/+0x116.
+* **151** (receptor 0x87e1dc, **7 bytes exactos**, R registro 0x6b22b6–0x6b22cb): `u8 portador | u8 b | u8 c | u32 sin uso` (R 0x87e1ed–0x87e21f; el `add esi,5` de 0x87e21c parte de `c`, así que cuenta `c` y 4 bytes más). Con otro largo el cliente corta la conexión. Guarda +0x114/+0x115/+0x116.
   Se ignora si +0x117 == 1 (fin de canción, puesto en 0x87d48b, vtable +0x2c).
   - `portador` (0x755688) marca al personaje con la bomba, enfoca la cámara y la activa.
   - `b` (0x755639) es una segunda marca (I: el portador anterior). Si el id no existe, ninguno de los dos hace nada (bucle, R).
@@ -25,7 +25,7 @@ R = leído en full.asm (dirección). I = inferido. Cuerpos desde el cursor 4, li
 * **Servidor hoy**: el 153 no está en la lista de main.py:1064 → evento `unimplemented`, sin respuesta. Los bots no juegan (tick_bots excluye el 4). **Roto**: todos a 0 y sin bomba.
 * **Esfuerzo M.** Paquetes:
   1. `153` (15 B, partida empezada) → `total[s] += v` → 154 a **toda la sala**: `bytes([s]) + u32 total[s] + body[4:15]`. Es igual que el 72→73, con 2 bytes menos.
-  2. Bomba (I, propuesta): ~3 s después del primer 153, `portador` = primer jugador vivo por orden de slot. Enviar a todos `151 = [portador, anterior, 0] + 5×0`.
+  2. Bomba (I, propuesta): ~3 s después del primer 153, `portador` = primer jugador vivo por orden de slot. Enviar a todos `151 = [portador, anterior, 0] + 4×0`.
      En el siguiente 153 del portador con carril ≠ 0xFFFF y juicio ≠ 255:
      - WOW (4): pasar al siguiente slot vivo → 154 y luego 151.
      - Otro juicio: el cliente ya ve la explosión. Penalizar (p. ej. `total −= 20%`, o eliminado y fuera del turno) y, tras ~2 s, 151 al siguiente.

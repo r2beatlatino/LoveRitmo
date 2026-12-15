@@ -1,10 +1,8 @@
 # Pendientes
 
-## Crítico: Bomba (punto 10), INVESTIGANDO
-La causa del cierre no está encontrada y el problema **no se da por resuelto**. Para seguir hace falta, de una partida que falle:
-1. El registro del servidor de prueba con la hora. Buscar `judgement_failed`, `judgement_rejected`, `server_error`, `protocol_error`, `rate_limited`, `send_stalled` y `match_finished`.
-2. Cuántos jugaban y si alguien se fue antes.
-3. El texto exacto del mensaje, y si se cierra la ventana o vuelve a la pantalla de entrada.
+## Bomba (punto 10): falta verla en el juego
+La causa está encontrada y corregida: ver [reparacion-2/bomba.md](reparacion-2/bomba.md). Falta jugar una partida real hasta
+los resultados y la vuelta a la sala.
 
 ## Requiere cambios en el cliente
 

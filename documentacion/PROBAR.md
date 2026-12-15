@@ -186,7 +186,7 @@ Hacen falta dos clientes, por ejemplo con Sandboxie.
   - En Salta salta saltan juntos.
 - [ ] **Modos de la primera tanda** (2, 4, 7, 13, 17, 18, 20, 21 y 22): la puntuación sube durante la canción y llega a los resultados.
 - [ ] **Segunda tanda de modos** (4, 5, 8, 14, 23, 25, 27 y 30): ajustar el rival del torneo, las estrellas, la bomba y la eliminación tras 10 Miss. En Fiesta de encuentros, ver cuándo salen las parejas (166).
-  - En Revientate bomba, tras cada explosión el juego pide la bomba siguiente (149): debe salir una sola vez, en el siguiente jugador.
+  - En Revientate bomba, nadie debe salir con el error de conexión al aparecer la bomba; tras cada explosión debe volver a salir a los 2 s, una sola vez, en el siguiente jugador; y la partida debe llegar a los resultados y volver a la sala.
 - [ ] **Tercera tanda de modos** (12, 16, 20, 21 y 30):
   - Ajustar la duración de duelos y peleas, la vida del jefe y los premios.
   - En la escalera, comprobar el sentido de los carriles.
