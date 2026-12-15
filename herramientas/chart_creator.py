@@ -1100,7 +1100,19 @@ def save_chart_to_overlay(
             [(hdr, row_dict, ogg_bytes, "chart_creator")],
             log=log,
         )
-        return {"mode": "created", "result": res}
+        # music_porter no agrega la fila si ya hay una cancion con el mismo titulo, artista y dificultad
+        # (already_installed / repaired) o si su audio es de otra cancion (shared_audio); puede ademas
+        # darle otro ID u otro archivo si estaban ocupados.
+        item = res[0] if res else {}
+        status = item.get("status", "")
+        mode = {"imported": "created"}.get(status, status or "not_saved")
+        filename = item.get("filename")
+        return {
+            "mode": mode,
+            "id": int(item.get("id", sid)),
+            "filename": Path(filename).stem if filename else None,
+            "result": res,
+        }
 
     # Actualizar fila existente en musictable.slk.spak y evidence/songs.json
     new_rows = [hdr]
@@ -1183,7 +1195,7 @@ def save_chart_to_overlay(
     mp.write_atomic(mt_spak, encoded_spak)
 
     log(f"Chart actualizado en musictable ID {sid}: {meta['title']} ({len(bars)} bloques)")
-    return {"mode": "updated", "id": sid, "bars": len(bars)}
+    return {"mode": "updated", "id": sid, "filename": new_fn, "bars": len(bars)}
 
 
 def export_chart_zip(
@@ -2762,11 +2774,32 @@ def launch_gui(initial_server: Path | None = None) -> int:
 
             def _ok():
                 state["saving"] = False
-                state["audio_dirty"] = False
                 state["table_cache"] = None
                 save_btn.configure(state="normal")
-                status_var.set(f"Guardado '{meta['title']}' (ID {meta['id']}, {res['mode']}) en {elapsed:.2f}s.")
                 threading.Thread(target=_load_assets_bg, args=(srv_text,), daemon=True).start()
+                mode = res["mode"]
+                if mode not in ("created", "updated"):
+                    other = res.get("id")
+                    reasons = {
+                        "already_installed": f"Ya hay una canción con el mismo título, artista y dificultad (ID {other}).",
+                        "repaired": f"Ya hay una canción con el mismo título, artista y dificultad (ID {other}); solo se reparó su audio.",
+                        "shared_audio": f"Ya hay una canción con el mismo título, artista y dificultad (ID {other}) y su audio lo usa otra canción.",
+                    }
+                    status_var.set(f"No se guardó el chart de '{meta['title']}' ({mode}).")
+                    messagebox.showwarning(
+                        "Chart no guardado",
+                        reasons.get(mode, f"El guardado terminó con estado {mode}.")
+                        + "\n\nEl chart no se agregó. Abre esa canción con 'Abrir canción del juego…' para editarla, "
+                        "o cambia el título, el artista o la dificultad.",
+                    )
+                    return
+                state["audio_dirty"] = False
+                # music_porter puede asignar otro ID u otro archivo si estaban ocupados.
+                if res.get("id") is not None:
+                    id_var.set(str(res["id"]))
+                if res.get("filename"):
+                    file_var.set(res["filename"])
+                status_var.set(f"Guardado '{meta['title']}' (ID {res.get('id', meta['id'])}, {mode}) en {elapsed:.2f}s.")
 
             root.after(0, _ok)
 

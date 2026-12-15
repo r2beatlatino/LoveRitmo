@@ -236,5 +236,24 @@ class ChartAudioReplacementTests(SyntheticServerTest):
         self.assertEqual(read_rows(overlay)[3001]["Filename"], "tema_a")
 
 
+class ChartCreateStatusTests(SyntheticServerTest):
+    """Hallazgo 4: si music_porter no agrega la cancion, el guardado no debe decir 'created'."""
+
+    def test_same_title_singer_and_difficulty_is_reported_not_created(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "Tema A", "tema_a")])
+        res = cc.save_chart_to_overlay(root, chart_meta(5001, "Tema A", "tema_a_bis"), BARS, OGG)
+        self.assertEqual(res["mode"], "already_installed")
+        self.assertEqual(res["id"], 3001)
+        self.assertNotIn(5001, read_rows(overlay))
+
+    def test_new_song_reports_created_with_its_final_id_and_file(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "Tema A", "tema_a")])
+        res = cc.save_chart_to_overlay(root, chart_meta(5001, "Tema Nuevo", "tema_nuevo"), BARS, OGG)
+        self.assertEqual((res["mode"], res["id"], res["filename"]), ("created", 5001, "tema_nuevo"))
+        self.assertIn(5001, read_rows(overlay))
+
+
 if __name__ == "__main__":
     unittest.main()
