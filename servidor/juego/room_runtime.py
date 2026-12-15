@@ -80,6 +80,10 @@ PAIR_MODES = (3, 9, 15, 19)
 COUPLE_JUDGE_MODES = (3, 9)
 # Modos donde los bots juegan (tick_bots): en los demas se quedan quietos en la sala.
 BOT_MODES = (1, 2, 6, 7, 8, 12, 13, 14, 20, 21, 23, 27, 28, 29, 30)
+# Modos donde un bot sentado estorba y por eso sale de la sala: en los de parejas quedaria sin pareja; en el Baile 1:1
+# (16) el cliente lo pone a pelear cuando le toca y, como no contesta, la pelea no avanza; en Revientate bomba (4) el
+# cliente espera la nota de cada puesto para cerrar la ronda (0x0087dfa5).
+NO_BOT_MODES = (*PAIR_MODES, 4, 16)
 PAIR_TEAMS = (1, 2, 3, 4)
 # Medidor de corazon de cada pareja (0..100): puntos por juicio del 147. El cliente no trae la tabla
 # (la calculaba el servidor original): propuesta, ajustable. Al llegar a 100 la pareja gana un corazon.
@@ -122,7 +126,7 @@ class RoomSession:
         from servidor.juego.bots import validate_settings
         # En los modos de parejas no juegan bots (set_bots tampoco los deja): quedarian en el equipo 0, que el
         # cliente cuenta al comprobar las parejas del Escenario amistoso (0x005401b2) y la sala no empezaria.
-        if mode in PAIR_MODES:
+        if mode in NO_BOT_MODES:
             bot_count = 0
         settings = validate_settings({"count": bot_count, **({"profiles": bot_profiles} if bot_profiles is not None else {})})
         self.bot_count = settings["count"]
@@ -301,6 +305,7 @@ class RoomSession:
         if self.mode in PAIR_MODES and not self.pairs_ready():
             # El cliente ya lo comprueba antes de enviar el 42 (WAITROOM_COUPLE_NOT_READY).
             return [(43, b"\x02")]
+        sides, chosen = [], dict(self.teams)
         if self.mode in TEAM_MODES:
             for s in sorted(self.occupied()):
                 if self.teams.get(s, 0) not in (1, 2):
@@ -308,9 +313,13 @@ class RoomSession:
                     t1 = sum(1 for k in occupied if self.teams.get(k) == 1)
                     t2 = sum(1 for k in occupied if self.teams.get(k) == 2)
                     self.teams[s] = 1 if t1 <= t2 else 2
+                    # Los clientes forman los equipos con su propio dato (+0xc, 0x008bfb61): sin este 112 seguiria
+                    # en el equipo 0 y sus puntos no se verian en ningun marcador.
+                    sides.append((112, bytes((s, self.teams[s]))))
         if self.mode in (12, 16) and not all(self.team_lists()):
             # Duelos rojo contra azul: hace falta al menos uno en cada equipo (un equipo vacio deja al
-            # luchador en 0xFF en el cliente).
+            # luchador en 0xFF en el cliente). No se empieza: los equipos quedan como los ve la sala.
+            self.teams = chosen
             return [(43, b"\x02")]
         self.pair_state = ({team: {"gauge": 0, "hearts": 0, "state": 0, "wows": 0, "left": 0, "together": 0, "streak": 0}
                             for team in set(self.teams[s] for s in self.humans)} if self.mode in PAIR_MODES else {})
@@ -341,7 +350,7 @@ class RoomSession:
         self.song_event = self.bonuses.event() if self.bonuses is not None else None
         self.started_at = time.monotonic()
         # 0x00538116 confirma; 0x0053e3ed comienza la carga con la cancion sincronizada.
-        return [(43, b"\x01"), *extra, (44, b"")]
+        return [*sides, (43, b"\x01"), *extra, (44, b"")]
 
     def abandon(self):
         """Partida que nadie termino: vuelve a la sala de espera sin guardar resultados."""
