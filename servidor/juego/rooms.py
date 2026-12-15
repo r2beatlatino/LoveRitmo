@@ -15,7 +15,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, encode_room_info, encode_room_master, encode_room_player
+from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, ROOM_SLOT_BYTES, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
 from servidor.juego import lucky_box
 from servidor.juego.avatar_inventory import character_gender
 from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, encode_chat
@@ -137,9 +137,11 @@ class Room:
         self.banned = set()
         # Emociones de dos pendientes: cuenta de B -> (cuenta de A, emocion).
         self.emotions = {}
-        # Puestos cerrados: los que pasan de la capacidad, y los que cierre el dueño.
+        # Puestos cerrados: los que pasan de la capacidad, los que cierre el dueño, y observadores cerrados.
         self.closed = set(range(session.CAPACITY, LIST_SLOTS))
+        self.closed_watchers = set()
         self.master = 0
+        self.master_group = 0
         self.finished = set()
         self.finish_task = None
         # Envia las jugadas de los modos 15/19 cuyo compañero no respondio a tiempo.
@@ -163,7 +165,15 @@ class Room:
         self.lucky = lucky_box.LuckyBox()
         # Partida rapida de Fam: equipo fijo de cada cuenta (1 la Fam del creador, 2 la otra).
         self.fixed_teams = {}
+        # Poderes activos para la siguiente partida (cuenta -> (exp_mult, beat_mult, love_mult)).
+        self.active_powers = {}
+        self.match_powers = {}
         self.lucky_task = None
+
+    def activate_power(self, account, item_sn):
+        from servidor.juego.rewards import combine_powers
+        self.active_powers[account] = combine_powers(self.active_powers.get(account), item_sn)
+        return self.active_powers[account]
 
     # --- consulta -------------------------------------------------------------------------------
     def seat_of(self, account):
@@ -176,10 +186,13 @@ class Room:
     def free_watcher_slot(self):
         if self.id in NO_WATCHER_ROOMS:
             return None
-        return next((slot for slot in range(LIST_SLOTS) if slot not in self.watchers), None)
+        return next((slot for slot in range(LIST_SLOTS) if slot not in self.watchers and slot not in self.closed_watchers), None)
+
+    def is_master(self, seat):
+        return seat is not None and seat.slot == self.master and seat.group == self.master_group
 
     def master_seat(self):
-        return self.seats[self.master]
+        return (self.watchers if self.master_group == 1 else self.seats)[self.master]
 
     def has_password(self):
         return any(self.session.password)
@@ -191,10 +204,20 @@ class Room:
                 "master": self.master_seat().account, "song": self.session.song_id}
 
     # --- paquetes -------------------------------------------------------------------------------
+    def slot_bytes(self):
+        """24 bytes de estado de puestos para SC_SEND_ROOMINFO (0..7 jugadores, 8..15 observadores)."""
+        slots = bytearray(ROOM_SLOT_BYTES)
+        for slot in range(LIST_SLOTS):
+            slots[slot] = SLOT_CLOSED if slot in self.closed else SLOT_OPEN
+        if self.id not in NO_WATCHER_ROOMS:
+            for slot in range(LIST_SLOTS):
+                slots[LIST_SLOTS + slot] = SLOT_CLOSED if slot in self.closed_watchers else SLOT_OPEN
+        return bytes(slots)
+
     def info_packet(self):
         # El uint32 de SC_SEND_ROOMINFO es el numero de sala (el cliente lo compara con 301/302).
-        return 39, encode_room_info(self.id, self.session.room_name, self.session.room_mode,
-                                    self.session.password, self.session.theme_id)
+        return 39, encode_room_info(self.id, self.session.room_name, int(self.has_password()),
+                                    self.session.password, self.session.theme_id, slots=self.slot_bytes())
 
     def occupied(self):
         return set(self.session.occupied()) | set(self.seats)
@@ -212,20 +235,27 @@ class Room:
         packets = [(SC_BROADCAST_SLOT, bytes((slot, 0, SLOT_CLOSED if slot in self.closed else SLOT_OPEN)))
                    for slot in range(LIST_SLOTS) if slot not in occupied]
         if self.id not in NO_WATCHER_ROOMS:
-            packets += [(SC_BROADCAST_SLOT, bytes((slot, 1, SLOT_OPEN))) for slot in range(LIST_SLOTS) if slot not in self.watchers]
+            packets += [(SC_BROADCAST_SLOT, bytes((slot, 1, SLOT_CLOSED if slot in self.closed_watchers else SLOT_OPEN)))
+                        for slot in range(LIST_SLOTS) if slot not in self.watchers]
         return packets
 
     def set_slot(self, seat, body):
-        """87 del dueño: abre o cierra un puesto vacio. Devuelve True si cambio."""
-        if seat.slot != self.master or len(body) != 3 or body[1] != 0 or body[2] not in (SLOT_OPEN, SLOT_CLOSED):
+        """87 del dueño: abre o cierra un puesto vacio (jugador o observador). Devuelve True si cambio."""
+        if not self.is_master(seat) or len(body) != 3 or body[1] not in (0, 1) or body[2] not in (SLOT_OPEN, SLOT_CLOSED):
             return False
-        slot = body[0]
-        if not 0 <= slot < self.session.CAPACITY or slot in self.occupied():
-            return False
-        if body[2] == SLOT_CLOSED:
-            self.closed.add(slot)
+        slot, group = body[0], body[1]
+        if group == 0:
+            if not 0 <= slot < self.session.CAPACITY or slot in self.occupied():
+                return False
+            closed = self.closed
         else:
-            self.closed.discard(slot)
+            if self.id in NO_WATCHER_ROOMS or not 0 <= slot < LIST_SLOTS or slot in self.watchers:
+                return False
+            closed = self.closed_watchers
+        if body[2] == SLOT_CLOSED:
+            closed.add(slot)
+        else:
+            closed.discard(slot)
         return True
 
     def detail_packet(self):
@@ -238,7 +268,7 @@ class Room:
             except (OSError, ValueError, KeyError):
                 gender = 0
             name = bytes(seat.name).split(b"\0", 1)[0][:19]
-            records.append(struct.pack("<BBBB20s", slot, gender, int(slot == self.master), min(max(seat.level, 0), 255), name))
+            records.append(struct.pack("<BBBB20s", slot, gender, int(slot == self.master and self.master_group == 0), min(max(seat.level, 0), 255), name))
         # Seleccion 0 = cancion concreta (el cliente la busca en su tabla sin comprobar: solo ids del
         # catalogo local); 1 = aleatoria.
         song = session.song_id or 0
@@ -254,12 +284,17 @@ class Room:
                            start.tm_year, start.tm_mon, start.tm_mday, start.tm_hour, start.tm_min, start.tm_sec, slots)
         # La segunda lista son los espectadores ("Espectador N / 8"), con registros del mismo tamaño
         # (el cliente salta 4 bytes y lee el nombre, 0x0052a4a7).
-        watchers = [struct.pack("<BBBB20s", slot, 0, 0, min(max(seat.level, 0), 255), bytes(seat.name).split(b"\0", 1)[0][:19])
-                    for slot, seat in sorted(self.watchers.items())]
+        watchers = []
+        for slot, seat in sorted(self.watchers.items()):
+            try:
+                gender = int(character_gender(seat.appearance) == "Female")
+            except (OSError, ValueError, KeyError):
+                gender = 0
+            watchers.append(struct.pack("<BBBB20s", slot, gender, int(slot == self.master and self.master_group == 1), min(max(seat.level, 0), 255), bytes(seat.name).split(b"\0", 1)[0][:19]))
         return SC_SEND_VIEWROOM_DETAIL, body + b"".join(records) + bytes((len(watchers),)) + b"".join(watchers)
 
     def master_packet(self):
-        return 86, encode_room_master(self.master, 0, self.master_seat().account)
+        return 86, encode_room_master(self.master, self.master_group, self.master_seat().account)
 
     @staticmethod
     def player_packets(seat):
@@ -307,17 +342,20 @@ class Room:
         icons = bytearray([ICON_EMPTY] * 24)
         for slot in self.closed:
             icons[slot] = ICON_CLOSED
+        if self.id not in NO_WATCHER_ROOMS:
+            for slot in self.closed_watchers:
+                icons[LIST_SLOTS + slot] = ICON_CLOSED
         occupied = self.occupied()
         for slot in occupied:
             icons[slot] = ICON_BOY
-        for slot, seat in self.seats.items():
-            try:
-                female = character_gender(seat.appearance) == "Female"
-            except (OSError, ValueError, KeyError):
-                # Sin el catalogo de ropa del juego (por ejemplo en GitHub) la plaza sale como chico.
-                female = False
-            if female:
-                icons[slot] = ICON_GIRL
+        for offset, seats in ((0, self.seats), (LIST_SLOTS, self.watchers)):
+            for slot, seat in seats.items():
+                try:
+                    female = character_gender(seat.appearance) == "Female"
+                except (OSError, ValueError, KeyError):
+                    # Sin el catalogo de ropa del juego (por ejemplo en GitHub) la plaza sale como chico.
+                    female = False
+                icons[offset + slot] = ICON_GIRL if female else ICON_BOY
         name = bytes(self.session.room_name).split(b"\0", 1)[0][:19]
         return struct.pack("<IBB20sBIBB24sIIII", self.id, int(bool(self.session.started)), int(self.has_password()),
                            name, self.session.room_mode, self.session.theme_id, len(occupied), self.open_count(), bytes(icons), 0, 0, 0, 0)
@@ -331,7 +369,7 @@ class Room:
             raise JoinRefused("partida_en_curso", JOIN_PLAYING)
         if seat.account in self.banned:
             raise JoinRefused("expulsado", JOIN_ERROR)
-        if self.has_password() and bytes(password) != bytes(self.session.password):
+        if self.has_password() and normalize_room_password(password) != normalize_room_password(self.session.password):
             raise JoinRefused("contrasena_incorrecta", JOIN_PASSWORD)
         slot = self.open_slot()
         if slot is not None:
@@ -370,12 +408,23 @@ class Room:
         seat = self.seat_of(account)
         if seat is None:
             return []
+        self.active_powers.pop(account, None)
+        was_master = self.is_master(seat)
         if seat.group == 1:
             del self.watchers[seat.slot]
             if not self.members():
                 self.close()
                 return []
-            return [(SC_BROADCAST_LEAVE_ROOM, bytes((seat.slot, 1))), (SC_BROADCAST_SLOT, bytes((seat.slot, 1, SLOT_OPEN)))]
+            packets = [(SC_BROADCAST_LEAVE_ROOM, bytes((seat.slot, 1))),
+                       (SC_BROADCAST_SLOT, bytes((seat.slot, 1, SLOT_CLOSED if seat.slot in self.closed_watchers else SLOT_OPEN)))]
+            if was_master:
+                if self.seats:
+                    self.master, self.master_group = min(self.seats), 0
+                else:
+                    self.master, self.master_group = min(self.watchers), 1
+                packets.append(self.master_packet())
+                self.event("room_master_changed", room_id=self.id, account_id=self.master_seat().account)
+            return packets
         del self.seats[seat.slot]
         self.session.remove_human(seat.slot)
         self.finished.discard(seat.slot)
@@ -385,7 +434,7 @@ class Room:
             return []
         promoted = []
         if not self.seats:
-            # Solo quedan espectadores: el primero pasa a jugador para que la sala siga teniendo dueño.
+            # Solo quedan espectadores: el primero pasa a jugador para que la sala siga teniendo alguien en pista.
             if self.session.started:
                 self.session.abandon()
                 self.finished.clear()
@@ -396,8 +445,8 @@ class Room:
         packets = [(SC_BROADCAST_LEAVE_ROOM, bytes((seat.slot, 0))),
                    (SC_BROADCAST_SLOT, bytes((seat.slot, 0, SLOT_CLOSED if seat.slot in self.closed else SLOT_OPEN)))]
         packets += promoted
-        if seat.slot == self.master:
-            self.master = min(self.seats)
+        if was_master:
+            self.master, self.master_group = min(self.seats), 0
             packets.append(self.master_packet())
             self.event("room_master_changed", room_id=self.id, account_id=self.master_seat().account)
         if self.session.started and self.finished and set(self.seats) <= self.finished:
@@ -415,7 +464,7 @@ class Room:
         """Procesa una peticion de un jugador sentado. Devuelve False si se rechazo."""
         if identifier == lucky_box.CS_LUCKY_BOX:
             return await self.lucky_request(seat, body)
-        if identifier in MASTER_ONLY and seat.slot != self.master:
+        if identifier in MASTER_ONLY and not self.is_master(seat):
             self.event("room_request_rejected", room_id=self.id, identifier=identifier, detail="solo_el_dueño")
             if identifier == 68 and self.session.info() is not None:
                 await self.deliver([seat], [(69, self.session.info())])
@@ -432,11 +481,14 @@ class Room:
             self.activity.clear()
             self.cancel_finish_timer()
         if identifier == 42 and not self.session.started:
+            if not self.seats and not self.session.bots:
+                await self.deliver([seat], [(43, b"\x02")])
+                return True
             # Se empieza la partida: la caja que quede se va (si no, volveria al acabar).
             gone = self.lucky.vanish()
             if gone is not None:
                 await self.deliver(self.members(), [gone])
-        if seat.group == 1:
+        if seat.group == 1 and not (self.is_master(seat) and identifier in (38, 42, 68, CS_REQ_SLOT, CS_REQ_BAN, CS_REQ_MASTERPOWER, CS_REQ_MONSTERHUNT)):
             return await self.handle_watcher(seat, identifier, body)
         if identifier == CS_TOGGLE_PLAYER_WATCHER and not body:
             return await self.toggle_watcher(seat, seat)
@@ -463,19 +515,20 @@ class Room:
         if identifier == CS_REQ_MASTERPOWER and len(body) == 3 and body[0] == 2:
             # 175 <2, puesto, grupo> del dueño: pasar a alguien a espectador o devolverlo (SetWatch/SetJoin,
             # 0x00532d3b y 0x00532e36). El 176 no hace nada en el cliente: se responde con el 37.
-            if seat.slot != self.master:
+            if not self.is_master(seat):
                 return False
             target = {0: self.seats, 1: self.watchers}.get(body[2], {}).get(body[1])
             return await self.toggle_watcher(seat, target)
         if identifier == CS_REQ_MASTERPOWER:
             # 175 <BBB selector, puesto, grupo>: 1 = nombrar master (0x00532b55).
             # El cliente solo cambia de master con el 86 (0x005356f1); el 176 no hace nada.
-            if len(body) != 3 or seat.slot != self.master or body[0] != 1 or body[2] != 0:
+            if len(body) != 3 or not self.is_master(seat) or body[0] != 1 or body[2] not in (0, 1):
                 return False
-            slot = body[1]
-            if slot not in self.seats or slot == self.master:
+            slot, group = body[1], body[2]
+            pool = self.watchers if group == 1 else self.seats
+            if slot not in pool or (slot == self.master and group == self.master_group):
                 return False
-            self.master = slot
+            self.master, self.master_group = slot, group
             self.event("room_master_changed", room_id=self.id, account_id=self.master_seat().account)
             await self.deliver(self.members(), [self.master_packet()])
             if self.on_change is not None:
@@ -489,7 +542,7 @@ class Room:
                 await self.on_change(self)
             return True
         if identifier == 38 and body != b"\x01":
-            if seat.slot != self.master:
+            if not self.is_master(seat):
                 await self.deliver([seat], [self.info_packet()])
                 return False
             previous_theme = self.session.theme_id
@@ -587,7 +640,7 @@ class Room:
         """108 del dueño en la sala de espera: el expulsado recibe 31 <02> y vuelve a la lista de salas;
         los demas, 35 y 88 como en una salida normal. No puede volver a entrar."""
         target = {0: self.seats, 1: self.watchers}.get(group, {}).get(slot)
-        if seat.slot != self.master or seat.group != 0 or self.session.started or target is None or target is seat:
+        if not self.is_master(seat) or self.session.started or target is None or target is seat:
             self.event("room_request_rejected", room_id=self.id, identifier=CS_REQ_BAN, detail="expulsion_no_valida")
             return False
         self.banned.add(target.account)
@@ -650,11 +703,18 @@ class Room:
         if identifier == 80 and not body:
             # Fin de cancion de quien solo miraba: los resultados dependen de los jugadores.
             return True
+        # Carga y arranque del escenario para quien observa durante una partida (mismos acuses que un jugador).
+        if identifier in (45, 70, 89, 201, 749):
+            direct = self.session.handle(identifier, body, slot=0)
+            if direct is not None:
+                await self.deliver([seat], direct)
+                return True
         self.event("room_request_rejected", room_id=self.id, identifier=identifier, detail="espectador")
         return False
 
     def move(self, seat, slot=None):
         """Pasa a seat al otro grupo (en el puesto dado o el primero libre). Devuelve los paquetes para la sala."""
+        was_master = self.is_master(seat)
         old_slot, old_group = seat.slot, seat.group
         if old_group == 0:
             slot = self.free_watcher_slot() if slot is None else slot
@@ -670,6 +730,8 @@ class Room:
             del self.watchers[old_slot]
             seat.slot, seat.group = slot, 0
             self.seats[slot] = seat
+        if was_master:
+            self.master, self.master_group = seat.slot, seat.group
         # 37: resultado, puesto y grupo viejos, puesto y grupo nuevos (0x00542ee4). Actualiza a cualquier miembro.
         packets = [(SC_TOGGLE_PLAYER_WATCHER, bytes((1, old_slot, old_group, slot, seat.group)))]
         if seat.group == 0 and self.session.teams.get(slot):
@@ -679,7 +741,6 @@ class Room:
     async def toggle_watcher(self, requester, target):
         """36 (uno mismo) o 175 sub 2 (el dueño a otro): jugador <-> espectador, solo en la sala de espera."""
         allowed = (target is not None and not self.session.started and self.id not in NO_WATCHER_ROOMS
-                   and (target.slot != self.master if target.group == 0 else True)
                    and (self.free_watcher_slot() if target.group == 0 else self.open_slot()) is not None)
         if not allowed:
             # Resultado != 1: el cliente dice que no hay puesto (WAITROOM_NOSLOT) y no mueve a nadie.
@@ -746,7 +807,7 @@ class Room:
             opened = self.lucky.open(seat.account, body[1])
             if opened is None:
                 return False
-            (beat, hearts, experience), mine, gone = opened
+            (beat, hearts, experience, item), mine, gone = opened
             packets = [mine]
             if self.wallet is not None:
                 if experience:
@@ -757,7 +818,11 @@ class Room:
                         human["level"], human["experience"] = self.wallet.level_of(seat.account)
                 if beat or hearts:
                     packets.insert(0, self.wallet.give(seat.account, beat, hearts))
-            self.event("lucky_box_opened", room_id=self.id, account_id=seat.account, beat=beat, hearts=hearts, experience=experience)
+                if item is not None and hasattr(self.wallet, "give_lucky_item"):
+                    mail_packet = self.wallet.give_lucky_item(seat.account, *item)
+                    if mail_packet is not None:
+                        packets.insert(0, mail_packet)
+            self.event("lucky_box_opened", room_id=self.id, account_id=seat.account, beat=beat, hearts=hearts, experience=experience, item=item)
             await self.deliver([seat], packets)
             await self.deliver(self.members(), [gone])
             return True
@@ -838,9 +903,14 @@ class Room:
     async def publish_results(self):
         if self.session.final_result is None and not self.session.started:
             return
-        result = self.session.finish()
+        multipliers = {slot: self.active_powers[seat.account] for slot, seat in self.seats.items() if seat.account in self.active_powers}
+        result = self.session.finish(multipliers=multipliers)
         self.finished.clear()
         self.cancel_finish_timer()
+        rewarded = self.session.played_s >= MIN_REWARD_S
+        self.match_powers = ({seat.account: self.active_powers.pop(seat.account)
+                              for seat in self.seats.values() if seat.account in self.active_powers}
+                             if rewarded else {})
         self.event("room_results", room_id=self.id, players=len(self.seats), song=self.session.song_id)
         extras = self._apply_title_award(self.session.result_extras)
         await self.deliver(self.members(), extras + [(81, result)])
@@ -889,6 +959,7 @@ class Room:
 class RoomRegistry:
     on_results = None
     on_title_award = None
+    on_voice_change = None
     resolve_theme = None
     wallet = None
 
@@ -928,6 +999,8 @@ class RoomRegistry:
 
     async def refresh(self, room):
         """Envia a quien mira la lista el cambio de una sala (96) o su cierre (97)."""
+        if self.on_voice_change is not None:
+            self.on_voice_change(room.id)
         if self.rooms.get(room.id) is room:
             entry = room.list_entry()
             if self.entries.get(room.id) == entry:
@@ -959,6 +1032,8 @@ class RoomRegistry:
         packets = room.leave(account)
         if not room.members():
             self.rooms.pop(room.id, None)
+        if self.on_voice_change is not None:
+            self.on_voice_change(room.id)
         return packets
 
     def listing(self):

@@ -10,8 +10,8 @@ queda ocupado). Despues 561 FF <nombre[20], alcance, categoria, estilo, len, tex
 120 bytes el cliente pisa la pila, asi que se recorta. Hay un solo canal, asi que los dos alcances llegan
 a todos.
 
-Precios: el del catalogo (8:14 «Mensaje Altavoz», 880 Cash; 8:15, 240 Cash). En corazones el juego no
-trae precio: regla propia, una decima parte del de Cash (88 y 24).
+Precios: el del catalogo (8:14 «Mensaje Altavoz», 880 Cash; 8:15, 240 Cash). En corazones el cliente calcula
+Cash / 80 (0x007fbcdd: idiv 0x50 -> 11 y 3 corazones).
 """
 import struct
 import time
@@ -82,7 +82,7 @@ class Shouts:
     def price(self, scope, payment):
         entry = self.prices.get(f"8:{PRICE_SN[scope]}") or {}
         cash = (entry.get("prices") or [DEFAULT_PRICE[scope]])[0] or DEFAULT_PRICE[scope]
-        return cash if payment == PAY_CASH else max(1, cash // 10)
+        return cash if payment == PAY_CASH else max(1, cash // 80)
 
     def paid(self, account, name, body):
         """560 -> (paquetes para quien paga, paquete para todos o None, detalle)."""

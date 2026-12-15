@@ -54,6 +54,13 @@ class ShutdownTests(unittest.IsolatedAsyncioTestCase):
     """El servidor entero desde las variables, sin server.json, y su apagado limpio."""
 
     async def test_runs_from_variables_and_shuts_down_cleanly(self):
+        from servidor.juego import avatar_inventory, shop_catalog
+        caches = (shop_catalog.catalog, avatar_inventory.avatar_items, avatar_inventory.basic_body_clothing)
+        def clear_caches():
+            for cached in caches:
+                cached.cache_clear()
+        clear_caches()
+        self.addCleanup(clear_caches)
         with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as tables, tempfile.TemporaryDirectory() as media:
             (Path(tables) / "music-catalog.json").write_text(json.dumps({"entries": {}}), encoding="utf-8")
             login, game, canje, music = free_ports(4)

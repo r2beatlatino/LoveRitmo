@@ -118,5 +118,6 @@ if ((Get-LabFileSha256 -LiteralPath $labExe) -ne $manifest.patched_sha256) { thr
 $process = Start-Process -FilePath $labExe -WorkingDirectory $ClientRoot -PassThru
 # XIGNCODE queda desactivado en el parche del ejecutable (apply_lab_patch.py): no hay alerta que aceptar.
 & (Join-Path $PSScriptRoot 'start_diagnostics.ps1') -ClientProcessId $process.Id -ClientRoot $ClientRoot
+& (Join-Path $PSScriptRoot 'start_voice_overlay.ps1') -ClientProcessId $process.Id -ClientRoot $ClientRoot -ServerIp $ServerIp
 & $python (Join-Path $PSScriptRoot 'display_adapter.py') --pid $process.Id --client-root $ClientRoot
 [PSCustomObject]@{ProcessId=$process.Id;Server="${ServerIp}:$LoginPort";Scope='Servidor privado remoto'} | ConvertTo-Json
