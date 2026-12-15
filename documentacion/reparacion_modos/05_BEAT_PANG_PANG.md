@@ -31,7 +31,7 @@ Estado: **[T] Pruebas automatizadas correctas** (falta [V]).
 
 ## Solución (`team_pang_score`)
 - Tope del medidor según los puestos ocupados, igual que el cliente.
-- Byte de barra = WOW de la nota de ese equipo, y el contador del servidor (`streak`, hasta 3) va a la par del cliente. Las notas sin juicio (255) no lo tocan.
+- Byte de barra = WOW de la nota de ese equipo, y el contador del servidor (`streak`, hasta 3) va a la par del cliente. Las notas sin juicio (255) no lo tocan; con racha ni se contestan, porque su 187 llevaría la barra a 0 y el cliente la vaciaría (0x008e0768). Sus puntos van con el siguiente juicio.
 - **Beat solo si el equipo estaba en tiempo de Beat según el servidor**, con tope `int(3 × mult)` por nota (3, o 4/6/9 en el especial), y el límite `BONUS_BEAT_MAX` de siempre.
 - Al acabar el tiempo de Beat, el estado vuelve a 0 y el medidor a 0 (el cliente lo vacía); el Beat deja de sumar.
 
