@@ -1549,32 +1549,35 @@ class RoomTests(LobbyTests):
         await alice.send(42, b"")
         self.assertEqual(await drain(alice), [(2025, bytes((4, 1, 0))), (43, b"\x02")])  # nivel 3 = 1000
         self.give(self.alice, beat=1500)
-        with mock.patch.object(room_runtime, "MONSTER_HP", 100), mock.patch.object(room_runtime, "MONSTER_ATTACK_EVERY", (2, 2, 2)):
+        # La vida es por jugador y secuencia (24 si la cancion no lo dice): 24 x 1500 = 36000.
+        with mock.patch.object(room_runtime, "MONSTER_HP", {3: 1500}):
             await alice.send(42, b"")
             packets = await drain(alice, 1.5)
-            self.assertEqual(packets[:3], [(43, b"\x01"), (2025, struct.pack("<BII", 3, 300, 0)), (44, b"")])
+            self.assertEqual(packets[:3], [(43, b"\x01"), (2025, struct.pack("<BII", 3, 36000, 0)), (44, b"")])
             self.assertIn((136, self.server.characters.economic(self.alice)), packets)
             self.assertEqual(self.server.characters.profile(self.alice)["beat"], 500)
             await alice.send(186, struct.pack("<HB", 30, 4) + b"\xff")
             self.assertEqual(await drain(alice), [])  # jefe vivo: no hay cartas
-            await alice.send(186, struct.pack("<HBI3xh2xBfB", 30, 1, 40, 2, 4, 0.5, 0))
+            # Juicio de cada secuencia: el daño sale del juicio (WOW 20000), no de los puntos.
+            note = lambda sequence, dance, judge: struct.pack("<HBI3xhHBfB", 30, 1, 40, dance, sequence, judge, 0.5 + sequence, 0)
+            await alice.send(186, note(0, 2, 4))
             identifier, body = await alice.receive()
-            self.assertEqual((struct.unpack_from("<II", body, 4 + 22), body[4 + 21], body[4 + 30:]), ((40, 300), 1, b"\0\0"))
-            # Segunda nota: toca atacar, pero la nota trae baile -1 y el ataque espera.
-            await alice.send(186, struct.pack("<HBI3xh2xBfB", 30, 1, 40, -1, 1, 0.5, 0))
+            self.assertEqual((struct.unpack_from("<II", body, 4 + 22), body[4 + 21], body[4 + 30:]), ((20000, 36000), 1, b"\0\0"))
+            # UY: el jefe la ataca, pero la nota trae baile -1 y el ataque espera a la siguiente.
+            await alice.send(186, note(1, -1, 0))
             identifier, body = await alice.receive()
             self.assertEqual((body[4 + 21], body[4 + 30:]), (0, b"\0\0"))
-            await alice.send(186, struct.pack("<HBI3xh2xBfB", 30, 1, 40, 3, 4, 0.5, 0))
+            await alice.send(186, note(2, 3, 3))
             identifier, body = await alice.receive()
-            self.assertEqual((struct.unpack_from("<II", body, 4 + 22), body[4 + 30:]), ((120, 300), bytes((2, 1, 0))))
-            await alice.send(186, struct.pack("<HBI3xh2xBfB", 30, 1, 500, 2, 4, 0.5, 0))
+            self.assertEqual((struct.unpack_from("<II", body, 4 + 22), body[4 + 30:]), ((30000, 36000), bytes((2, 1, 0))))
+            await alice.send(186, note(3, 2, 4))
             identifier, body = await alice.receive()
-            self.assertEqual((struct.unpack_from("<II", body, 4 + 22), body[4 + 30:]), ((300, 300), b"\0\0"))  # muerto: no ataca
+            self.assertEqual((struct.unpack_from("<II", body, 4 + 22), body[4 + 30:]), ((36000, 36000), b"\0\0"))  # muerto: no ataca
         await alice.send(186, struct.pack("<HBB", 30, 4, 0xFF))
         identifier, body = await alice.receive()
         ok, slot, prize, card, kind = struct.unpack_from("<BBIBB", body, 3)
-        self.assertEqual((body[:3], ok, slot, card, kind), (struct.pack("<HB", 30, 4), 1, 0, 1, 1))
-        self.assertIn(prize, room_runtime.MONSTER_CARD_BEAT)
+        self.assertEqual((body[:3], ok, slot, card, kind), (struct.pack("<HB", 30, 4), 1, 0, 1, 0))  # tipo 0 = Beat
+        self.assertIn(prize, (50, 100, 200, 300))
         # El premio se abona al elegir la carta, con un 136 absoluto.
         self.assertEqual(await alice.receive(), (136, self.server.characters.economic(self.alice)))
         self.assertEqual(self.server.characters.profile(self.alice)["beat"], 500 + prize)
@@ -1609,7 +1612,7 @@ class RoomTests(LobbyTests):
         await drain(alice)
         self.give(self.alice, beat=100)
         self.give(self.bob, beat=100, hearts=7)
-        with mock.patch.object(room_runtime, "MONSTER_HP", 50):
+        with mock.patch.object(room_runtime, "MONSTER_HP", {1: 400}):
             await alice.send(42, b"")
             await drain(alice, 1.5)
         await drain(bob, 1.5)
@@ -1620,8 +1623,8 @@ class RoomTests(LobbyTests):
         await bob.send(186, struct.pack("<HBB", 30, 5, 3))
         packets = await drain(bob)
         prize = struct.unpack_from("<I", packets[0][1], 5)[0]
-        # 136 del premio y 136 del cobro de corazones; el ultimo lleva los dos.
-        self.assertEqual([i for i, _ in packets], [187, 136, 136])
+        # Un 136 con el premio y el cobro de corazones.
+        self.assertEqual([i for i, _ in packets], [187, 136])
         self.assertEqual(packets[-1], (136, self.server.characters.economic(self.bob)))
         self.assertEqual((self.server.characters.profile(self.bob)["hearts"], self.server.characters.profile(self.bob)["beat"]), (2, prize))
         # Bob se va antes de los resultados: su premio ya esta guardado.

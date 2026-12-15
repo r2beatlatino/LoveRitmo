@@ -47,15 +47,21 @@ FIGHT_NOTES = 30         # Baile 1:1 (16): notas del luchador que dura cada pele
 NONSTOP_FACTOR = {17: 1, 18: 3}
 ROUND_TOTAL = 4
 ROUND_RATES = (30, 30, 40, 40)
-MONSTER_HP = 250000      # Monstruo (30): vida por jugador y nivel (ninguna tabla del cliente la trae)
+# Monstruo (30). Un juicio por jugador y secuencia; las secuencias son las de songs.json ("Length"), 24 en una
+# cancion normal. Ninguna tabla del cliente trae la vida ni el daño: reglas propias, ajustables aqui.
+MONSTER_HP = {1: 8000, 2: 11000, 3: 14000}   # vida por nivel, por cada jugador y secuencia de la cancion
+MONSTER_DAMAGE = {0: 0, 1: 2000, 2: 6000, 3: 10000, 4: 20000}  # UY, MAL, NORMAL, BIEN, WOW
+MONSTER_SEQUENCES = 24                       # si la cancion no dice cuantas tiene
+# Combo del grupo al cerrar una secuencia: todos WOW suma 1; si solo algunos sacan WOW suma esto (0 = se
+# mantiene, regla pedida); si nadie saca WOW vuelve a 0.
+MONSTER_COMBO_MIXED = 0
 MONSTER_IDS = range(1, 5)        # MonsterInfo.slk: 4 jefes
 MONSTER_LEVELS = range(1, 4)
-MONSTER_CARD_BEAT = (50, 100, 200, 300)   # Beat de cada carta de premio
 MONSTER_COST = {1: 100, 2: 500, 3: 1000}  # MonsterInfo.slk Cost_Easy/Normal/Hard (Beat por jugador)
 MONSTER_HEARTS = 5                        # MonsterInfo.slk Cost_Heart: segunda carta sin ser el 1.º
-# Ataques del jefe (regla propia): cada cuantas notas de la sala ataca segun su vida (>= 70 %,
-# 30-70 %, < 30 %). El tipo es el del jefe (1 bomba, 2 notas, 3 caos, 4 oso polar).
-MONSTER_ATTACK_EVERY = (40, 25, 15)
+# Juicios que provocan el ataque del jefe contra quien los saca (regla pedida): UY y MAL. El arma es la de cada
+# jefe (MonsterInfo.slk: 1 Oveja bomba, 2 Trampa de Arhi, 3 Lalabit del Caos, 4 Oso polar).
+MONSTER_ATTACK_JUDGES = (0, 1)
 LADDER_BOXES = (10, 30, 50, 100)          # Escalera (21): Beat de las cajas de premio
 LADDER_RUNG_BEATS = (5, 10, 15, 20)       # Escalera (21): Beat extra al colocar un peldano con el lapiz (regla propia)
 LADDER_RUNGS = 72                          # 24 filas de 3 (constructor 0x0089baca)
@@ -159,10 +165,11 @@ class RoomSession:
         self.monster = (1, 1)
         # Paquetes de la ultima peticion que solo debe recibir quien la hizo (los reparte rooms.py).
         self.only_sender = []
-        # Corazones que cobrar (puesto, cantidad): los cobra rooms.py con el monedero del servidor.
-        self.heart_charges = []
-        # Beat que abonar ya (puesto, cantidad): las cartas del jefe (30). Lo abona rooms.py con un 136.
-        self.beat_grants = []
+        # Cartas del jefe (30) recien elegidas: (puesto, corazones que cuesta, premio). Las cobra y entrega
+        # rooms.py con el monedero del servidor antes de contestar.
+        self.card_prizes = []
+        # Genero de cada puesto (0 chico, 1 chica) para las gemas del jefe: lo pone rooms.py al empezar.
+        self.genders = {}
         # Paquetes que van antes del 81 (por ejemplo el ganador del titulo).
         self.result_extras = []
         self.match_id = None
@@ -384,7 +391,9 @@ class RoomSession:
                 self.rewards[slot] = (experience, beat)
                 # El cliente suma al nivel la Exp de 5 mas la de 29 (0x008067d0), pero al saldo solo el Beat de 7
                 # (0x008607bb): la Exp del superpoder va aparte y el Beat de 25 solo se muestra.
-                struct.pack_into("<hh", player, 5, experience - power_exp, beat)
+                # La Exp de las cartas del jefe (30) ya esta guardada: aqui solo la ve el cliente para su nivel.
+                card_exp = self.mode_state.get("card_exp", {}).get(slot, 0)
+                struct.pack_into("<hh", player, 5, min(FIELD_MAX, experience - power_exp + card_exp), beat)
                 struct.pack_into("<I", player, 21, event_flags if any(base[slot]) else 0)
                 struct.pack_into("<III", player, 25, power_beat, power_exp, self.couple_power.get(slot, 0))
             players.extend(player)
@@ -529,13 +538,12 @@ class RoomSession:
 
     def monster_score(self, slot, score, dance, judge, moment, flag=0):
         # SC_SEND_GAMEMODE: uint16 modo, subcomando 1, cantidad, registros de 32 bytes (+ m puestos
-        # atacados, aqui 0); receptor 0x8f11fe. El cliente toma la vida de cada registro: daño en 22 y
-        # vida maxima en 26 (vida = maxima - daño, 0x008f12ea). Con vida 0 al acabar la cancion gana.
-        hp = self.mode_state.get("hp", 0) if self.mode == 30 else 0
-        damage = min(hp, sum(self.scores.get(s, 0) for s in self.humans))
-        attack, targets, combo = 0, (), 0
-        if self.mode == 30:
-            attack, targets, combo = self.monster_turn(judge, dance, hp - damage)
+        # atacados); receptor 0x8f11fe. El cliente toma la vida y el combo de cada registro (daño en 22 y
+        # vida maxima en 26, vida = maxima - daño, 0x008f12ea), pero no los dibuja hasta que todos han dado su
+        # juicio de la secuencia (0x008f2384): valen los del ultimo. Con vida 0 al acabar la cancion gana.
+        state = self.mode_state if self.mode == 30 else {}
+        hp, damage, combo = state.get("hp", 0), state.get("damage", 0), state.get("combo", 0)
+        attack, targets = self.monster_attack(dance) if self.mode == 30 else (0, ())
         record = bytearray(32)
         record[0] = slot
         struct.pack_into("<I", record, 1, score)
@@ -544,35 +552,63 @@ class RoomSession:
         struct.pack_into("<f", record, 13, moment)
         record[20] = flag
         struct.pack_into("<II", record, 22, damage, hp)
-        # 21 racha de WOW de la sala (multiplo de 5 = ataque combinado contra el jefe), 30 ataque del
+        # 21 combo del grupo (multiplo de 5 = ataque combinado contra el jefe), 30 ataque del
         # jefe y 31 cuantos puestos ataca, seguidos de esos puestos (0x008f130a).
         record[21] = combo % 256
         record[30] = attack
         record[31] = len(targets)
         return struct.pack("<HBB", 30, 1, 1) + record + bytes(targets)
 
-    def monster_turn(self, judge, dance, left):
-        """Racha de WOW de la sala y ataque del jefe. El cliente solo aplica el ataque en un registro con
-        baile distinto de -1: si la nota no lo trae, el ataque espera a la siguiente."""
+    def monster_note(self, slot, sequence, judge, moment):
+        """Juicio de un jugador contra el jefe: daño al momento y, cuando todos han dado el de esa secuencia, combo
+        del grupo. Devuelve False si es el mismo juicio repetido (no vuelve a contar)."""
         state = self.mode_state
-        state["combo"] = state.get("combo", 0) + 1 if judge == 4 else 0
-        hp = state.get("hp", 0)
-        if hp <= 0 or left <= 0:
-            state["pending"] = None
-            return 0, (), state["combo"]
-        phase = 0 if left >= 0.7 * hp else 1 if left >= 0.3 * hp else 2
-        state["notes"] = state.get("notes", 0) + 1
-        if state.get("pending") is None and state["notes"] >= MONSTER_ATTACK_EVERY[phase]:
-            state["notes"] = 0
-            humans = sorted(self.humans)
-            # Enfadado o normal: un jugador al azar; loco: todos.
-            targets = tuple(humans) if phase == 2 else (self.rng.choice(humans),)
-            state["pending"] = (self.monster[0], targets)
-        if state.get("pending") is None or dance == -1:
-            return 0, (), state["combo"]
-        attack, targets = state["pending"]
-        state["pending"] = None
-        return attack, targets, state["combo"]
+        last = state["last"].get(slot)
+        if last is not None and last[1:] == (sequence, moment):
+            return False
+        # Cada jugador manda un juicio por secuencia y en orden; el grupo es el de la secuencia, no el de llegada.
+        group = sequence if last is None else max(sequence, last[0] + 1)
+        state["last"][slot] = (group, sequence, moment)
+        state["groups"].setdefault(group, {})[slot] = judge
+        state["damage"] = min(state["hp"], state["damage"] + MONSTER_DAMAGE[judge])
+        if judge in MONSTER_ATTACK_JUDGES:
+            state["attacked"].add(slot)
+        self.monster_combo()
+        return True
+
+    def monster_combo(self):
+        """Cierra, en orden, las secuencias en las que ya no falta nadie (quien se fue no cuenta)."""
+        state = self.mode_state
+        while state["groups"]:
+            group = min(state["groups"])
+            judges = state["groups"][group]
+            if any(s not in judges and state["last"].get(s, (-1,))[0] < group for s in self.humans):
+                return
+            del state["groups"][group]
+            if all(judge == 4 for judge in judges.values()):
+                state["combo"] += 1
+            elif 4 in judges.values():
+                state["combo"] += MONSTER_COMBO_MIXED
+            else:
+                state["combo"] = 0
+
+    def monster_attack(self, dance):
+        """Ataque del jefe contra quien acaba de sacar UY o MAL. El cliente solo lo aplica en un registro con baile
+        distinto de -1 (0x008f1316): si no lo trae, espera al siguiente. Jefe muerto: no ataca."""
+        state = self.mode_state
+        if state["damage"] >= state["hp"]:
+            state["attacked"].clear()
+        if dance == -1:
+            return 0, ()
+        targets = tuple(sorted(state["attacked"] & set(self.humans)))
+        state["attacked"].clear()
+        return (self.monster[0], targets) if targets else (0, ())
+
+    def monster_hit_points(self):
+        """Vida del jefe: depende del nivel, de los jugadores y de las secuencias de la cancion."""
+        lengths = str((self.songs.get(self.song_id) or {}).get("Length") or "")
+        sequences = sum(1 for part in lengths.split(",") if part.strip()) or MONSTER_SEQUENCES
+        return MONSTER_HP[self.monster[1]] * sequences * max(1, len(self.humans))
 
     def monster_request(self, body, slot, master):
         """2024 -> 2025: datos del jefe (sub 1, solo a quien pregunta) o eleccion del dueño (sub 2, a todos)."""
@@ -585,28 +621,38 @@ class RoomSession:
                 return [(2025, struct.pack("<BBHB", 2, 1, monster, level))]
         raise ValueError("Petición de monstruo inválida")
 
+    def monster_ace(self, slot):
+        """Primero de la clasificacion, como la cuenta el cliente: con los bots (0x008f2590)."""
+        return self.scores.get(slot, 0) >= max([*self.scores.values(), *self.bot_scores.values()])
+
+    def monster_card_cost(self, slot):
+        """Corazones que cuesta la segunda carta: 0 para el primero o si ya la eligio."""
+        taken = self.mode_state.get("cards", {}).get(5, {})
+        return 0 if slot in taken or self.monster_ace(slot) else MONSTER_HEARTS
+
     def monster_card(self, sub, body, slot):
         """186 {30, 4|5, carta} -> 187: carta de premio. El cliente lee lista[carta - 1] sin comprobar
         (0x007a3097): la carta siempre 1..8. Sub 4 = primera carta, sub 5 = segunda."""
+        from servidor.juego.monster_prizes import draw
         state = self.mode_state
-        if state.get("hp") is None or sum(self.scores.get(s, 0) for s in self.humans) < state["hp"]:
+        if state.get("hp") is None or state["damage"] < state["hp"]:
             raise ValueError("Cartas de premio sin haber vencido al jefe")
         taken = state["cards"].setdefault(sub, {})
         if slot not in taken:
             free = [card for card in range(1, 9) if card not in taken.values()]
             card = body[3] if body[3] in free else free[0]
-            beat = self.rng.choice(MONSTER_CARD_BEAT)
-            if sub == 5 and any(self.scores.get(s, 0) > self.scores.get(slot, 0) for s in self.humans):
-                # Segunda carta: gratis para el 1.º; los demas pagan corazones (0x008f25fa).
-                self.heart_charges.append((slot, MONSTER_HEARTS))
+            # Segunda carta: gratis para el 1.º; los demas pagan corazones (0x008f25fa).
+            cost = self.monster_card_cost(slot) if sub == 5 else 0
+            prize = draw(state["table"], self.rng, *self.monster, state["players"], self.genders.get(slot, 0),
+                         self.monster_ace(slot))
             taken[slot] = card
-            state["prizes"][(sub, slot)] = beat
+            state["prizes"][(sub, slot)] = prize
             # Se abona al elegir la carta (no con el 81): el cliente no lo suma por su cuenta (0x008f24bf solo
             # dibuja la carta) y asi no se pierde si el jugador se va antes de los resultados.
-            self.beat_grants.append((slot, beat))
-        card = taken[slot]
-        # u8 ok | u8 puesto | u32 premio | u8 carta | u8 tipo (1 = Beat, propuesta).
-        return [(187, struct.pack("<HBBBIBB", 30, sub, 1, slot, state["prizes"][(sub, slot)], card, 1))]
+            self.card_prizes.append((slot, cost, prize))
+        prize = state["prizes"][(sub, slot)]
+        # u8 ok | u8 puesto | u32 premio (cantidad o SN) | u8 carta | u8 tipo, que elige el icono (0x007a1056).
+        return [(187, struct.pack("<HBBBIBB", 30, sub, 1, slot, prize["value"], taken[slot], prize["kind"]))]
 
     def mode_score(self, body, slot=0):
         if len(body) < 3 or not self.started:
@@ -643,7 +689,9 @@ class RoomSession:
             judge, moment = body[14], struct.unpack_from("<f",body,15)[0]
             if judge not in (0,1,2,3,4,255):
                 raise ValueError("Juicio Monster inválido")
-            total = self.add_score(slot, delta)
+            # 12: indice de la secuencia (0x008f0f89 lo usa para buscar el baile del juicio).
+            repeated = judge != 255 and not self.monster_note(slot, struct.unpack_from("<H",body,12)[0], judge, body[15:19])
+            total = self.scores[slot] if repeated else self.add_score(slot, delta)
             return [(187,self.monster_score(slot,total,dance,judge,moment,body[19]))]
         if mode == 15:
             # 0x0088f369: u16 15 | u8 1 | u32 puntos | u16 A | u16 carril | u16 nota | u8 juicio | f32 | u16 Beat nuevo
@@ -845,9 +893,12 @@ class RoomSession:
 
     def new_mode_state(self):
         if self.mode == 30:
-            monster, level = self.monster
-            return {"hp": MONSTER_HP * level * max(1, len(self.humans)), "cards": {}, "prizes": {},
-                    "combo": 0, "notes": 0, "pending": None}
+            # last: {puesto: (grupo, secuencia, momento)} de su ultimo juicio; groups: juicios de cada secuencia sin
+            # cerrar; attacked: puestos que el jefe atacara en el proximo registro.
+            from servidor.juego.monster_prizes import load
+            return {"hp": self.monster_hit_points(), "damage": 0, "cards": {}, "prizes": {}, "card_exp": {},
+                    "table": load(), "players": len(self.humans),
+                    "combo": 0, "last": {}, "groups": {}, "attacked": set()}
         if self.mode == 21:
             places = self.ladder_places()
             boxes = {place: self.rng.choice(LADDER_BOXES) for place in range(8) if place not in places.values()}
