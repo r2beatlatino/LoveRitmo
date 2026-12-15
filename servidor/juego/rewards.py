@@ -82,9 +82,11 @@ def grant_experience(characters, account, amount):
         (new_exp, account),
     )
     if characters.get(account) is not None:
+        # Como el resto del servidor: la experiencia sube el nivel, nunca lo baja (puede estar puesto a mano).
+        level = min(99, max(characters.level(account), level_for_experience(new_exp)))
         connection.execute(
             "INSERT INTO character_levels(account, level) VALUES (?, ?) "
             "ON CONFLICT(account) DO UPDATE SET level = excluded.level",
-            (account, level_for_experience(new_exp)),
+            (account, level),
         )
     return new_exp

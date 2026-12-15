@@ -3078,6 +3078,19 @@ class CreationAndShopTests(unittest.TestCase):
                 store.create(name.ljust(20, b"\0")[:20] + bytes(20), 1)
         store.create("Aliçia".encode("cp1252").ljust(20, b"\0") + bytes(20), 1)
 
+    def test_granted_experience_never_lowers_a_level_set_by_hand(self):
+        # Asistencia y correo suman experiencia con grant_experience: un nivel puesto por el GM no baja.
+        from servidor.juego.characters import CharacterStore
+        from servidor.juego.rewards import grant_experience, level_for_experience
+        store = CharacterStore(":memory:")
+        self.addCleanup(store.close)
+        store.create(b"Alicia".ljust(20, b"\0") + bytes(20), 1)
+        store.set_level(40, 1)
+        grant_experience(store, 1, 100)
+        self.assertEqual(store.level(1), 40)
+        grant_experience(store, 1, 10 ** 9)
+        self.assertEqual(store.level(1), min(99, max(40, level_for_experience(10 ** 9 + 100))))
+
     def test_name_lookup_sees_new_and_renamed_characters(self):
         from servidor.juego.characters import CharacterStore
         store = CharacterStore(":memory:")
