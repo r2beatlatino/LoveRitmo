@@ -77,10 +77,12 @@ _EXTRA_BODY_ITEMS = {
     "Form_00_Female": ((1, 7, 5), (1, 8, 5), (1, 9, 5)),
 }
 
-# Pesos de duracion para ropa, accesorios, conjuntos y sala VIP: 1d, 7d, 30d, permanente.
-DURATION_WEIGHTS = ((1, 45), (2, 30), (3, 18), (4, 7))
-# Duracion para cajas de ropa y accesorios: 1d, 7d, 30d y probabilidad media (20%) de indefinido.
-FASHION_BOX_DURATIONS = ((1, 28), (2, 28), (3, 24), (4, 20))
+# Pesos de duracion para ropa, accesorios, conjuntos y cajas generales: 1d (55%), 7d (30%), 30d (12%), permanente (3%).
+DURATION_WEIGHTS = ((1, 55), (2, 30), (3, 12), (4, 3))
+# Duracion para cajas de ropa, accesorios y subcajas de Starbox: 1d (45%), 7d (35%), 30d (16%), indefinido (4%).
+FASHION_BOX_DURATIONS = ((1, 45), (2, 35), (3, 16), (4, 4))
+# Duracion especifica para salas VIP (~11% de 30d -> ~2.9% en Cofre Dorado; 2% indefinido -> ~0.5% en Cofre Dorado).
+VIP_ROOM_DURATIONS = ((1, 55), (2, 32), (3, 11), (4, 2))
 
 _STARBOX_SUBBOXES = {
     "silver": (
@@ -278,11 +280,23 @@ _VIP_ROOMS = (
 )
 _SKINS = ((8, 170), (8, 171), (8, 172), (8, 361), (8, 565), (8, 632))
 _COUPONS = ((15, 11), (15, 12), (15, 15), (15, 16), (15, 36), (15, 44))
+# Caja 435 (Random Cupon de DC): 50% predominante (85%) y 90% limitado (15%; 5% el de Beats/AllPrice).
+_COUPONS_WEIGHTED = (
+    (15, 12, 28), (15, 16, 28), (15, 36, 29),
+    (15, 11, 5), (15, 15, 5), (15, 44, 5),
+)
+# Caja 460 (Cofre al azar): cupones de descuento del 30%, 50%, 70% y 100% con pesos 62/27/10/1 (1% para 100%).
+_COUPONS_PERCENT = ((15, 32, 62), (15, 36, 27), (15, 40, 10), (15, 46, 1))
 _EXP_ITEMS = ((8, 203), (8, 204), (8, 205), (8, 206), (8, 245))
 _BEAT_ITEMS = ((8, 207), (8, 208), (8, 209), (8, 210), (8, 244))
 _POWER_ITEMS = (
     (8, 244), (8, 245), (8, 246), (8, 351),
     (8, 255), (8, 256), (8, 257), (8, 258), (8, 259), (8, 260), (8, 352), (8, 353),
+)
+# Cajas de poder (459 y 494): predominan poderes individuales (84%) y paquetes 5+1 (16%); sin paquetes 10+3.
+_POWER_WEIGHTED = (
+    (8, 244, 21), (8, 245, 21), (8, 246, 21), (8, 351, 21),
+    (8, 255, 4), (8, 257, 4), (8, 259, 4), (8, 352, 4),
 )
 _EMOTION_ITEMS = (
     (8, 27), (8, 31), (8, 39), (8, 43), (8, 49), (8, 53), (8, 57),
@@ -712,7 +726,7 @@ SHOP_BOX_KINDS = {
     186: "disfraz", 187: "meme", 193: "animal_polo1", 253: "animal_polo1", 266: "animal_polo2", 354: "tunic",
     211: "exp", 214: "exp", 212: "beat", 215: "beat",
     216: "emotion", 938: "special_pose", 1068: "special_dance", 1069: "special_dance",
-    217: "general", 460: "coupon", 690: "general", 762: "hottime", 911: "carnival", 1000: "que_cofre", 1063: "general_box",
+    217: "general", 460: "coupon_percent", 690: "general", 762: "hottime", 911: "carnival", 1000: "que_cofre", 1063: "general_box",
     467: "level_box", 468: "level_box", 469: "level_box", 470: "level_box", 471: "level_box",
     982: "level_box", 983: "level_box", 984: "level_box", 985: "level_box", 986: "level_box",
     218: "clothes_acc", 242: "clothes_acc", 996: "accessory", 998: "couple", 999: "violeta",
@@ -786,10 +800,18 @@ def _shop_box_pool(sn, cat=None, form=None):
         for k, s in (valid or entries[:2]):
             pool.append((k, s, weight, timed, fixed_dur))
 
-    if box_kind in ("exp", "beat", "power", "emotion", "coupon"):
-        src = {"exp": _EXP_ITEMS, "beat": _BEAT_ITEMS, "power": _POWER_ITEMS,
-               "emotion": _EMOTION_ITEMS, "coupon": _COUPONS}[box_kind]
-        add_items(src, 10, timed=False, fixed_dur=4 if box_kind == "coupon" else None)
+    if box_kind in ("exp", "beat", "emotion"):
+        src = {"exp": _EXP_ITEMS, "beat": _BEAT_ITEMS, "emotion": _EMOTION_ITEMS}[box_kind]
+        add_items(src, 10, timed=False)
+    elif box_kind == "coupon":
+        for k, s, w in _COUPONS_WEIGHTED:
+            add_items(((k, s),), w, timed=False, fixed_dur=4)
+    elif box_kind == "coupon_percent":
+        for k, s, w in _COUPONS_PERCENT:
+            add_items(((k, s),), w, timed=False, fixed_dur=4)
+    elif box_kind == "power":
+        for k, s, w in _POWER_WEIGHTED:
+            add_items(((k, s),), w, timed=False)
     elif box_kind == "special_pose":
         add_items(_SPECIAL_POSES, 10, timed=True)
     elif box_kind == "special_dance":
@@ -811,7 +833,7 @@ def _shop_box_pool(sn, cat=None, form=None):
     elif box_kind == "wings":
         _, m_sn, _, f_sn = _LUCKY_WINGS[sn]
         wing = (7, m_sn if target_form.endswith("_Male") else f_sn)
-        add_items((wing,), 22, timed=False, fixed_dur=4)  # Alas ilimitadas segun tooltip
+        add_items((wing,), 4, timed=False, fixed_dur=4)   # ~5.1% alas ilimitadas; ~94.9% flores/boosts
         add_items(_LUCKY_FLOWERS, 3, timed=False, fixed_dur=1)
         add_items(_LUCKY_BOOSTS, 4, timed=False, fixed_dur=1)
     elif box_kind == "golden":
@@ -907,17 +929,20 @@ def roll_shop_box(sn, cat=None, form=None, rng=None):
         return reward_kind, reward_sn, fixed_dur
     if not timed:
         return reward_kind, reward_sn, 1
-    dur_weights = {
-        "head": FASHION_BOX_DURATIONS,
-        "tunic": FASHION_BOX_DURATIONS,
-        "pants": FASHION_BOX_DURATIONS,
-        "shoes": FASHION_BOX_DURATIONS,
-        "tops_pants": FASHION_BOX_DURATIONS,
-        "accessory": FASHION_BOX_DURATIONS,
-        "clothes_acc": FASHION_BOX_DURATIONS,
-        "golden": ((1, 15), (2, 30), (3, 35), (4, 20)),
-        "que_cofre": ((2, 25), (3, 45), (4, 30)),
-    }.get(box_kind, DURATION_WEIGHTS)
+    if reward_kind == 8 and (8, reward_sn) in _VIP_ROOMS:
+        dur_weights = VIP_ROOM_DURATIONS
+    else:
+        dur_weights = {
+            "head": FASHION_BOX_DURATIONS,
+            "tunic": FASHION_BOX_DURATIONS,
+            "pants": FASHION_BOX_DURATIONS,
+            "shoes": FASHION_BOX_DURATIONS,
+            "tops_pants": FASHION_BOX_DURATIONS,
+            "accessory": FASHION_BOX_DURATIONS,
+            "clothes_acc": FASHION_BOX_DURATIONS,
+            "golden": ((1, 45), (2, 33), (3, 17), (4, 5)),
+            "que_cofre": ((2, 25), (3, 45), (4, 30)),
+        }.get(box_kind, DURATION_WEIGHTS)
     durations, weights = zip(*dur_weights)
     return reward_kind, reward_sn, picker.choices(durations, weights=weights, k=1)[0]
 
