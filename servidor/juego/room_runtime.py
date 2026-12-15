@@ -35,6 +35,11 @@ BPP_BEAT_WOWS = 3        # Mucho Beat (13): WOW seguidos para activar Hora Beat;
 FIGHT_NOTES = 30         # Baile 1:1 (16): notas del luchador que dura cada pelea
 # Rodolfo (20), PARAM\EventModeRoundCount.slk: TOTAL_ROUND = 4 y ROUNDRATE_1..4. La barra de cada ronda se
 # llena con los WOW de todos; su objetivo es max(1, (compases - 2) * ROUNDRATE * jugadores / 100) (0x0086d697).
+# Sin parar (17) y Sin parar de locura (18), CGameController_Classic: los puntos de cada nota pasan por la
+# regla del modo (0x0086d9ec). La del 17 (5) es puntos * (ronda + 1) (0x009030b7): el 186 ya llega con x1/x2/x3.
+# La del 18 (6) los deja igual (0x009030b0) aunque el 18 dibuja siempre "x3" (0x008a75fa), y su contador propio
+# solo cambia con el total del 187 (0x008a8664): el x3 lo pone el servidor (inferido).
+NONSTOP_FACTOR = {17: 1, 18: 3}
 ROUND_TOTAL = 4
 ROUND_RATES = (30, 30, 40, 40)
 MONSTER_HP = 250000      # Monstruo (30): vida por jugador y nivel (ninguna tabla del cliente la trae)
@@ -602,11 +607,16 @@ class RoomSession:
         if mode in (17, 18):
             # Sin parar (0x008a2f7b): sub 1 de 16 bytes; 187 sub 1 de 20 con 12 ceros (0x008a3c21).
             if sub == 1 and len(body) == 16:
-                total = self.add_score(slot, struct.unpack_from("<I", body, 3)[0])
+                # Puntos de un tramo de notas, con el bono de combo (0x009029b7); el combo sigue entre rondas.
+                value = struct.unpack_from("<I", body, 3)[0] * NONSTOP_FACTOR[mode]
+                total = self.add_score(slot, value)
                 return [(187, struct.pack("<HBBI", mode, 1, slot, total) + bytes(12))]
             if sub == 2 and len(body) == 5:
-                # Maximo propio para los resultados (0x008a3d49).
-                return [(187, struct.pack("<HBB", mode, 2, slot) + body[3:5])]
+                # Combo maximo de toda la cadena (0x008a533f), para los resultados (0x008a3d49). El cliente lo lee
+                # con signo (i16): se guarda el mayor visto y se manda hasta 32767.
+                best = self.mode_state.setdefault("max_combo", {})
+                best[slot] = max(best.get(slot, 0), struct.unpack_from("<H", body, 3)[0])
+                return [(187, struct.pack("<HBBH", mode, 2, slot, min(best[slot], 0x7fff)))]
         elif mode == 13:
             if sub == 1 and len(body) == 3:
                 # Al cargar: cuantos jugadores hay (0x00873c39; si es 1, el cliente da 0 Beat en 0x00873145).

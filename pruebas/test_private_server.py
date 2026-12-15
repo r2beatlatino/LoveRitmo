@@ -1293,6 +1293,34 @@ class RoomTests(LobbyTests):
         profile["beat"], profile["hearts"] = beat, hearts
         self.server.characters.update_profile(profile, account)
 
+    def test_nonstop_crazy_applies_its_x3(self):
+        # 17: el cliente ya multiplica por ronda (0x009030b7) y el servidor no toca los puntos.
+        # 18: su regla no multiplica (0x009030b0) aunque muestra "x3" siempre (0x008a75fa): x3 en el servidor.
+        from servidor.juego import room_runtime
+        for mode, factor in ((17, 1), (18, 3)):
+            session = room_runtime.RoomSession({}, mode=mode, bot_count=0, songs_path=self.server.songs_path)
+            session.songs = {1: {"BPM": 120.0, "StartDelayTime": 0.0, "Second": 60.0}}
+            session.song_id = 1
+            session.add_human(1, 101, b"P1", 1, 1)
+            session.start()
+            totals = []
+            for value in (900, 1200, 0, 0xFFFFFFFF):
+                (identifier, body), = session.handle(186, struct.pack("<HBIHHfB", mode, 1, value, 0, 0, 1.0, 1), slot=0)
+                totals.append(struct.unpack_from("<I", body, 4)[0])
+            self.assertEqual(totals, [900 * factor, 2100 * factor, 2100 * factor, 0xFFFFFFFF], mode)
+            # El otro jugador no se mezcla.
+            (identifier, body), = session.handle(186, struct.pack("<HBIHHfB", mode, 1, 10, 0, 0, 1.0, 1), slot=1)
+            self.assertEqual(struct.unpack_from("<BI", body, 3), (1, 10 * factor))
+            # Combo maximo de la cadena: el mayor visto, con tope de i16.
+            combos = [session.handle(186, struct.pack("<HBH", mode, 2, combo), slot=0)[0][1] for combo in (40, 12, 0xFFFF)]
+            self.assertEqual([struct.unpack_from("<BH", body, 3) for body in combos], [(0, 40), (0, 40), (0, 0x7fff)])
+            # Revancha: el maximo empieza de cero.
+            session.finish()
+            session.started = False
+            session.start()
+            body = session.handle(186, struct.pack("<HBH", mode, 2, 5), slot=0)[0][1]
+            self.assertEqual(struct.unpack_from("<BH", body, 3), (0, 5))
+
     def title_session(self, humans=3):
         from servidor.juego import room_runtime
         session = room_runtime.RoomSession({}, mode=14, bot_count=0, songs_path=self.server.songs_path)
