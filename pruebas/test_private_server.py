@@ -1132,8 +1132,9 @@ class RoomTests(LobbyTests):
             21: [(struct.pack("<HBB5B", 21, 2, 0, 1, 2, 3, 4, 5)[:8], [(187, struct.pack("<HBB", 21, 2, 0))])],
         }
         beat = struct.pack("<HBIHHHBfH", 13, 2, 200, 1, 2, 3, 4, 0.5, 30)
-        # Fuera de Hora Beat no hay Beat: el 30 que dice el cliente no cuenta.
-        cases[13].append((beat, [(187, struct.pack("<HBBI", 13, 2, 0, 200) + beat[7:18] + b"\0" + struct.pack("<H", 0))]))
+        # El WOW da el Beat del servidor (aqui fijo en 25): el 30 que dice el cliente no cuenta.
+        self.server.config["beat_reward_min"] = self.server.config["beat_reward_max"] = 25
+        cases[13].append((beat, [(187, struct.pack("<HBBI", 13, 2, 0, 200) + beat[7:18] + b"\0" + struct.pack("<H", 25))]))
         for mode in (20, 21):
             note = struct.pack("<HBIHhHBf", mode, 1 if mode == 20 else 5, 10, 0, -1, 5, 4, 0.5)
             cases[mode].insert(0, (note, [(187, note[:3] + b"\0" + struct.pack("<I", 10) + note[7:18])]))
