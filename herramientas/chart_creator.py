@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import array
 import ctypes
+import hashlib
 import io
 import json
 import os
@@ -867,6 +868,27 @@ class MCIAudioPlayer:
 # Lectura, escritura y exportacion a juego / paquete ZIP
 # ---------------------------------------------------------------------------
 
+def musictable_signature(spak_path: Path) -> tuple:
+    """Firma de la musictable: ruta, tamano, fecha y sha256 del contenido.
+
+    Si cambia (el Gestor de Musicas la reescribio o se eligio otra carpeta de servidor), una copia
+    descifrada en memoria ya no sirve para reconstruir la tabla."""
+    path = Path(spak_path).resolve()
+    st = path.stat()
+    return (str(path), st.st_size, st.st_mtime_ns, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+def read_musictable_cache(server_root: Path) -> tuple[tuple, tuple, dict]:
+    """Lee la musictable del overlay: (firma, (prefijo, texto, codificacion, cabecera, filas), ctx)."""
+    ctx = mp.load_server_context(Path(server_root))
+    mt_spak = ctx["overlay"] / "PARAM" / "musictable.slk.spak"
+    # La firma se toma antes de leer: si el archivo cambia en medio, la firma queda vieja y se vuelve a leer.
+    sig = musictable_signature(mt_spak)
+    mt_pfx, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, Path(ctx["target_exe"]))
+    rows = sylk_rows_aware(mt_txt)
+    return sig, (mt_pfx, mt_txt, mt_enc, rows[0], rows), ctx
+
+
 def load_overlay_song_records(server_root: Path) -> tuple[dict[int, str], list[dict[int, str]], dict]:
     ctx = mp.load_server_context(server_root)
     spak = ctx["overlay"] / "PARAM" / "musictable.slk.spak"
@@ -937,13 +959,17 @@ def save_chart_to_overlay(
     log=lambda msg: None,
     cached_table: tuple | None = None,
 ) -> dict:
-    """Guarda un chart nuevo o editado en el overlay de LoveRitmo-Server."""
+    """Guarda un chart nuevo o editado en el overlay de LoveRitmo-Server.
+
+    cached_table: (firma, datos) de read_musictable_cache. Solo se usa si la firma sigue coincidiendo con
+    la musictable de este servidor; si no (otra carpeta, o el Gestor de Musicas la cambio), se vuelve a leer.
+    """
     ctx = mp.load_server_context(server_root)
     overlay: Path = ctx["overlay"]
     target_exe: Path = ctx["target_exe"]
     mt_spak = overlay / "PARAM" / "musictable.slk.spak"
-    if cached_table is not None:
-        mt_prefix, mt_txt, mt_enc, hdr, rows = cached_table
+    if cached_table is not None and cached_table[0] == musictable_signature(mt_spak):
+        mt_prefix, mt_txt, mt_enc, hdr, rows = cached_table[1]
     else:
         mt_prefix, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, target_exe)
         rows = sylk_rows_aware(mt_txt)
@@ -1410,15 +1436,7 @@ def launch_gui(initial_server: Path | None = None) -> int:
 
         def _load_table_bg():
             try:
-                ctx = mp.load_server_context(srv_p)
-                mt_spak = ctx["overlay"] / "PARAM" / "musictable.slk.spak"
-                if not mt_spak.is_file():
-                    return None
-                st = mt_spak.stat()
-                mt_pfx, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, Path(ctx["target_exe"]))
-                rows = sylk_rows_aware(mt_txt)
-                hdr = rows[0]
-                return ((st.st_mtime_ns, st.st_size, str(mt_spak)), (mt_pfx, mt_txt, mt_enc, hdr, rows), ctx)
+                return read_musictable_cache(srv_p)
             except Exception:
                 return None
 
@@ -1428,7 +1446,8 @@ def launch_gui(initial_server: Path | None = None) -> int:
             if state["closed"]:
                 return
             state["patterns"] = pats
-            if tbl_bundle is not None:
+            # Si mientras se leia se eligio otra carpeta de servidor, esta tabla ya no corresponde.
+            if tbl_bundle is not None and srv_var.get().strip() == srv_text:
                 sig_t, tbl_data, ctx = tbl_bundle
                 state["table_cache"] = (sig_t, tbl_data, ctx)
                 _build_templates_cache(tbl_data[3], tbl_data[4][1:])
@@ -1489,17 +1508,20 @@ def launch_gui(initial_server: Path | None = None) -> int:
         srv_p = Path(srv_text)
         ctx = mp.load_server_context(srv_p)
         mt_spak = ctx["overlay"] / "PARAM" / "musictable.slk.spak"
-        st = mt_spak.stat()
-        sig_t = (st.st_mtime_ns, st.st_size, str(mt_spak))
         tc = state.get("table_cache")
-        if tc is not None and tc[0] == sig_t:
+        if tc is not None and tc[0] == musictable_signature(mt_spak):
             return tc[1], ctx
-        mt_pfx, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, Path(ctx["target_exe"]))
-        rows = sylk_rows_aware(mt_txt)
-        tbl_data = (mt_pfx, mt_txt, mt_enc, rows[0], rows)
+        sig_t, tbl_data, ctx = read_musictable_cache(srv_p)
         state["table_cache"] = (sig_t, tbl_data, ctx)
-        _build_templates_cache(rows[0], rows[1:])
+        _build_templates_cache(tbl_data[3], tbl_data[4][1:])
         return tbl_data, ctx
+
+    def _on_server_changed(*_):
+        # La tabla en memoria es de la carpeta anterior: no debe usarse para guardar en la nueva.
+        state["table_cache"] = None
+        state["templates_cache"] = {}
+
+    srv_var.trace_add("write", _on_server_changed)
 
     threading.Thread(target=_load_assets_bg, args=(srv_var.get().strip(),), daemon=True).start()
 
@@ -2595,7 +2617,8 @@ def launch_gui(initial_server: Path | None = None) -> int:
         bars_snap = [dict(b) for b in state["bars"]]
         ogg_payload = state["ogg_bytes"] if state["audio_dirty"] else None
         tc = state.get("table_cache")
-        tbl_snap = tc[1] if tc is not None else None
+        # Con su firma: save_chart_to_overlay la compara con la musictable actual antes de usarla.
+        tbl_snap = (tc[0], tc[1]) if tc is not None else None
 
         def _save_bg():
             t0 = time.perf_counter()

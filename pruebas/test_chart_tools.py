@@ -1,0 +1,157 @@
+"""Guardado del Creador de Charts y del importador de LoveSpace sobre un servidor sintetico.
+
+Las tablas de prueba se guardan como texto plano (sin cifrar): decode_spak_table y encode_spak_table se
+sustituyen por versiones que solo leen y escriben bytes, pero conservan la codificacion de la tabla igual que
+las reales (decode_table_text / encode_table_text de music_porter).
+"""
+if __package__ in (None, ""):  # ejecutado como archivo: la raiz del repositorio da acceso a los paquetes
+    import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from herramientas import chart_creator as cc
+from herramientas import music_porter as mp
+
+COLS = (
+    "ID", "Title", "Singer", "Difficulty", "BPM", "Filename", "SoundSourceSN",
+    "Genre", "Popularity", "Newsong", "Second", "StartDelayTime",
+    "Length", "KeyPatternID", "KeySoundID", "MissionID1", "MissionID2",
+    "MissionDanceID", "MissionSuccessDanceID", "MissionFailDanceID",
+    "MissionCameraID", "DanceCameraID", "CutOff",
+)
+OGG = b"OggS" + b"\x01" * 1500
+
+
+def fake_decode(path, _exe):
+    return (bytearray(), *mp.decode_table_text(Path(path).read_bytes()))
+
+
+def fake_encode(_prefix, text, _exe, encoding="utf-8"):
+    return mp.encode_table_text(text, encoding, "Tabla PARAM")
+
+
+def fake_encrypt(ogg, _exe):
+    return b"SNB" + ogg, "aa" * 128, mp.LAB_AUDIO_KEY.hex()
+
+
+def song_row(sid: int, title: str, filename: str, *, singer="Artista", difficulty=5, sn=None, **extra) -> dict[str, str]:
+    row = {
+        "ID": str(sid), "Title": title, "Singer": singer, "Difficulty": str(difficulty), "BPM": "120",
+        "Filename": filename, "SoundSourceSN": str(sn if sn is not None else sid), "Genre": "Ballad",
+        "Popularity": "7", "Newsong": "0", "Second": "90", "StartDelayTime": "1.5",
+        "Length": "16,16", "KeyPatternID": "4,4", "KeySoundID": "0,0", "MissionID1": "157,157", "MissionID2": "0,0",
+        "MissionDanceID": "501,501", "MissionSuccessDanceID": "601,601", "MissionFailDanceID": "201,201",
+        "MissionCameraID": "101,0", "DanceCameraID": "0,241", "CutOff": "123",
+    }
+    row.update(extra)
+    return row
+
+
+def musictable_text(rows: list[dict[str, str]]) -> str:
+    lines = ["ID;PWXL;N;E", f"B;Y{len(rows) + 1};X{len(COLS)};D0 0 {len(rows)} {len(COLS) - 1}"]
+    lines += [(f"C;Y1;X{i};" if i == 1 else f"C;X{i};") + f'K"{c}"' for i, c in enumerate(COLS, 1)]
+    for y, row in enumerate(rows, 2):
+        lines += mp.format_musictable_row(y, {i: row.get(c, "") for i, c in enumerate(COLS, 1)}, len(COLS))
+    return "\r\n".join(lines) + "\r\nE\r\n"
+
+
+def soundhash_text(entries: dict[str, str]) -> str:
+    lines = ["ID;PWXL;N;E", 'C;Y1;X1;K"Filename"', 'C;X2;K"MD5"']
+    for y, (name, digest) in enumerate(entries.items(), 2):
+        lines += [f'C;Y{y};X1;K"{name}"', f'C;X2;K"{digest}"']
+    return "\r\n".join(lines) + "\r\nE\r\n"
+
+
+def make_server(root: Path, rows: list[dict[str, str]] = (), *, encoding="cp1252", plana=False) -> Path:
+    """Servidor minimo: local_settings, catalogo, songs.json y overlay con musictable y soundhashtable."""
+    overlay = root / "overlay"
+    (overlay / "PARAM").mkdir(parents=True)
+    (overlay / "Sound/BKG").mkdir(parents=True)
+    (root / "data").mkdir()
+    (root / "evidence/tables").mkdir(parents=True)
+    (root / "client").mkdir()
+    (root / "client/LoveRitmo.exe").write_bytes(b"exe")
+    entries: dict[str, dict] = {}
+    hashes: dict[str, str] = {}
+    for row in rows:
+        snb = f"{row['Filename']}.snb"
+        data = b"SNB-" + snb.encode()
+        (overlay / "Sound/BKG" / snb).write_bytes(data)
+        hashes[snb] = mp.client_md5(data)
+        entries[f"0:{row['ID']}"] = {"key_hex": "bb" * 8, "header_hex": "cc" * 128, "filename": snb, "reconstruction": "fixture"}
+    catalog = {"schema": 1, "media_root": str(overlay), "entries": entries}
+    if plana:
+        catalog["mode"] = "plana"
+    (root / "local_settings.json").write_text(json.dumps({"game_root": str(root / "client"), "playable_songs": len(entries)}), encoding="utf-8")
+    (root / "data/music-catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+    hdr = {i: c for i, c in enumerate(COLS, 1)}
+    songs = [mp.parse_song_record(hdr, {i: r.get(c, "") for i, c in enumerate(COLS, 1)}) for r in rows]
+    (root / "evidence/songs.json").write_text(json.dumps(songs), encoding="utf-8")
+    (overlay / "PARAM/musictable.slk.spak").write_bytes(musictable_text(list(rows)).encode(encoding))
+    (overlay / "PARAM/soundhashtable.slk.spak").write_bytes(soundhash_text(hashes).encode(encoding))
+    return overlay
+
+
+def read_rows(overlay: Path) -> dict[int, dict[str, str]]:
+    _, text, _ = fake_decode(overlay / "PARAM/musictable.slk.spak", None)
+    rows = mp.sylk_rows(text)
+    hdr = rows[0]
+    return {int(r[1]): {hdr[c]: v for c, v in r.items()} for r in rows[1:] if r.get(1, "").isdigit()}
+
+
+def chart_meta(sid: int, title: str, filename: str, **extra) -> dict:
+    meta = {"id": sid, "title": title, "singer": "Artista", "difficulty": 5, "bpm": 130, "start_delay": 2.0,
+            "second": 95, "filename": filename, "sound_source_sn": sid}
+    meta.update(extra)
+    return meta
+
+
+BARS = [cc.default_bar(bar_index=0, m1_beats=(1, 2, 1, 2)), cc.default_bar(bar_index=1, m1_beats=(2, 2, 2, 2), is_last=True)]
+
+
+class SyntheticServerTest(unittest.TestCase):
+    def setUp(self):
+        for name, fake in (("decode_spak_table", fake_decode), ("encode_spak_table", fake_encode), ("encrypt_ogg_to_snb", fake_encrypt)):
+            patcher = patch.object(mp, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+
+class ChartTableCacheTests(SyntheticServerTest):
+    """Hallazgo 1: la copia de la musictable en memoria no debe pisar cambios posteriores ni otro servidor."""
+
+    def test_stale_cache_does_not_drop_songs_added_later(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "Base", "base_song")])
+        cache = cc.read_musictable_cache(root)
+        # Mientras el creador tiene la tabla en memoria, el Gestor de Musicas agrega otra cancion.
+        hdr = {i: c for i, c in enumerate(COLS, 1)}
+        new_row = {i: v for i, v in enumerate(song_row(3002, "Nueva", "nueva_song").values(), 1)}
+        mp._apply_ogg_songs_to_overlay(mp.load_server_context(root), [(hdr, new_row, OGG)])
+        self.assertIn(3002, read_rows(overlay))
+
+        cc.save_chart_to_overlay(root, chart_meta(3001, "Base", "base_song"), BARS, cached_table=cache[:2])
+        rows = read_rows(overlay)
+        self.assertIn(3002, rows, "la cancion importada despues de leer la cache desaparecio")
+        self.assertEqual(rows[3001]["BPM"], "130")
+
+    def test_cache_from_another_server_is_not_written_into_this_one(self):
+        root_a, root_b = self.tmp / "a", self.tmp / "b"
+        make_server(root_a, [song_row(3001, "Solo en A", "solo_a")])
+        overlay_b = make_server(root_b, [song_row(3001, "Solo en B", "solo_b"), song_row(3005, "Otra de B", "otra_b")])
+        cache_a = cc.read_musictable_cache(root_a)
+
+        cc.save_chart_to_overlay(root_b, chart_meta(3001, "Solo en B", "solo_b"), BARS, cached_table=cache_a[:2])
+        rows = read_rows(overlay_b)
+        self.assertEqual(sorted(rows), [3001, 3005])
+        self.assertEqual(rows[3001]["Filename"], "solo_b")
+
+
+if __name__ == "__main__":
+    unittest.main()
