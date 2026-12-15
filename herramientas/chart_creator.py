@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import array
 import ctypes
+import hashlib
 import io
 import json
 import os
@@ -144,7 +145,8 @@ def sylk_rows_aware(text: str) -> list[dict[int, str]]:
             if f.startswith("K"):
                 val = f[1:]
                 if len(val) >= 2 and val[0] == val[-1] == '"':
-                    val = val[1:-1].replace('""', '"')
+                    # En SYLK un ';' dentro del texto se escribe ';;' (format_musictable_row lo escapa asi).
+                    val = val[1:-1].replace('""', '"').replace(";;", ";")
                 table.setdefault(y, {})[x] = val
                 break
     return [row for _, row in sorted(table.items())]
@@ -867,6 +869,27 @@ class MCIAudioPlayer:
 # Lectura, escritura y exportacion a juego / paquete ZIP
 # ---------------------------------------------------------------------------
 
+def musictable_signature(spak_path: Path) -> tuple:
+    """Firma de la musictable: ruta, tamano, fecha y sha256 del contenido.
+
+    Si cambia (el Gestor de Musicas la reescribio o se eligio otra carpeta de servidor), una copia
+    descifrada en memoria ya no sirve para reconstruir la tabla."""
+    path = Path(spak_path).resolve()
+    st = path.stat()
+    return (str(path), st.st_size, st.st_mtime_ns, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+def read_musictable_cache(server_root: Path) -> tuple[tuple, tuple, dict]:
+    """Lee la musictable del overlay: (firma, (prefijo, texto, codificacion, cabecera, filas), ctx)."""
+    ctx = mp.load_server_context(Path(server_root))
+    mt_spak = ctx["overlay"] / "PARAM" / "musictable.slk.spak"
+    # La firma se toma antes de leer: si el archivo cambia en medio, la firma queda vieja y se vuelve a leer.
+    sig = musictable_signature(mt_spak)
+    mt_pfx, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, Path(ctx["target_exe"]))
+    rows = sylk_rows_aware(mt_txt)
+    return sig, (mt_pfx, mt_txt, mt_enc, rows[0], rows), ctx
+
+
 def load_overlay_song_records(server_root: Path) -> tuple[dict[int, str], list[dict[int, str]], dict]:
     ctx = mp.load_server_context(server_root)
     spak = ctx["overlay"] / "PARAM" / "musictable.slk.spak"
@@ -890,19 +913,48 @@ def extract_ogg_from_overlay_song(ctx: dict, song_id: int) -> bytes:
     return bf.decrypt(header) + bf.decrypt(raw[:768]) + raw[768:]
 
 
-def _backup_musictable(server_root: Path, spak_path: Path) -> None:
-    bdir = server_root / "backups" / "charts"
-    bdir.mkdir(parents=True, exist_ok=True)
-    orig = bdir / "musictable.slk.spak.orig"
-    if not orig.is_file() and spak_path.is_file():
-        shutil.copy2(spak_path, orig)
+def _table_files(ctx: dict) -> list[Path]:
+    """Tablas, catalogo y canciones que puede reescribir un guardado (para la copia de seguridad)."""
+    overlay: Path = ctx["overlay"]
+    tables_dir = ctx["server_root"] / "evidence" / "tables"
+    return [
+        overlay / "PARAM" / "musictable.slk.spak",
+        overlay / "PARAM" / "soundhashtable.slk.spak",
+        tables_dir / "musictable.slk",
+        tables_dir / "soundhashtable.slk",
+        overlay / "soundhashtable.reconstructed.slk",
+        overlay / "soundhashtable.plana.slk",
+        ctx["catalog_path"],
+        ctx["settings_path"],
+        ctx["songs_path"],
+    ]
+
+
+def _backup_before_save(ctx: dict, extra: list[Path] = ()) -> Path | None:
+    """Copia con fecha de todo lo que va a escribir un guardado, en backups/charts/<fecha>/."""
+    return mp.backup_files(ctx["server_root"], [*_table_files(ctx), *extra], "charts", ctx["overlay"])
+
+
+# Columnas que el creador no muestra: (clave en meta, valor para una cancion nueva).
+OPTIONAL_META_COLUMNS = {
+    "Genre": ("genre", "Dance"),
+    "Popularity": ("popularity", 0),
+    "Newsong": ("newsong", 1),
+    "CutOff": ("cutoff", 50000),
+}
 
 
 def build_song_row_dict(
     header: dict[int, str],
     meta: dict,
     bars: list[dict],
+    base_row: dict[int, str] | None = None,
 ) -> dict[int, str]:
+    """Fila de musictable con los datos del chart.
+
+    base_row: la fila original de una cancion que ya esta en el juego. Se parte de ella y solo se
+    reemplazan el chart y los campos del panel; Genre, Popularity, Newsong, CutOff (y cualquier otra
+    columna) se conservan salvo que meta los traiga."""
     col_by_name = {label: col for col, label in header.items()}
     cols_text = serialize_bars_to_columns(bars)
     values = {
@@ -913,19 +965,115 @@ def build_song_row_dict(
         "BPM": f"{float(meta['bpm']):g}",
         "Filename": str(meta["filename"]),
         "SoundSourceSN": str(int(meta["sound_source_sn"])),
-        "Genre": str(meta.get("genre", "Dance") or "Dance"),
-        "Popularity": str(int(meta.get("popularity", 0))),
-        "Newsong": str(int(meta.get("newsong", 1))),
         "Second": str(int(round(float(meta["second"])))),
         "StartDelayTime": f"{float(meta['start_delay']):.3f}".rstrip("0").rstrip(".") or "0",
-        "CutOff": str(int(meta.get("cutoff", 50000))),
         **cols_text,
     }
-    row: dict[int, str] = {}
+    row: dict[int, str] = dict(base_row) if base_row else {}
+    for label, (key, default) in OPTIONAL_META_COLUMNS.items():
+        col = col_by_name.get(label)
+        if meta.get(key) not in (None, ""):
+            raw = str(meta[key]).strip()
+        elif col is not None and str(row.get(col, "")).strip():
+            continue  # valor de la fila original
+        else:
+            raw = str(default)
+        if label != "Genre" and not re.fullmatch(r"-?\d+(\.\d+)?", raw):
+            raise ValueError(f"{label} debe ser numerico: {raw!r}")
+        values[label] = raw
     for label, val in values.items():
         if label in col_by_name:
             row[col_by_name[label]] = val
     return row
+
+
+def _prepare_audio_replacement(
+    ctx: dict,
+    rows: list[dict[int, str]],
+    hdr: dict[int, str],
+    row_dict: dict[int, str],
+    sid: int,
+    ogg_bytes: bytes,
+) -> dict:
+    """Prepara en memoria el cambio de audio de una cancion que ya esta en el juego, sin escribir nada.
+
+    - No pisa un .snb que usa otra cancion (otro titulo o artista; las otras dificultades del mismo tema
+      si lo comparten, igual que en music_porter): para esas hay que elegir otro nombre de archivo.
+    - Si el archivo es nuevo, agrega su fila a soundhashtable; si ya estaba, actualiza su MD5.
+    - Respeta el modo plano del catalogo (ctx["plana"]): el .snb es el Ogg completo, sin cifrar.
+    - Actualiza en ctx["catalog"] la entrada de este ID y la de todo ID que use el mismo archivo.
+    """
+    overlay: Path = ctx["overlay"]
+    target_exe: Path = ctx["target_exe"]
+    col_by_name = {label: col for col, label in hdr.items()}
+    fn_col = col_by_name.get("Filename", 6)
+    title_col = col_by_name.get("Title", 2)
+    singer_col = col_by_name.get("Singer", 3)
+
+    base_fn = mp._safe_audio_name(str(row_dict.get(fn_col, "")))
+    snb_name = f"{base_fn}.snb"
+    snb_key = snb_name.casefold()
+    bkg = (overlay / "Sound" / "BKG").resolve()
+    snb_path = (bkg / snb_name).resolve()
+    if snb_path.parent != bkg:
+        raise ValueError(f"Ruta de audio fuera de Sound/BKG: {snb_name}")
+
+    def owner_of(r: dict[int, str]) -> tuple[str, str]:
+        return (str(r.get(title_col, "")).strip().casefold(), str(r.get(singer_col, "")).strip().casefold())
+
+    me = owner_of(row_dict)
+    others = sorted({
+        f"{r.get(title_col, '')} (ID {r.get(1, '')})"
+        for r in rows[1:]
+        if str(r.get(fn_col, "")).strip().casefold() == base_fn.casefold()
+        and not (r.get(1, "").isdecimal() and int(r[1]) == sid)
+        and owner_of(r) != me
+    })
+    if others:
+        raise ValueError(
+            f"El audio {snb_name} tambien lo usan otras canciones ({', '.join(others[:5])}). "
+            "Cambia 'Archivo' a un nombre nuevo para no cambiarles la musica."
+        )
+
+    if ctx.get("plana"):
+        # Musica sin llaves: el archivo del disco ES el Ogg completo.
+        if not ogg_bytes.startswith(b"OggS") or len(ogg_bytes) < 1024:
+            raise ValueError("El archivo Ogg de entrada es invalido o demasiado pequeno")
+        snb_bytes, header_hex, key_hex = ogg_bytes, None, None
+    else:
+        snb_bytes, header_hex, key_hex = mp.encrypt_ogg_to_snb(ogg_bytes, target_exe)
+    digest = mp.client_md5(snb_bytes)
+
+    sh_spak = overlay / "PARAM" / "soundhashtable.slk.spak"
+    sh_pfx, sh_txt, sh_enc = mp.decode_spak_table(sh_spak, target_exe)
+    sh_body, sh_max_y = mp.clean_sylk_body(sh_txt)
+    known = {r.get(1, "").strip().casefold() for r in mp.sylk_rows(sh_txt)[1:] if r.get(1, "").strip()}
+    if snb_key in known:
+        sh_upd = mp.update_soundhashtable_hashes(sh_body, {snb_key: digest}) + "E\r\n"
+    else:
+        y = sh_max_y + 1
+        sh_upd = sh_body + f'C;X1;Y{y};K"{snb_name}"\r\nC;X2;Y{y};K"{digest}"\r\n' + "E\r\n"
+
+    entry = {
+        "key_hex": key_hex,
+        "header_hex": header_hex,
+        "filename": snb_name,
+        "reconstruction": "chart_creator",
+    } if key_hex else {"filename": snb_name, "reconstruction": "chart_creator", "md5": digest}
+    entries = ctx["catalog"]["entries"]
+    # Las otras dificultades que comparten el archivo necesitan el encabezado nuevo para seguir sonando.
+    for key in [k for k, e in entries.items() if k.startswith("0:") and str(e.get("filename", "")).casefold() == snb_key]:
+        entries[key] = dict(entry)
+    entries[f"0:{sid}"] = dict(entry)
+
+    return {
+        "snb_path": snb_path,
+        "snb_bytes": snb_bytes,
+        "sh_spak": sh_spak,
+        "sh_spak_bytes": mp.encode_spak_table(sh_pfx, sh_upd, target_exe, sh_enc),
+        "sh_plain": mp.encode_table_text(sh_upd, sh_enc, "soundhashtable"),
+        "digest": digest,
+    }
 
 
 def save_chart_to_overlay(
@@ -937,33 +1085,64 @@ def save_chart_to_overlay(
     log=lambda msg: None,
     cached_table: tuple | None = None,
 ) -> dict:
-    """Guarda un chart nuevo o editado en el overlay de LoveRitmo-Server."""
+    """Guarda un chart nuevo o editado en el overlay de LoveRitmo-Server.
+
+    cached_table: (firma, datos) de read_musictable_cache. Solo se usa si la firma sigue coincidiendo con
+    la musictable de este servidor; si no (otra carpeta, o el Gestor de Musicas la cambio), se vuelve a leer.
+    """
     ctx = mp.load_server_context(server_root)
     overlay: Path = ctx["overlay"]
     target_exe: Path = ctx["target_exe"]
     mt_spak = overlay / "PARAM" / "musictable.slk.spak"
-    if cached_table is not None:
-        mt_prefix, mt_txt, mt_enc, hdr, rows = cached_table
+    if cached_table is not None and cached_table[0] == musictable_signature(mt_spak):
+        mt_prefix, mt_txt, mt_enc, hdr, rows = cached_table[1]
     else:
         mt_prefix, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, target_exe)
         rows = sylk_rows_aware(mt_txt)
         hdr = rows[0]
 
-    row_dict = build_song_row_dict(hdr, meta, bars)
     sid = int(meta["id"])
-    existing_ids = {int(r[1]) for r in rows[1:] if r.get(1, "").isdecimal()}
+    orig_row = next((r for r in rows[1:] if r.get(1, "").isdecimal() and int(r[1]) == sid), None)
+    row_dict = build_song_row_dict(hdr, meta, bars, base_row=orig_row)
 
-    _backup_musictable(server_root, mt_spak)
-
-    if sid not in existing_ids:
+    if orig_row is None:
         if ogg_bytes is None:
             raise ValueError("Para agregar una cancion nueva hace falta el audio OGG.")
+        # music_porter solo reescribe un .snb existente al reparar una cancion con el mismo titulo,
+        # artista y dificultad: se copian esos audios junto con las tablas.
+        col_by_name = {label: col for col, label in hdr.items()}
+        key_cols = [col_by_name.get(c, d) for c, d in (("Title", 2), ("Singer", 3), ("Difficulty", 4))]
+        same_song = [str(row_dict.get(c, "")).strip().casefold() for c in key_cols]
+        bkg = ctx["overlay"] / "Sound" / "BKG"
+        snb_names = {str(row_dict.get(col_by_name.get("Filename", 6), "")).strip()}
+        snb_names |= {
+            str(r.get(col_by_name.get("Filename", 6), "")).strip()
+            for r in rows[1:]
+            if [str(r.get(c, "")).strip().casefold() for c in key_cols] == same_song
+        }
+        backup = _backup_before_save(ctx, [bkg / f"{n}.snb" for n in snb_names if mp.AUDIO_NAME.fullmatch(n)])
         res = mp._apply_ogg_songs_to_overlay(
             ctx,
             [(hdr, row_dict, ogg_bytes, "chart_creator")],
             log=log,
         )
-        return {"mode": "created", "result": res}
+        # music_porter no agrega la fila si ya hay una cancion con el mismo titulo, artista y dificultad
+        # (already_installed / repaired) o si su audio es de otra cancion (shared_audio); puede ademas
+        # darle otro ID u otro archivo si estaban ocupados.
+        item = res[0] if res else {}
+        status = item.get("status", "")
+        mode = {"imported": "created"}.get(status, status or "not_saved")
+        if status not in ("imported", "repaired") and backup is not None:
+            shutil.rmtree(backup, ignore_errors=True)  # no se escribio nada
+            backup = None
+        filename = item.get("filename")
+        return {
+            "mode": mode,
+            "id": int(item.get("id", sid)),
+            "filename": Path(filename).stem if filename else None,
+            "backup": str(backup) if backup else None,
+            "result": res,
+        }
 
     # Actualizar fila existente en musictable.slk.spak y evidence/songs.json
     new_rows = [hdr]
@@ -1004,41 +1183,117 @@ def save_chart_to_overlay(
     encoded_spak = mp.encode_spak_table(mt_prefix, updated_txt, target_exe, mt_enc)
     encoded_plain = mp.encode_table_text(updated_txt, mt_enc, "musictable")
 
-    mp.write_atomic(mt_spak, encoded_spak)
-    tables_dir = server_root / "evidence" / "tables"
-    if tables_dir.is_dir():
-        mp.write_atomic(tables_dir / "musictable.slk", encoded_plain)
-
     songs_path = ctx["songs_path"]
     songs_list = json.loads(songs_path.read_text(encoding="utf-8")) if songs_path.is_file() else []
     songs_list = [s for s in songs_list if int(s.get("ID", -1)) != sid]
     songs_list.append(mp.parse_song_record(hdr, row_dict))
     songs_list.sort(key=lambda s: int(s.get("ID", 0)))
-    mp.write_atomic(songs_path, json.dumps(songs_list))
 
+    col_by_name = {label: col for col, label in hdr.items()}
+    fn_col = col_by_name.get("Filename", 6)
+    new_fn = str(row_dict.get(fn_col, "")).strip()
+    audio = None
     if ogg_bytes is not None:
-        # Actualizar tambien el .snb del overlay si se sustituyo el audio
-        snb_name = f"{mp._safe_audio_name(meta['filename'])}.snb"
-        snb_bytes, hdr_hex, key_hex = mp.encrypt_ogg_to_snb(ogg_bytes, target_exe)
-        mp.write_atomic(overlay / "Sound" / "BKG" / snb_name, snb_bytes)
-        sh_spak = overlay / "PARAM" / "soundhashtable.slk.spak"
-        sh_pfx, sh_txt, sh_enc = mp.decode_spak_table(sh_spak, target_exe)
-        sh_body, _ = mp.clean_sylk_body(sh_txt)
-        digest = mp.client_md5(snb_bytes)
-        sh_upd = mp.update_soundhashtable_hashes(sh_body, {snb_name.casefold(): digest}) + "E\r\n"
-        mp.write_atomic(sh_spak, mp.encode_spak_table(sh_pfx, sh_upd, target_exe, sh_enc))
-        if tables_dir.is_dir():
-            mp.write_atomic(tables_dir / "soundhashtable.slk", mp.encode_table_text(sh_upd, sh_enc, "soundhashtable"))
-        ctx["catalog"]["entries"][f"0:{sid}"] = {
-            "key_hex": key_hex,
-            "header_hex": hdr_hex,
-            "filename": snb_name,
-            "reconstruction": "chart_creator",
-        }
+        audio = _prepare_audio_replacement(ctx, rows, hdr, row_dict, sid, ogg_bytes)
+    elif new_fn.casefold() != str(orig_row.get(fn_col, "")).strip().casefold():
+        raise ValueError(
+            f"Cambiaste 'Archivo' a {new_fn!r} sin cargar audio nuevo: la cancion quedaria sin musica. "
+            "Carga el audio o deja el nombre original."
+        )
+
+    # Todo preparado y validado: copia de seguridad, luego el audio y sus tablas, la musictable al final.
+    backup = _backup_before_save(ctx, [audio["snb_path"]] if audio is not None else [])
+    tables_dir = server_root / "evidence" / "tables"
+    if audio is not None:
+        mp.write_atomic(audio["snb_path"], audio["snb_bytes"])
+        mp.write_atomic(audio["sh_spak"], audio["sh_spak_bytes"])
+        if ctx.get("plana"):
+            # La tabla de evidence/ describe el overlay recifrado: la plana queda solo en su carpeta.
+            mp.write_atomic(overlay / "soundhashtable.plana.slk", audio["sh_plain"])
+        else:
+            if tables_dir.is_dir():
+                mp.write_atomic(tables_dir / "soundhashtable.slk", audio["sh_plain"])
+            reconstructed_copy = overlay / "soundhashtable.reconstructed.slk"
+            if reconstructed_copy.is_file():
+                mp.write_atomic(reconstructed_copy, audio["sh_plain"])
         mp.write_atomic(ctx["catalog_path"], json.dumps(ctx["catalog"], indent=2))
+        ctx["settings"]["playable_songs"] = sum(1 for k in ctx["catalog"]["entries"] if k.startswith("0:"))
+        mp.write_atomic(ctx["settings_path"], json.dumps(ctx["settings"], indent=2))
+
+    mp.write_atomic(songs_path, json.dumps(songs_list))
+    if tables_dir.is_dir():
+        mp.write_atomic(tables_dir / "musictable.slk", encoded_plain)
+    mp.write_atomic(mt_spak, encoded_spak)
 
     log(f"Chart actualizado en musictable ID {sid}: {meta['title']} ({len(bars)} bloques)")
-    return {"mode": "updated", "id": sid, "bars": len(bars)}
+    return {"mode": "updated", "id": sid, "filename": new_fn, "bars": len(bars), "backup": str(backup) if backup else None}
+
+
+PROJECT_META_TYPES = {
+    "id": int, "title": str, "singer": str, "difficulty": int, "bpm": float,
+    "start_delay": float, "second": float, "filename": str, "sound_source_sn": int,
+}
+# Campo del bloque -> valor si falta (None: obligatorio).
+PROJECT_BAR_FIELDS = {
+    "length": None, "key_pattern": None, "m1": None, "m2": 0, "key_sound": 0,
+    "dance": 501, "dance_ok": 601, "dance_fail": 201, "mcam": 0, "dcam": 0,
+}
+
+
+def parse_project_doc(doc) -> tuple[dict, list[dict]]:
+    """Valida un proyecto .json del creador y devuelve (meta, bloques) normalizados.
+
+    Lanza ValueError con un mensaje legible si falta algo o un valor esta fuera de rango (por ejemplo un
+    MissionID mayor que 625), en vez de dejar que falle despues al dibujar."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("meta"), dict) or not isinstance(doc.get("bars"), list):
+        raise ValueError("El proyecto debe tener 'meta' (objeto) y 'bars' (lista de bloques).")
+    m = doc["meta"]
+    missing = [k for k in PROJECT_META_TYPES if k not in m]
+    if missing:
+        raise ValueError(f"Faltan datos en 'meta': {', '.join(missing)}.")
+    meta: dict = {}
+    for key, typ in PROJECT_META_TYPES.items():
+        try:
+            if typ is str and not isinstance(m[key], str):
+                raise TypeError
+            meta[key] = typ(m[key])
+        except (TypeError, ValueError):
+            raise ValueError(f"'meta.{key}' no es valido: {m[key]!r}.") from None
+    if meta["bpm"] <= 0:
+        raise ValueError("El BPM debe ser mayor a 0.")
+    if not doc["bars"]:
+        raise ValueError("El proyecto no tiene bloques.")
+    bars: list[dict] = []
+    for idx, raw in enumerate(doc["bars"], 1):
+        if not isinstance(raw, dict):
+            raise ValueError(f"El bloque {idx} no es un objeto.")
+        bar: dict = {}
+        for key, default in PROJECT_BAR_FIELDS.items():
+            if key not in raw and default is None:
+                raise ValueError(f"Al bloque {idx} le falta '{key}'.")
+            val = raw.get(key, default)
+            if isinstance(val, bool) or not isinstance(val, (int, float, str)):
+                raise ValueError(f"Bloque {idx}: '{key}' no es un numero: {val!r}.")
+            try:
+                bar[key] = int(val)
+            except ValueError:
+                raise ValueError(f"Bloque {idx}: '{key}' no es un numero: {val!r}.") from None
+        if bar["length"] < 1:
+            raise ValueError(f"Bloque {idx}: 'length' debe ser al menos 1.")
+        if not 1 <= bar["key_pattern"] <= 4:
+            raise ValueError(f"Bloque {idx}: 'key_pattern' debe estar entre 1 y 4.")
+        for key in ("m1", "m2"):
+            if not 0 <= bar[key] <= MISSION_MAX_ID:
+                raise ValueError(f"Bloque {idx}: '{key}' debe estar entre 0 y {MISSION_MAX_ID} (es {bar[key]}).")
+        arrows = raw.get("arrows")
+        # Flechas grabadas: se conservan solo si tienen la forma que espera la vista previa.
+        if (
+            isinstance(arrows, list) and len(arrows) == 4
+            and all(isinstance(slot, list) and all(isinstance(c, int) and 1 <= c <= 8 for c in slot) for slot in arrows)
+        ):
+            bar["arrows"] = [list(slot) for slot in arrows]
+        bars.append(bar)
+    return meta, bars
 
 
 def export_chart_zip(
@@ -1410,15 +1665,7 @@ def launch_gui(initial_server: Path | None = None) -> int:
 
         def _load_table_bg():
             try:
-                ctx = mp.load_server_context(srv_p)
-                mt_spak = ctx["overlay"] / "PARAM" / "musictable.slk.spak"
-                if not mt_spak.is_file():
-                    return None
-                st = mt_spak.stat()
-                mt_pfx, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, Path(ctx["target_exe"]))
-                rows = sylk_rows_aware(mt_txt)
-                hdr = rows[0]
-                return ((st.st_mtime_ns, st.st_size, str(mt_spak)), (mt_pfx, mt_txt, mt_enc, hdr, rows), ctx)
+                return read_musictable_cache(srv_p)
             except Exception:
                 return None
 
@@ -1428,7 +1675,8 @@ def launch_gui(initial_server: Path | None = None) -> int:
             if state["closed"]:
                 return
             state["patterns"] = pats
-            if tbl_bundle is not None:
+            # Si mientras se leia se eligio otra carpeta de servidor, esta tabla ya no corresponde.
+            if tbl_bundle is not None and srv_var.get().strip() == srv_text:
                 sig_t, tbl_data, ctx = tbl_bundle
                 state["table_cache"] = (sig_t, tbl_data, ctx)
                 _build_templates_cache(tbl_data[3], tbl_data[4][1:])
@@ -1489,17 +1737,20 @@ def launch_gui(initial_server: Path | None = None) -> int:
         srv_p = Path(srv_text)
         ctx = mp.load_server_context(srv_p)
         mt_spak = ctx["overlay"] / "PARAM" / "musictable.slk.spak"
-        st = mt_spak.stat()
-        sig_t = (st.st_mtime_ns, st.st_size, str(mt_spak))
         tc = state.get("table_cache")
-        if tc is not None and tc[0] == sig_t:
+        if tc is not None and tc[0] == musictable_signature(mt_spak):
             return tc[1], ctx
-        mt_pfx, mt_txt, mt_enc = mp.decode_spak_table(mt_spak, Path(ctx["target_exe"]))
-        rows = sylk_rows_aware(mt_txt)
-        tbl_data = (mt_pfx, mt_txt, mt_enc, rows[0], rows)
+        sig_t, tbl_data, ctx = read_musictable_cache(srv_p)
         state["table_cache"] = (sig_t, tbl_data, ctx)
-        _build_templates_cache(rows[0], rows[1:])
+        _build_templates_cache(tbl_data[3], tbl_data[4][1:])
         return tbl_data, ctx
+
+    def _on_server_changed(*_):
+        # La tabla en memoria es de la carpeta anterior: no debe usarse para guardar en la nueva.
+        state["table_cache"] = None
+        state["templates_cache"] = {}
+
+    srv_var.trace_add("write", _on_server_changed)
 
     threading.Thread(target=_load_assets_bg, args=(srv_var.get().strip(),), daemon=True).start()
 
@@ -2559,8 +2810,11 @@ def launch_gui(initial_server: Path | None = None) -> int:
         src = filedialog.askopenfilename(title="Abrir proyecto de chart", filetypes=[("Proyecto JSON", "*.json")])
         if not src:
             return
-        doc = json.loads(Path(src).read_text(encoding="utf-8"))
-        m = doc["meta"]
+        try:
+            m, bars = parse_project_doc(json.loads(Path(src).read_text(encoding="utf-8")))
+        except (OSError, ValueError) as err:  # json.JSONDecodeError es un ValueError
+            messagebox.showerror("Proyecto inválido", f"No se pudo abrir {Path(src).name}:\n{err}")
+            return
         id_var.set(str(m["id"]))
         title_var.set(m["title"])
         singer_var.set(m["singer"])
@@ -2570,7 +2824,7 @@ def launch_gui(initial_server: Path | None = None) -> int:
         sec_var.set(str(m["second"]))
         file_var.set(m["filename"])
         sn_var.set(str(m["sound_source_sn"]))
-        state["bars"] = doc["bars"]
+        state["bars"] = bars
         state["selected_bar"] = 0
         refresh_tree()
         load_selected_bar_to_editor()
@@ -2595,7 +2849,8 @@ def launch_gui(initial_server: Path | None = None) -> int:
         bars_snap = [dict(b) for b in state["bars"]]
         ogg_payload = state["ogg_bytes"] if state["audio_dirty"] else None
         tc = state.get("table_cache")
-        tbl_snap = tc[1] if tc is not None else None
+        # Con su firma: save_chart_to_overlay la compara con la musictable actual antes de usarla.
+        tbl_snap = (tc[0], tc[1]) if tc is not None else None
 
         def _save_bg():
             t0 = time.perf_counter()
@@ -2620,11 +2875,32 @@ def launch_gui(initial_server: Path | None = None) -> int:
 
             def _ok():
                 state["saving"] = False
-                state["audio_dirty"] = False
                 state["table_cache"] = None
                 save_btn.configure(state="normal")
-                status_var.set(f"Guardado '{meta['title']}' (ID {meta['id']}, {res['mode']}) en {elapsed:.2f}s.")
                 threading.Thread(target=_load_assets_bg, args=(srv_text,), daemon=True).start()
+                mode = res["mode"]
+                if mode not in ("created", "updated"):
+                    other = res.get("id")
+                    reasons = {
+                        "already_installed": f"Ya hay una canción con el mismo título, artista y dificultad (ID {other}).",
+                        "repaired": f"Ya hay una canción con el mismo título, artista y dificultad (ID {other}); solo se reparó su audio.",
+                        "shared_audio": f"Ya hay una canción con el mismo título, artista y dificultad (ID {other}) y su audio lo usa otra canción.",
+                    }
+                    status_var.set(f"No se guardó el chart de '{meta['title']}' ({mode}).")
+                    messagebox.showwarning(
+                        "Chart no guardado",
+                        reasons.get(mode, f"El guardado terminó con estado {mode}.")
+                        + "\n\nEl chart no se agregó. Abre esa canción con 'Abrir canción del juego…' para editarla, "
+                        "o cambia el título, el artista o la dificultad.",
+                    )
+                    return
+                state["audio_dirty"] = False
+                # music_porter puede asignar otro ID u otro archivo si estaban ocupados.
+                if res.get("id") is not None:
+                    id_var.set(str(res["id"]))
+                if res.get("filename"):
+                    file_var.set(res["filename"])
+                status_var.set(f"Guardado '{meta['title']}' (ID {res.get('id', meta['id'])}, {mode}) en {elapsed:.2f}s.")
 
             root.after(0, _ok)
 
