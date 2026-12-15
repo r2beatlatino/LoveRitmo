@@ -60,6 +60,13 @@ class IpEnReservaTests(unittest.TestCase):
         self.assertIn(bytes.fromhex("6a008bcee85b6952006a01"), parcheado)
         self.assertIn(bytes.fromhex("51e81c0000005951e8bc84adff596a01e8c48cadffc3"), parcheado)
 
+    def test_mailbox_recibir_visible_en_regalo(self):
+        original, parcheado, _ = self.parchear("127.0.0.1")
+        self.assertIn(bytes.fromhex("e8a58efeff8b4e79e83519fdff"), original)
+        self.assertIn(bytes.fromhex("e82c11ffff8b4e79e8f818fdff"), parcheado)
+        self.assertIn(bytes.fromhex("e85465feff8b4b79e8e4effcff"), original)
+        self.assertIn(bytes.fromhex("e8dbe7feff8b4b79e8a7effcff"), parcheado)
+
     def test_intro_estira_en_todas_las_resoluciones_panoramicas(self):
         import struct
         from cliente.display_adapter import SIZES, WIDE

@@ -3077,8 +3077,8 @@ class RoomTests(LobbyTests):
         await drain(bob)
 
         profile = self.server.characters.profile(self.alice)
-        profile["cash"] = 50000
-        profile["beat"] = 500000
+        profile["cash"] = 500000
+        profile["beat"] = 5000000
         self.server.characters.update_profile(profile, self.alice)
 
         # Elige un top F2 comprable (distinto al puesto, mismo cuerpo Form_01_Female que f2_app), set (9:608) y acc (7:110).
@@ -3086,17 +3086,19 @@ class RoomTests(LobbyTests):
             entry for entry in self.server.item_prices.values()
             if entry["kind"] == 1 and entry["avatar_class"] == "Form_01_Female"
             and entry["part"] == "Tunic" and entry["sell"] and entry["sn"] != f2_app[2]
-            and entry["currency"] == "Cash"
+            and entry["currency"] in ("Cash", "GMoney")
+            and entry["prices"][3] > 0 and "D" in entry.get("dates", "")
         )
+        pay = lambda item_key: 3 if self.server.item_prices[item_key]["currency"] == "Cash" else 2
         new_top = top_entry["sn"]
-        await alice.send(104, shop.REQUEST.pack(3, 1, new_top, 4, 0, 0))
+        await alice.send(104, shop.REQUEST.pack(pay(f"1:{new_top}"), 1, new_top, 4, 0, 0))
         buy_top = await drain(alice)
         self.assertEqual(buy_top[0][0], 105)
         self.assertEqual(buy_top[0][1][0], 1)
-        await alice.send(104, shop.REQUEST.pack(3, 9, 608, 4, 0, 0))
+        await alice.send(104, shop.REQUEST.pack(pay("9:608"), 9, 608, 4, 0, 0))
         buy_set = await drain(alice)
         self.assertEqual((buy_set[0][0], buy_set[0][1][0]), (105, 1))
-        await alice.send(104, shop.REQUEST.pack(3, 7, 110, 4, 0, 0))
+        await alice.send(104, shop.REQUEST.pack(pay("7:110"), 7, 110, 4, 0, 0))
         buy_acc = await drain(alice)
         self.assertEqual((buy_acc[0][0], buy_acc[0][1][0]), (105, 1))
 
@@ -5551,6 +5553,28 @@ class XmasBoxTests(ServerTestCase):
             self.assertTrue(rk == 1 and 9223 <= rsn <= 9236 and rdur == 2)
             rk, rsn, rdur = random_boxes.roll_shop_box(938, cat=cat, form="Form_01_Female", rng=rng)
             self.assertTrue(rk == 8 and 940 <= rsn <= 944)
+            rk, rsn, rdur = random_boxes.roll_shop_box(460, cat=cat, form="Form_01_Female", rng=rng)
+            self.assertIn((rk, rsn), ((15, 32), (15, 36), (15, 40), (15, 46)))
+            self.assertEqual(rdur, 4)
+            rk, rsn, rdur = random_boxes.roll_shop_box(494, cat=cat, form="Form_01_Female", rng=rng)
+            self.assertIn((rk, rsn), ((8, 244), (8, 245), (8, 246), (8, 351), (8, 255), (8, 257), (8, 259), (8, 352)))
+            self.assertEqual(rdur, 1)
+
+        # Verifica las tasas reajustadas en 460 (100% ~1%), 494 (sin 10+3), 866 (sala VIP 30d ~3%) y 1283 (alas ~5%).
+        stat_rng = random.Random(2026)
+        n = 4000
+        rolls_460 = [random_boxes.roll_shop_box(460, cat=cat, form="Form_01_Female", rng=stat_rng)[:2] for _ in range(n)]
+        pct_100 = rolls_460.count((15, 46)) / n
+        self.assertTrue(0.004 <= pct_100 <= 0.02, pct_100)
+        rolls_494 = [random_boxes.roll_shop_box(494, cat=cat, form="Form_01_Female", rng=stat_rng)[:2] for _ in range(n)]
+        self.assertFalse(any(sn in (256, 258, 260, 353) for _, sn in rolls_494))
+        self.assertGreaterEqual(sum(1 for _, sn in rolls_494 if sn in (244, 245, 246, 351)) / n, 0.80)
+        rolls_866 = [random_boxes.roll_shop_box(866, cat=cat, form="Form_01_Female", rng=stat_rng) for _ in range(n)]
+        vip30_rate = sum(1 for k, s, d in rolls_866 if (k, s) in random_boxes._VIP_ROOMS and d == 3) / n
+        self.assertTrue(0.015 <= vip30_rate <= 0.045, vip30_rate)
+        rolls_1283 = [random_boxes.roll_shop_box(1283, cat=cat, form="Form_01_Female", rng=stat_rng) for _ in range(n)]
+        wings_rate = sum(1 for k, s, d in rolls_1283 if (k, s) == (7, 3901) and d == 4) / n
+        self.assertTrue(0.03 <= wings_rate <= 0.08, wings_rate)
 
         # Verifica que todas las cajas registradas en SHOP_BOX_KINDS arrojan premios cobrables en correo.
         self.assertTrue(self.server.couples.propose(self.alice, self.bob))
@@ -5902,12 +5926,14 @@ class RealTablesBoxTests(ServerTestCase):
         await drain(bob)
         for acct in (self.alice, self.bob):
             profile = self.server.characters.profile(acct)
-            profile["cash"] = 2000
+            profile["cash"] = 20000
+            profile["beat"] = 500000
             self.server.characters.update_profile(profile, acct)
 
         for client, acct, group in ((alice, self.alice, female_cases), (bob, self.bob, male_cases)):
             for box_sn, _, mail_title, expected_common, expected_jackpots in group:
-                await client.send(104, shop.REQUEST.pack(3, 8, box_sn, 1, 0, 0))
+                pay = 3 if cat[f"8:{box_sn}"]["currency"] == "Cash" else 2
+                await client.send(104, shop.REQUEST.pack(pay, 8, box_sn, 1, 0, 0))
                 buy_pkts = await drain_until(client, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
                 self.assertEqual(next(body for cmd, body in buy_pkts if cmd == 105)[0], shop.OK)
 
@@ -5958,7 +5984,7 @@ class RealTablesBoxTests(ServerTestCase):
         self.assertGreater(tier_combos[249], tier_combos[247])
         self.assertGreater(tier_combos[250], tier_combos[247])
 
-        # Verifica cada subcaja de ropa/accesorios (duraciones 1/7/30/indefinido con ~20% indefinido) y EXP/Beat.
+        # Verifica cada subcaja de ropa/accesorios (duraciones 1/7/30/indefinido con 4% indefinido) y EXP/Beat.
         for sub_sn in (232, 233, 234, 235, 236, 242, 243):
             durations = {1: 0, 2: 0, 3: 0, 4: 0}
             seen_sns = set()
@@ -5969,7 +5995,7 @@ class RealTablesBoxTests(ServerTestCase):
                 seen_sns.add(rsn)
                 durations[rdur] += 1
             self.assertTrue(all(durations[d] > 0 for d in (1, 2, 3, 4)))
-            self.assertTrue(0.14 <= durations[4] / 1200 <= 0.26, (sub_sn, durations))
+            self.assertTrue(0.02 <= durations[4] / 1200 <= 0.08, (sub_sn, durations))
             if sub_sn != 236:
                 self.assertGreater(len(seen_sns), 80, f"8:{sub_sn} no debe limitarse a 80 items")
 
