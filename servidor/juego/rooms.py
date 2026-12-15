@@ -463,7 +463,9 @@ class Room:
             packets.append(self.master_packet())
             self.event("room_master_changed", room_id=self.id, account_id=self.master_seat().account)
         if self.session.started and self.finished and set(self.seats) <= self.finished:
-            # Quien salio era el ultimo que faltaba por terminar la cancion.
+            # Quien salio era el ultimo que faltaba por terminar la cancion. El plazo en marcha se cancela: si no,
+            # al vencer daba por terminada la partida siguiente.
+            self.cancel_finish_timer()
             self.finish_task = asyncio.create_task(self.publish_results())
         if self.start_ready():
             # Quien salio era el ultimo que faltaba por cargar: los demas empiezan ya.
