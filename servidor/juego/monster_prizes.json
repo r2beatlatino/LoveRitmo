@@ -1,0 +1,46 @@
+{
+  "_leer": [
+    "Premios de las cartas de Derrota al monstruo (30). Los elige el servidor; el cliente solo dibuja la carta.",
+    "Que premios existen esta confirmado en el cliente (beat, exp, gemas del jefe, Lala Jackpot y Lala magica). Las",
+    "cantidades y probabilidades originales NO estan en el cliente: el beat es la propuesta que ya habia y todo lo",
+    "demas queda apagado (peso 0) hasta que el equipo ponga sus valores.",
+    "premio: beat, exp, corazones, gema u objeto. peso: cuantas papeletas tiene (0 = apagado).",
+    "cantidad: cuanto beat, exp o corazones. gema: variante 1, 2 o 3 del jefe vencido. objeto: sn de la tabla general.",
+    "duracion (gemas y objetos): 1 dia, 2 semana, 3 mes, 4 para siempre; llegan por correo.",
+    "jugadores: minimo de jugadores que empezaron la partida para que el premio entre en el sorteo.",
+    "multiplicador_as: por cuanto se multiplica beat, exp y corazones del primero (el cliente le dibuja icono doble)."
+  ],
+  "multiplicador_as": 1,
+  "niveles": {
+    "1": [
+      {"premio": "beat", "cantidad": 50, "peso": 1},
+      {"premio": "beat", "cantidad": 100, "peso": 1},
+      {"premio": "beat", "cantidad": 200, "peso": 1},
+      {"premio": "beat", "cantidad": 300, "peso": 1},
+      {"premio": "exp", "cantidad": 0, "peso": 0},
+      {"premio": "gema", "variante": 1, "duracion": 4, "peso": 0},
+      {"premio": "objeto", "sn": 416, "duracion": 4, "peso": 0},
+      {"premio": "objeto", "sn": 417, "duracion": 4, "peso": 0}
+    ],
+    "2": [
+      {"premio": "beat", "cantidad": 50, "peso": 1},
+      {"premio": "beat", "cantidad": 100, "peso": 1},
+      {"premio": "beat", "cantidad": 200, "peso": 1},
+      {"premio": "beat", "cantidad": 300, "peso": 1},
+      {"premio": "exp", "cantidad": 0, "peso": 0},
+      {"premio": "gema", "variante": 2, "duracion": 4, "peso": 0},
+      {"premio": "objeto", "sn": 416, "duracion": 4, "peso": 0},
+      {"premio": "objeto", "sn": 417, "duracion": 4, "peso": 0}
+    ],
+    "3": [
+      {"premio": "beat", "cantidad": 50, "peso": 1},
+      {"premio": "beat", "cantidad": 100, "peso": 1},
+      {"premio": "beat", "cantidad": 200, "peso": 1},
+      {"premio": "beat", "cantidad": 300, "peso": 1},
+      {"premio": "exp", "cantidad": 0, "peso": 0},
+      {"premio": "gema", "variante": 3, "duracion": 4, "peso": 0},
+      {"premio": "objeto", "sn": 416, "duracion": 4, "peso": 0},
+      {"premio": "objeto", "sn": 417, "duracion": 4, "peso": 0}
+    ]
+  }
+}

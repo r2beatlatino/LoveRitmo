@@ -219,6 +219,9 @@ class LabServer:
     def beat_of(self, account):
         return self.characters.profile(account)["beat"] if self.characters.get(account) is not None else 0
 
+    def hearts_of(self, account):
+        return self.characters.profile(account)["hearts"] if self.characters.get(account) is not None else 0
+
     def charge(self, account, beat=0, hearts=0):
         """Cobra Beat y corazones de una vez (Derrota al monstruo). Devuelve el 136 o None si no alcanza."""
         if self.characters.get(account) is None:
@@ -267,6 +270,11 @@ class LabServer:
         """Entrega por correo el objeto aleatorio ganado en una caja de la suerte."""
         from servidor.juego import lucky_box
         return self.mail.system_mail(account, lucky_box.MAIL_TITLE, lucky_box.MAIL_TEXT, kind, sn, duration)
+
+    def give_monster_item(self, account, kind, sn, duration):
+        """Manda por correo la gema u objeto de una carta de Derrota al monstruo."""
+        from servidor.juego import monster_prizes
+        return self.mail.system_mail(account, monster_prizes.MAIL_TITLE, monster_prizes.MAIL_TEXT, kind, sn, duration)
 
     async def room_results(self, room):
         if room.session.played_s < rooms.MIN_REWARD_S:
