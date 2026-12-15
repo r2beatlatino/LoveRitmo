@@ -978,6 +978,65 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    async def started_pair_room(self, mode):
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        await alice.send(25, create_room_body(mode=mode))
+        await drain(alice)
+        await bob.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        await drain(bob)
+        await drain(alice)
+        await alice.send(42, b"")
+        self.assertEqual([i for i, _ in await drain(alice, 1.5)][:2], [43, 44])
+        await drain(bob, 1.5)
+        return alice, bob
+
+    async def couple_note_zero(self, mode):
+        # El receptor del 148 lee [tabla + nota*4 - 4] sin comprobar (0x00884c5a / 0x0087b64e): una nota 0
+        # no se reenvia, y quien la manda sigue conectado.
+        alice, bob = await self.started_pair_room(mode)
+        await bob.send(147, struct.pack("<HIHBf", 0, 99, 2, 4, 0.5))
+        self.assertEqual((await drain(alice), await drain(bob)), ([], []))
+        self.assertEqual(self.server.rooms.get(1).session.slot_score(1), 0)
+        # Una nota valida sigue llegando a los dos.
+        note = struct.pack("<HIHBf", 1, 99, 2, 4, 0.5)
+        await bob.send(147, note)
+        expected = struct.pack("<HB", 1, 1) + struct.pack("<BIHh", 1, 99, 3, 0) + b"\x01\x01" + struct.pack("<I", 99) + note[6:]
+        for client in (alice, bob):
+            self.assertEqual(await client.receive(), (148, expected))
+        alice.close()
+        bob.close()
+
+    async def test_couple_party_rejects_note_zero(self):
+        await self.couple_note_zero(3)
+
+    async def test_best_friend_rejects_note_zero(self):
+        await self.couple_note_zero(9)
+
+    async def test_couple_judgement_only_in_its_modes(self):
+        # Solo las fabricas de los modos 3 y 9 registran el 148: en otro modo el 147 no suma ni se reenvia.
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        await alice.send(42, b"")
+        self.assertEqual([i for i, _ in await drain(alice, 1.5)][:2], [43, 44])
+        await drain(bob, 1.5)
+        await bob.send(147, struct.pack("<HIHBf", 1, 99, 2, 4, 0.5))
+        self.assertEqual((await drain(alice), await drain(bob)), ([], []))
+        self.assertEqual(self.server.rooms.get(1).session.slot_score(1), 0)
+        # Bob sigue conectado: su 72 llega a Alicia.
+        await bob.send(72, struct.pack("<I", 500) + bytes(14))
+        self.assertEqual((await alice.receive())[0], 73)
+        alice.close()
+        bob.close()
+
+    def test_pair_rooms_are_created_without_bots(self):
+        # setUp deja siempre 0 bots: aqui la validacion devuelve los que se piden.
+        fichas = lambda value: {"count": value["count"], "profiles": [{"name": "Bot"}] * 5}
+        with mock.patch("servidor.juego.bots.validate_settings", fichas):
+            for mode in room_runtime.PAIR_MODES:
+                session = room_runtime.RoomSession(FakeCatalog(), mode, songs_path=self.server.songs_path, bot_count=3)
+                self.assertEqual((session.bot_count, session.bots), (0, {}))
+            self.assertEqual(room_runtime.RoomSession(FakeCatalog(), 1, songs_path=self.server.songs_path, bot_count=3).bot_count, 3)
+
     async def pair_room(self, mode):
         alice = await self.enter("alice", "secret1", "Alicia")
         bob = await self.enter("bob_2", "secret2", "Roberto")

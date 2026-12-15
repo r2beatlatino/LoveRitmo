@@ -51,6 +51,9 @@ FAM_ROUNDS = 3           # Batalla Fam: 3 rondas, gana quien llega a 2 victorias
 # y 19, tabla 0x00d5d0a8). Cada pareja es un "equipo" 1..4 del byte +0xc del jugador (112 [slot][equipo])
 # y el dueño solo puede empezar si cada pareja tiene exactamente dos jugadores (0x0053fe0f).
 PAIR_MODES = (3, 9, 15, 19)
+# Solo Fiesta de parejas (3) y Escenario amistoso (9) juegan con el 147 -> 148: son las unicas fabricas
+# que registran el 148 (0x0085d80f y 0x0085da8c); 15 y 19 usan el 186.
+COUPLE_JUDGE_MODES = (3, 9)
 # Modos donde los bots juegan (tick_bots): en los demas se quedan quietos en la sala.
 BOT_MODES = (1, 2, 6, 7, 8, 12, 13, 14, 20, 21, 23, 27, 28, 29, 30)
 PAIR_TEAMS = (1, 2, 3, 4)
@@ -89,6 +92,10 @@ class RoomSession:
         path = songs_path or tabla("songs.json")
         songs = json.loads(path.read_text(encoding="utf-8"))
         from servidor.juego.bots import validate_settings
+        # En los modos de parejas no juegan bots (set_bots tampoco los deja): quedarian en el equipo 0, que el
+        # cliente cuenta al comprobar las parejas del Escenario amistoso (0x005401b2) y la sala no empezaria.
+        if mode in PAIR_MODES:
+            bot_count = 0
         settings = validate_settings({"count": bot_count, **({"profiles": bot_profiles} if bot_profiles is not None else {})})
         self.bot_count = settings["count"]
         self.bots = {slot: profile for slot, profile in enumerate(settings["profiles"][:self.bot_count], 1)}
@@ -403,7 +410,13 @@ class RoomSession:
         (0x00802606): en estos modos su propia puntuacion solo cambia con el 148."""
         if len(body) != 13 or not self.started:
             raise ValueError("Juicio de pareja fuera de una partida o con longitud invalida")
+        if self.mode not in COUPLE_JUDGE_MODES:
+            raise ValueError(f"El 147 no es de este modo: {self.mode}")
         note, value = struct.unpack_from("<HI", body)
+        if note == 0:
+            # El receptor lee [tabla + nota*4 - 4] sin comprobar (0x00884c5a, 0x0087b64e): el cliente manda
+            # indice + 1, y una nota 0 haria leer fuera de la tabla a toda la sala.
+            raise ValueError("Juicio de pareja con nota 0")
         total = self.add_score(slot, value)
         pairs = b""
         team = self.teams.get(slot, 0)

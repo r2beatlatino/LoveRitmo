@@ -27,7 +27,7 @@ from servidor.comun.protocol import ROOM_LOGGED_BODY_IDS, SC_BROADCAST_JOIN_ROOM
 from servidor.comun.transport import Codec, read_packet
 from servidor.comun import rutas
 from servidor.comun.red import normal_ip
-from servidor.juego.room_runtime import PAIR_MODES, TEAM_MODES, RoomSession, encode_chat
+from servidor.juego.room_runtime import COUPLE_JUDGE_MODES, PAIR_MODES, TEAM_MODES, RoomSession, encode_chat
 from servidor.juego.bots import load_settings as load_bots
 from servidor.juego.match_results import MatchResults
 from servidor.juego.lobby_replies import is_notice, lobby_reply
@@ -1347,10 +1347,15 @@ class LabServer:
                         event("manito_reward", account_id=account, beat=claimed[0], level=level)
                         await send(*self.manito_prize(account, level, body[1], claimed[0]))
                 elif identifier == couple.CS_SEND_COUPLEJUDGEMENT and room is not None and logged_in and len(body) == 13 and room.session.started and seat.group == 0:
-                    # Juego en pareja: cada nota suma al total de quien la toco y al marcador de su
-                    # pareja, y llega a toda la sala (tambien a quien la toco: su puntuacion sale del 148).
-                    room.note_activity(seat.slot)
-                    await room.deliver(room.members(), [(couple.SC_BROADCAST_COUPLEJUDGEMENT, room.session.couple_judgement(seat.slot, body))])
+                    # Juego en pareja (solo 3 y 9): cada nota suma al total de quien la toco y al marcador de
+                    # su pareja, y llega a toda la sala (tambien a quien la toco: su puntuacion sale del 148).
+                    try:
+                        reply = room.session.couple_judgement(seat.slot, body)
+                    except ValueError as error:
+                        event("room_request_rejected", identifier=identifier, detail=str(error))
+                    else:
+                        room.note_activity(seat.slot)
+                        await room.deliver(room.members(), [(couple.SC_BROADCAST_COUPLEJUDGEMENT, reply)])
                 elif identifier == CS_REQ_ALLWOWCOMBO and logged_in and len(body) == 2 and body[0] in ALLWOW_GRADES:
                     event("song_grade", account_id=account, grade=ALLWOW_GRADES[body[0]], spacebar=body[1], in_room=in_room)
                 elif identifier == CS_REQ_VEHICLES and room is not None and logged_in and len(body) == 9 and body[0] in (1, 2):

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, encode_room_info, encode_room_master, encode_room_player
 from servidor.juego import lucky_box
 from servidor.juego.avatar_inventory import character_gender
-from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, encode_chat
+from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, PAIR_MODES, encode_chat
 
 CS_JOIN_ROOM = 27
 SC_JOIN_ROOM_RESULT = 29
@@ -511,6 +511,9 @@ class Room:
         replies = self.session.handle(identifier, body, seat.slot)
         if replies is None:
             return False
+        if identifier == 68 and self.session.mode in PAIR_MODES and self.session.bots:
+            # Paso a un modo de parejas: los bots salen de la sala, como al crearla (set_bots no los deja).
+            replies = replies + self.set_bots(0, [])
         replies = self._apply_title_award(replies)
         if identifier in SCORES:
             self.note_activity(seat.slot)

@@ -611,6 +611,23 @@ class ComandoBotsTests(BotsTestCase):
         alice.close()
         bob.close()
 
+    async def test_bots_salen_al_pasar_a_un_modo_de_parejas(self):
+        # Los modos de parejas no admiten bots (set_bots los rechaza): al cambiar a uno con el 68 se van.
+        alice, bob = await self.two_players_in_a_room()
+        await alice.send(47, base.chat(".bots 2"))
+        await base.drain_until(alice, lambda p: any(i == 48 for i, _ in p))
+        await base.drain(bob)
+        room = self.server.rooms.get(1)
+        self.assertEqual(room.session.bot_count, 2)
+        await alice.send(68, struct.pack("<BBI6BHHBB", 3, 1, room.session.song_id, 1, 1, 1, 0, 0, 0, 70, 310, 0, 0))
+        mine = await base.drain(alice)
+        self.assertEqual((room.session.mode, room.session.bot_count, room.session.bots), (3, 0, {}))
+        self.assertEqual([i for i, _ in mine], [69, 112, 112] + [35, 88] * 2)
+        self.assertEqual([i for i, _ in await base.drain(bob)], [69, 112, 112] + [35, 88] * 2)
+        self.assertEqual(room.session.teams, {0: 1, 1: 1})
+        alice.close()
+        bob.close()
+
     async def test_comando_de_quien_no_es_gm(self):
         alice, bob = await self.two_players_in_a_room()
         await bob.send(47, base.chat(".bots 2"))
