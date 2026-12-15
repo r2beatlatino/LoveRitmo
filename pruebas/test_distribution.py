@@ -420,10 +420,12 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             tour.start()
             # Paquete real de LoveRitmo.exe: 18 bytes (0x12, dos bytes de relleno al final).
             pkt_18 = bytes.fromhex("1b00010019000032010200042fbae83f0000")
-            [(pid, body)] = tour.handle(186, pkt_18, slot=0)
+            # Los dos bots contestan la misma nota (73) y el 187 la cierra con un solo juicio del rival.
+            *bot_notes, (pid, body) = tour.handle(186, pkt_18, slot=0)
+            self.assertEqual([(p, len(b)) for p, b in bot_notes], [(73, 19)] * 2)
             self.assertEqual((pid, len(body)), (187, 28))
             mode, sub, players, balance, npc, npc_judge, count = struct.unpack_from("<HBIBIBB", body)
-            self.assertEqual((mode, sub, players, count), (27, 1, 6400, 1))
+            self.assertEqual((mode, sub, players, count), (27, 1, 6400 + sum(tour.bot_scores.values()), 1))
             self.assertTrue(1 <= balance <= 100 and npc_judge in range(5))
             # WOW vs WOW mantiene balance sin bajarlo y empata en el incremento; WOW vs BIEN sube rojo y suma menos al NPC.
             from unittest.mock import patch as _patch
@@ -447,12 +449,6 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             self.assertEqual((nj3, n3 - n2), (4, 10000))
             self.assertLess(bal3, bal2)
             self.assertEqual(struct.unpack_from("<BIHHB", body, 14), (0, 6400, 0x0132, 2, 4))
-            tour.bot_clock = 0.0
-            bot_pkts = tour.tick_bots(now=4.5)
-            self.assertTrue(bot_pkts)
-            self.assertTrue(all(p == 187 and len(b) == 28 and b[:3] == b"\x1b\x00\x01" for p, b in bot_pkts))
-            last_players = struct.unpack_from("<I", bot_pkts[-1][1], 3)[0]
-            self.assertGreater(last_players, 6400)
 
     def test_ladder_sub1_rung_beat_reward_and_bots(self):
         import json, struct
@@ -683,8 +679,12 @@ class BotBalanceTests(unittest.TestCase):
         import struct
         with tempfile.TemporaryDirectory() as d:
             s = self.session(27, d)
-            packets = s.tick_bots(now=20.0)
-            judges = {struct.unpack_from("<HBIBIBB", b)[5] for p, b in packets if p == 187}
+            self.assertEqual(s.tick_bots(now=20.0), [])     # contestan con las personas, no por su reloj
+            judges = set()
+            for note in range(1, 40):
+                packets = s.handle(186, struct.pack("<HBIhHBfH", 27, 1, 1000, 1, note, 4, note * 2.0, 0), slot=0)
+                self.assertEqual([p for p, _ in packets], [73, 73, 187])
+                judges.add(struct.unpack_from("<HBIBIBB", packets[-1][1])[5])
             self.assertGreater(s.mode_state["npc"], 0)
             self.assertGreater(len(judges), 1)
 

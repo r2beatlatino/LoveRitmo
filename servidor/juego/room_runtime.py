@@ -23,6 +23,7 @@ BONUS_BEAT_MODES = (13, 15, 21, 25)
 NPC_JUDGES, NPC_WEIGHTS = (4, 3, 2, 1, 0), (40, 30, 18, 8, 4)   # Torneo (27): juicios del rival y su probabilidad
 TOURNAMENT_MULT = {4: 1.0, 3: 0.75, 2: 0.5, 1: 0.25, 0: 0.0}      # factor por juicio para empatar en WOW vs WOW
 BALANCE_STEP = 2         # la barra se mueve 2 por cada punto de juicio de diferencia (sin KO: entre 1 y 100)
+TOURNAMENT_WAIT_S = 1.0  # Torneo (27): espera a los que faltan por contestar una nota antes de que juegue el rival
 STARS_START = 100        # Capturar WOW (23): cada jugador (humano o bot) empieza con 100 estrellas
 # Estrellas que el WOW le quita a cada rival sin WOW: 1, o 2 si quien lo saca esta en locura (Fever). La locura es el
 # ultimo byte del 186 (etapa+0x115: 1 en "mi Fever activado", 0x008d4b32; 0 al acabar, 0x00911e6a). El 2 lo pidio el
@@ -253,6 +254,9 @@ class RoomSession:
         return len(teams) >= 2 and 0 not in teams and all(teams.count(team) == 2 for team in set(teams))
 
     def remove_human(self, slot):
+        if self.started and self.mode == 27 and slot in self.humans:
+            # Torneo: el equipo son todos los jugadores; lo que sumo quien se va sigue contando contra el rival.
+            self.mode_state["left"] += self.scores.get(slot, 0)
         self.humans.pop(slot, None)
         self.scores.pop(slot, None)
         self.human_combos.pop(slot, None)
@@ -412,6 +416,8 @@ class RoomSession:
                 match = self.match_id if slot == 0 else f"{self.match_id}-{slot}"
                 self.results.save(match, self.song_id, self.mode, self.scores[slot], self.judgement_counts[slot], human["account"])
         self.started = False
+        if self.mode == 27:
+            self.pending = {}
         return self.final_result
 
     def song_power(self, header):
@@ -873,7 +879,9 @@ class RoomSession:
         if self.mode == 16:
             return {"notes": 0, "points": {1: 0, 2: 0}}
         if self.mode == 27:
-            return {"npc": 0, "balance": 50, "last_npc": 2, "mision": 0, "last_base": 5000}
+            # notes: (puntos, juicio, base de respaldo) de la nota en curso; left: puntos de quienes se fueron;
+            # dances: ultimo baile visto con cada juicio, para los bots.
+            return {"npc": 0, "balance": 50, "last_npc": 2, "last_base": 5000, "notes": [], "left": 0, "dances": {}}
         if self.mode == 25:
             return {team: {"state": 0, "wows": 0, "left": 0, "streak": 0} for team in (1, 2)}
         if self.mode == 23:
@@ -1054,7 +1062,7 @@ class RoomSession:
     def tournament_packet(self, slot, total, tail, npc_judge):
         """Paquete 187 sub 1 de Torneo de batalla (28 B, 0x008e43fa)."""
         state = self.mode_state
-        players = min(0xffffffff, sum(self.slot_score(s) for s in self.occupied()))
+        players = min(0xffffffff, state["left"] + sum(self.slot_score(s) for s in self.occupied()))
         # Solo el valor enviado: la barra guardada sigue moviendose por juicios.
         shown = self._clamp_tournament_balance(state["balance"], players, state["npc"])
         return (
@@ -1064,32 +1072,92 @@ class RoomSession:
 
     def tournament_score(self, sub, body, slot):
         """Torneo de batalla (27). 186 de 16/18 bytes (0x008e3caf pone 0x12=18) -> 187 de 28 (0x008e43fa):
-        puntos de los jugadores | barra 0..100 | puntos del rival | juicio del rival | 1 | puesto, total y el resto."""
+        puntos de los jugadores | barra 0..100 | puntos del rival | juicio del rival | 1 | puesto, total y el resto.
+
+        El rival juega UNA vez por nota, no una por jugador (R):
+        - Cada 187 hace bailar al rival (0x008e480d -> 0x008e3d9f): su baile sale de la misma tabla que el de los
+          jugadores (mision y juicio) y de un generador propio (etapa+0x90) sembrado con la misma semilla que el de los
+          jugadores (etapa+0x84): 0x008e2362 y 0x008e2386. Con un 187 por nota los dos generadores van a la par y, con
+          el mismo juicio, rival y jugadores hacen el mismo baile. Un 187 por jugador adelantaba el del rival y lo
+          hacia bailar varias veces por nota.
+        - La etapa tambien registra el 73 (0x008e0e3, receptor 0x008e324f): total, juicio y baile de un jugador sin
+          tocar al rival. Con el sale al instante cada nota menos la ultima, que cierra la ronda con el 187."""
         if sub != 1 or len(body) not in (16, 18):
             raise ValueError("Juicio de Torneo inválido")
         value, = struct.unpack_from("<I", body, 3)
-        mision, judge = struct.unpack_from("<HB", body, 9)
+        dance, mision, judge = struct.unpack_from("<hHB", body, 7)
+        if judge not in (0, 1, 2, 3, 4, 255):
+            # Indexa sin comprobar las tablas del receptor (0x008e4618).
+            raise ValueError("Juicio de Torneo inválido")
+        state, tail = self.mode_state, body[7:16]
         total = self.add_score(slot, value)
-        self.mode_state["mision"] = mision
-        npc = self.tournament_step(value, judge, total / max(1, self.judgement_counts.get(slot, 1)))
-        return [(187, self.tournament_packet(slot, total, body[7:16], npc))]
+        if judge == 255:
+            # Sin nota que juzgar: solo el total, sin gastar el turno del rival.
+            return [(73, self.tournament_note(slot, total, tail))]
+        packets = []
+        pending = self.pending.get(0)
+        if pending is not None and (pending["key"] != mision or slot in pending["records"]):
+            # Empieza otra nota y alguien no contesto la anterior: el rival juega la que quedo abierta.
+            packets += self.tournament_close()
+            pending = None
+        if pending is None:
+            pending = self.pending[0] = {"key": mision, "records": {}, "since": time.monotonic(), "wait": TOURNAMENT_WAIT_S}
+            if dance != -1:
+                state["dances"][judge] = dance
+            packets += self.tournament_bots(dance, mision, tail[5:9])
+        pending["records"][slot] = tail
+        state["notes"].append((value, judge, total / max(1, self.judgement_counts.get(slot, 1))))
+        if set(pending["records"]) >= set(self.humans):
+            return packets + self.tournament_close(slot, total, tail)
+        return [*packets, (73, self.tournament_note(slot, total, tail))]
 
-    def tournament_step(self, value, judge, fallback_base):
-        """Una nota contra el rival (humano o bot): sortea su juicio, le suma puntos y mueve la barra."""
+    @staticmethod
+    def tournament_note(slot, total, tail):
+        """73 (19 bytes, 0x008e324f): puesto | total | u16 | u8 | baile, mision, juicio y tiempo | u16."""
+        return bytes((slot,)) + struct.pack("<I", total) + bytes(3) + tail[:9] + bytes(2)
+
+    def tournament_bots(self, dance, mision, moment):
+        """Los bots contestan la misma nota que las personas, con un baile que ya uso alguien con ese juicio (el
+        indice vale para la tabla del cliente) o, si aun no hay, con el de esta nota."""
+        state, packets = self.mode_state, []
+        for slot, profile in self.bots.items():
+            judge, points = self.bot_judge(slot, profile)
+            state["notes"].append((points, judge, points))
+            tail = struct.pack("<hHB", state["dances"].get(judge, dance), mision, judge) + moment
+            packets.append((73, self.tournament_note(slot, self.bot_scores[slot], tail)))
+        return packets
+
+    def tournament_close(self, slot=None, total=0, tail=b""):
+        """El rival juega la nota: un solo juicio para todos. Sin `slot` (faltaba alguien por contestar) el 187 repite
+        a quien ya la jugo con juicio 255 y baile -1: el receptor solo fija su total (0x008e4576)."""
+        pending = self.pending.pop(0, None)
+        notes, self.mode_state["notes"] = self.mode_state["notes"], []
+        if not self.started or pending is None or not notes:
+            return []
+        if slot is None:
+            slot = next((s for s in pending["records"] if s in self.humans), next(iter(sorted(self.humans)), None))
+            if slot is None:
+                return []
+            total = self.scores[slot]
+            tail = struct.pack("<hHB", -1, pending["key"], 255) + next(iter(pending["records"].values()))[5:9]
+        return [(187, self.tournament_packet(slot, total, tail, self.tournament_step(notes)))]
+
+    def tournament_step(self, notes):
+        """Una nota contra el rival: sortea su juicio, le suma lo que valdria ese juicio en la nota de cada jugador y
+        mueve la barra segun la diferencia media de juicio."""
         state = self.mode_state
-        npc = self.rng.choices(NPC_JUDGES, NPC_WEIGHTS)[0]
-        state["last_npc"] = npc
-        mult = TOURNAMENT_MULT.get(judge, 0.0)
-        if mult > 0 and value > 0:
-            base = value / mult
-            state["last_base"] = base
-        else:
-            base = state.get("last_base") or fallback_base
-        state["npc"] = min(0xffffffff, state["npc"] + int(round(base * TOURNAMENT_MULT[npc])))
-        if judge in TOURNAMENT_MULT:
-            # Solo cambia la barra si hay diferencia de juicio: WOW vs WOW deja el mismo balance (choque modo 3),
-            # WOW vs BIEN sube rojo y BIEN vs WOW baja hacia azul.
-            state["balance"] = max(1, min(100, state["balance"] + BALANCE_STEP * (judge - npc)))
+        npc = state["last_npc"] = self.rng.choices(NPC_JUDGES, NPC_WEIGHTS)[0]
+        for value, judge, fallback_base in notes:
+            mult = TOURNAMENT_MULT[judge]
+            if mult > 0 and value > 0:
+                base = state["last_base"] = value / mult
+            else:
+                base = state["last_base"] or fallback_base
+            state["npc"] = min(0xffffffff, state["npc"] + int(round(base * TOURNAMENT_MULT[npc])))
+        # Solo cambia la barra si hay diferencia de juicio: WOW vs WOW deja el mismo balance (choque modo 3),
+        # WOW vs BIEN sube rojo y BIEN vs WOW baja hacia azul.
+        gap = sum(judge for _, judge, _ in notes) / len(notes) - npc
+        state["balance"] = max(1, min(100, state["balance"] + round(BALANCE_STEP * gap)))
         return npc
 
     def team_pang_score(self, sub, body, slot):
@@ -1418,12 +1486,14 @@ class RoomSession:
         now = time.monotonic() if now is None else now
         packets = []
         for team, pending in list(self.pending.items()):
-            if now - pending["since"] >= max_age:
+            if now - pending["since"] >= pending.get("wait", max_age):
                 packets.extend(self.flush_pair(team))
         return packets
 
     def flush_pair(self, team):
         """187 de una pareja. Solo puestos con jugador: un puesto vacio cierra el cliente."""
+        if self.mode == 27:
+            return self.tournament_close()
         pending = self.pending.pop(team, None)
         records = sorted((s, r) for s, r in (pending or {"records": {}})["records"].items() if s in self.humans)
         if not records:
@@ -1527,11 +1597,20 @@ class RoomSession:
                              self.team_wows(1), self.team_wows(2), 1)
         return header + bytes((slot,)) + struct.pack("<I",score) + tail[:11] + bytes((alive_state,))
 
+    def bot_judge(self, slot, profile):
+        """Una nota de bot: sortea el juicio con su precision y suma combo, racha de WOW y puntos."""
+        judge = 4 if self.rng.randrange(100) < profile["accuracy"] else self.rng.randrange(4)
+        self.bot_combos[slot] = self.bot_combos[slot] + 1 if judge >= 2 else 0
+        self.bot_wows[slot] = self.bot_wows.get(slot, 0) + 1 if judge == 4 else 0
+        points = (0, 300, 600, 850, 1000)[judge]
+        self.bot_scores[slot] = min(0xffffffff, self.bot_scores[slot] + points)
+        return judge, points
+
     def tick_bots(self, now=None):
         if not self.started or self.bot_clock is None or not self.bots:
             return []
-        if self.mode not in BOT_MODES or self.mode == 20:
-            # Rodolfo (20): los bots solo contestan al fin de compas de los humanos (rodolfo_note).
+        if self.mode not in BOT_MODES or self.mode in (20, 27):
+            # Rodolfo (20) y Torneo (27): los bots contestan a la vez que los humanos (rodolfo_note, tournament_bots).
             return []
         song = self.songs[self.song_id]
         elapsed = (time.monotonic() if now is None else now) - self.bot_clock
@@ -1554,13 +1633,8 @@ class RoomSession:
                     cycle_len, red_slot, blue_slot = self._ace_cycle_slots()
                     if not cycle_len or slot not in (red_slot, blue_slot):
                         continue
-                accuracy = profile["accuracy"]
-                judge = 4 if self.rng.randrange(100) < accuracy else self.rng.randrange(4)
-                self.bot_combos[slot] = self.bot_combos[slot] + 1 if judge >= 2 else 0
-                self.bot_wows[slot] = self.bot_wows.get(slot, 0) + 1 if judge == 4 else 0
-                points = (0, 300, 600, 850, 1000)[judge]
                 before = self.bot_scores[slot]
-                self.bot_scores[slot] = min(0xffffffff, before + points)
+                judge, points = self.bot_judge(slot, profile)
                 # Dance 1 aparece en juicios capturados del cliente; en Batalla Grupal note_id es base 1 (0x008b4f75).
                 tail = struct.pack("<HhhBf", 0, 1, 1 if self.mode in (2, 7) else 0, judge, moment)
                 if self.mode == 30:
@@ -1606,11 +1680,6 @@ class RoomSession:
                     # En locura (medidor lleno) su WOW cobra lo mismo que el de una persona.
                     bot_tail = struct.pack("<HBHHBfB", 0, bot_gauge, 0xFFFF, 1, judge, moment, int(fever_left > 0))
                     packets.extend(self.wow_fighter_step(slot, judge, bot_tail))
-                elif self.mode == 27:
-                    # Cada nota de bot tambien juega contra el rival: si no, los bots suben solos el marcador.
-                    npc = self.tournament_step(points, judge, points)
-                    tail = struct.pack("<HHBf", 1, self.mode_state.get("mision", 0), judge, moment)
-                    packets.append((187, self.tournament_packet(slot, self.bot_scores[slot], tail, npc)))
                 elif self.mode == 8:
                     self.survival_wow(slot, judge)
                     packets.append((180, self.survival_score(slot, self.bot_scores[slot], tail)))

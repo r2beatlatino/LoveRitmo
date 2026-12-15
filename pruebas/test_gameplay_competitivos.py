@@ -7,7 +7,7 @@ en cada uno) y comprueban los indices que el juego usa sin mirar. No necesitan l
 if __package__ in (None, ""):  # ejecutado como archivo: la raiz del repositorio da acceso a los paquetes
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
 import asyncio
-import json
+import random
 import struct
 import tempfile
 import unittest
@@ -47,6 +47,10 @@ class SalaSinRed(unittest.TestCase):
     def empezar(self, session):
         self.assertEqual(session.start(), [(43, b"\x01"), (44, b"")])
         return session
+
+
+# Servidor real y clientes simulados por la red, sin repetir las pruebas heredadas de RoomTests.
+SalaEnRed = type("SalaEnRed", (base.RoomTests,), {name: None for name in dir(base.RoomTests) if name.startswith("test_")})
 
 
 class ClienteSobrevivencia:
@@ -279,6 +283,182 @@ class CapturarWowTests(SalaSinRed):
         client.receive(session.tick_bots(now=2.1))
         self.nota(session, client, 0, BIEN, 2.1)
         self.assertEqual(session.mode_state["stars"], {0: 98, 1: 102})
+
+
+class ClienteTorneo:
+    """Etapa del 27: receptor del 187 (0x008e43fa) y del 73 (0x008e324f), con los generadores de baile del juego.
+
+    El baile del rival se elige al recibir cada 187 con su propio generador (etapa+0x90, 0x008e3d9f) y el del jugador al
+    juzgar su nota con el suyo (etapa+0x84, 0x008e3b69); los dos con la misma semilla (0x008e2362, 0x008e2386)."""
+
+    TABLA = {judge: [judge * 10 + i for i in range(8)] for judge in range(5)}
+
+    def __init__(self, slot, slots):
+        self.slot, self.slots = slot, set(slots)
+        self.mio, self.rival = random.Random(27), random.Random(27)
+        self.scores, self.rival_dances, self.danced, self.juicios_rival = {}, [], [], []
+        self.players = self.npc = 0
+        self.balance = 50
+
+    def nota(self, judge, value, mission, moment):
+        """Baile elegido y 186 que manda el cliente."""
+        dance = self.TABLA[judge][self.mio.randrange(8)]
+        self.mission = mission
+        return dance, struct.pack("<HBIhHBfH", 27, 1, value, dance, mission, judge, moment, 0)
+
+    def receive(self, packets):
+        for identifier, body in packets:
+            if identifier == 73:
+                assert len(body) == 19
+                slot, total, _, _, dance, _, judge, _, _ = struct.unpack("<BIHBhhBfH", body)
+                self.record(slot, total, dance, judge)
+                continue
+            assert identifier == 187
+            mode, sub, self.players, self.balance, self.npc, judge, count = struct.unpack_from("<HBIBIBB", body)
+            assert (mode, sub, len(body)) == (27, 1, 14 + 14 * count)
+            assert count >= 1, "sin registros usa un tiempo sin iniciar"
+            assert 1 <= self.balance <= 100 and judge <= 4
+            for index in range(count):
+                slot, total, dance, _, own, _ = struct.unpack_from("<BIhHBf", body, 14 + 14 * index)
+                self.record(slot, total, dance, own)
+            self.juicios_rival.append(judge)
+            self.rival_dances.append(self.TABLA[judge][self.rival.randrange(8)])
+
+    def record(self, slot, total, dance, judge):
+        assert slot in self.slots
+        self.scores[slot] = total
+        if judge != NADA:
+            assert judge <= 4 and dance >= 0
+            self.danced.append((slot, dance, judge))
+
+
+class TorneoTests(SalaSinRed):
+    def torneo(self, humans, bots=0, accuracy=100):
+        session = self.empezar(self.sala(27, humans, bots, accuracy=accuracy))
+        slots = range(humans + bots)
+        return session, {slot: ClienteTorneo(slot, slots) for slot in range(humans)}
+
+    def a_todos(self, clients, packets):
+        for client in clients.values():
+            client.receive(packets)
+        return packets
+
+    def test_el_rival_baila_una_vez_por_nota_y_coincide_con_los_jugadores(self):
+        for humans, bots in ((1, 0), (2, 0), (4, 0), (6, 0), (1, 3), (2, 2)):
+            session, clients = self.torneo(humans, bots)
+            mine = []
+            with mock.patch.object(session.rng, "choices", return_value=[WOW]):
+                for note in range(1, 13):
+                    for slot, client in clients.items():
+                        dance, body = client.nota(WOW, 1000, note, note * 2.0)
+                        if slot == 0:
+                            mine.append(dance)
+                        self.a_todos(clients, session.handle(186, body, slot=slot))
+            for client in clients.values():
+                # Mismo juicio en todas las notas: la coreografia del rival es la misma que la de los jugadores.
+                self.assertEqual(client.rival_dances, mine, (humans, bots))
+                self.assertEqual({d for s, d, _ in client.danced if s < humans}, set(mine))
+                self.assertEqual(client.scores, {s: 12000 for s in range(humans + bots)})
+                # Puntos del equipo: la suma de todos; los del rival, los mismos juicios en las notas de todos.
+                self.assertEqual((client.players, client.npc), (12000 * (humans + bots),) * 2)
+                self.assertEqual(client.balance, 50)
+
+    def test_todos_ven_el_mismo_juicio_del_rival(self):
+        session, clients = self.torneo(4)
+        for note in range(1, 30):
+            for slot, client in clients.items():
+                self.a_todos(clients, session.handle(186, client.nota((slot + note) % 5, 500, note, note * 2.0)[1], slot=slot))
+        self.assertEqual(len(clients[0].juicios_rival), 29)
+        self.assertEqual(len({tuple(client.juicios_rival) for client in clients.values()}), 1)
+
+    def test_la_nota_de_cada_uno_sale_al_instante(self):
+        session, clients = self.torneo(3)
+        for slot, kind in ((0, 73), (1, 73), (2, 187)):
+            (identifier, body), = session.handle(186, clients[slot].nota(BIEN, 750, 1, 2.0)[1], slot=slot)
+            self.assertEqual(identifier, kind)
+            clients[0].receive([(identifier, body)])
+            self.assertEqual(clients[0].scores[slot], 750)
+
+    def test_si_uno_no_contesta_el_rival_juega_igual(self):
+        session, clients = self.torneo(3)
+        self.a_todos(clients, session.handle(186, clients[0].nota(WOW, 1000, 1, 2.0)[1], slot=0))
+        self.assertEqual(session.flush_stale(0.2), [])                     # aun espera a los otros dos
+        since = session.pending[0]["since"]
+        with mock.patch.object(room_runtime.time, "monotonic", return_value=since + room_runtime.TOURNAMENT_WAIT_S):
+            self.a_todos(clients, session.flush_stale(0.2))
+        self.assertEqual([len(c.rival_dances) for c in clients.values()], [1, 1, 1])
+        self.assertEqual(clients[1].danced.count((0, clients[1].danced[0][1], WOW)), 1)   # su baile no se repite
+        self.assertEqual(session.pending, {})
+        # Sin esperar al reloj, la nota siguiente tambien cierra la anterior.
+        for note in (2, 3):
+            self.a_todos(clients, session.handle(186, clients[0].nota(WOW, 1000, note, note * 2.0)[1], slot=0))
+        self.assertEqual(len(clients[0].rival_dances), 2)
+
+    def test_puntos_del_equipo_deciden_y_los_individuales_se_conservan(self):
+        session, clients = self.torneo(3)
+        with mock.patch.object(session.rng, "choices", return_value=[NORMAL]):
+            for note in range(1, 6):
+                for slot, judge, value in ((0, WOW, 1000), (1, BIEN, 750), (2, MAL, 250)):
+                    self.a_todos(clients, session.handle(186, clients[slot].nota(judge, value, note, note * 2.0)[1], slot=slot))
+        client = clients[0]
+        self.assertEqual(client.scores, {0: 5000, 1: 3750, 2: 1250})
+        self.assertEqual(client.players, 10000)
+        self.assertGreater(client.players, client.npc)                     # 0x008e4999: gana el equipo
+        self.assertGreater(client.balance, 50)
+        # Quien se va deja sus puntos en el equipo.
+        session.remove_human(0)
+        for slot in (1, 2):
+            packets = session.handle(186, clients[slot].nota(BIEN, 100, 6, 12.0)[1], slot=slot)
+        clients[1].slots = {1, 2}
+        clients[1].receive(packets)
+        self.assertEqual(clients[1].players, 10200)
+        result = session.finish()
+        self.assertEqual({result[27 + i * 78]: struct.unpack_from("<I", result, 28 + i * 78)[0] for i in range(result[26])},
+                         {1: 3850, 2: 1350})
+        # Revancha: todo desde cero.
+        session.start()
+        self.assertEqual((session.mode_state["left"], session.mode_state["npc"], session.pending), (0, 0, {}))
+
+    def test_el_equipo_pierde_si_suma_menos_aunque_uno_destaque(self):
+        session, clients = self.torneo(2)
+        with mock.patch.object(session.rng, "choices", return_value=[WOW]):
+            for note in range(1, 6):
+                for slot, judge, value in ((0, WOW, 1000), (1, UY, 0)):
+                    self.a_todos(clients, session.handle(186, clients[slot].nota(judge, value, note, note * 2.0)[1], slot=slot))
+        self.assertEqual((clients[0].scores[0], clients[0].players), (5000, 5000))
+        self.assertLess(clients[0].players, clients[0].npc)
+        self.assertLess(clients[0].balance, 50)
+
+    def test_los_bots_contestan_la_nota_y_no_van_por_su_reloj(self):
+        session, clients = self.torneo(1, bots=2, accuracy=0)
+        session.bot_clock = 0.0
+        self.assertEqual(session.tick_bots(now=30.0), [])
+        packets = session.handle(186, clients[0].nota(WOW, 1000, 1, 2.0)[1], slot=0)
+        self.assertEqual([identifier for identifier, _ in packets], [73, 73, 187])
+        clients[0].receive(packets)
+        self.assertEqual([slot for slot, _, _ in clients[0].danced], [1, 2, 0])
+        self.assertEqual(clients[0].players, sum(clients[0].scores.values()))
+
+    def test_paquete_sin_juicio_solo_fija_el_total(self):
+        session, clients = self.torneo(2)
+        (identifier, body), = session.handle(186, struct.pack("<HBIhHBfH", 27, 1, 40, -1, 0, NADA, 1.0, 0), slot=0)
+        self.assertEqual((identifier, session.pending), (73, {}))
+        clients[1].receive([(identifier, body)])
+        self.assertEqual((clients[1].scores, clients[1].danced, clients[1].rival_dances), ({0: 40}, [], []))
+        with self.assertRaises(ValueError):
+            session.handle(186, struct.pack("<HBIhHBfH", 27, 1, 40, 1, 1, 9, 1.0, 0), slot=0)
+        self.assertEqual(session.scores[0], 40)
+
+
+class TorneoEnRedTests(SalaEnRed):
+    async def test_si_uno_no_contesta_todos_reciben_el_cierre(self):
+        alice, bob = await self.started_room(27, 2)
+        await alice.send(186, struct.pack("<HBIhHBfH", 27, 1, 1000, 3, 1, WOW, 2.0, 0))
+        for client in (alice, bob):
+            self.assertEqual((await client.receive())[0], 73)
+            identifier, body = await client.receive()
+            self.assertEqual((identifier, body[:7]), (187, struct.pack("<HBI", 27, 1, 1000)))
+            client.close()
 
 
 if __name__ == "__main__":
