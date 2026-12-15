@@ -148,15 +148,15 @@ class Seat:
     accessories: tuple = ()
     # En la mini tienda (2009 sel 1, estado 4): el cliente no deja empezar al dueño mientras haya alguien.
     in_shop: bool = False
+    # Los demas estan viendo lo que se prueba en la mini tienda (2010 sel 2), no lo que lleva guardado.
+    previewing: bool = False
     # PRESENT en la sala de espera, PLAYING desde el 44 y LEAVING desde que cierra los resultados (84).
     away: int = 0
 
     def wear(self, store):
         """Lleva puesto lo que hay guardado: la misma ropa que ven el inventario, el 14 y el 34."""
-        from servidor.juego.avatar_inventory import equipped_extra
-        self.appearance = store.current_appearance(self.account)
-        self.whole_set, accessories = equipped_extra(store, self.account)
-        self.accessories = tuple(accessories)
+        from servidor.juego.avatar_inventory import current_look
+        self.appearance, self.whole_set, self.accessories = current_look(store, self.account)
 
 
 # Salas donde el cliente fuerza el grupo 0 (0x0040cd9d): ahi no hay espectadores.
@@ -380,6 +380,13 @@ class Room:
         seat.ready = wanted
         await self.deliver([seat, *(other for other in self.present() if other is not seat)], [packet])
         return True
+
+    @staticmethod
+    def shop_look_packet(seat):
+        """2010 sel 3 con lo que el jugador lleva guardado."""
+        from servidor.juego.avatar_inventory import encode_minishop_equip
+        seat.previewing = False
+        return 2010, encode_minishop_equip(seat.account, seat.appearance, seat.whole_set, seat.accessories)
 
     def look_changed(self, seat):
         """Apunta la ropa nueva para quien aun no volvio a la sala de espera. Devuelve su 83."""

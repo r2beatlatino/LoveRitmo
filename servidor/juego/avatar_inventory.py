@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import struct
 import time
+from typing import NamedTuple
 
 from servidor.comun.protocol import NO_ITEM, decode_equip_composition, encode_msn_charinfo_not_found
 
@@ -198,6 +199,22 @@ def equipped_extra(store,account=1):
     sets={r[0]:r[1] for r in owned_items(store,9,account) if wearable(9,r[1])}
     accessories={r[0]:r[1] for r in owned_items(store,7,account) if wearable(7,r[1])}
     return sets.get(row[0],0xffffffff),[accessories[uid] for uid in struct.unpack(f'<{len(row[1])//4}I',row[1]) if uid in accessories]
+
+
+class Look(NamedTuple):
+    """Todo lo que el cliente necesita para dibujar a un personaje, en el orden de los serializadores."""
+    parts: list                  # cinco SN en el orden de SLOT_PARTS, sin huecos
+    whole_set: int = NO_ITEM     # conjunto puesto: tapa las partes que marca ItemTable_Set
+    accessories: tuple = ()      # SN de cada accesorio
+
+
+def current_look(store, account=1):
+    """Lo que lleva puesto la cuenta. Unica fuente de la ropa de 14, 34, 83, 273, 554 y 2010.
+
+    El cliente vacia su lista de jugadores al entrar en una sala (0x005f7a09 -> 0x00806e98) y rehace tambien
+    el personaje propio con el 34: un paquete sin el conjunto o sin los accesorios se los quita en pantalla."""
+    whole_set, accessories = equipped_extra(store, account)
+    return Look(store.current_appearance(account), whole_set, tuple(accessories))
 
 
 # Indice de cuerpo que el cliente pasa a 0x407a1e (segundo argumento) junto con el genero (primero).
@@ -477,10 +494,9 @@ def character_info(store, requested_name, account=1):
     profile = store.profile(account)
     # Header level at 53 also gates the receiver's successful path; zero is
     # not-found. Offset 54 is XP, not an unused field.
-    appearance = store.current_appearance(account)
+    appearance, whole, accessories = current_look(store, account)
     head, face, top, bottom, shoes = appearance
-    whole, accessories = equipped_extra(store, account)
-    accessories = tuple(accessories)[:255]
+    accessories = accessories[:255]
     extra_bytes = 4 * len(accessories)
     packet = bytearray(413 + extra_bytes)
     struct.pack_into("<BI20sHBI20sBBI100s", packet, 0, 0, account, creation[:20],
