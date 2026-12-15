@@ -20,6 +20,7 @@ if ((Get-LabFileSha256 -LiteralPath $executable) -ne $manifest.patched_sha256) {
 $process = Start-Process -FilePath $executable -WorkingDirectory $ClientRoot -PassThru
 # XIGNCODE queda desactivado en el parche del ejecutable (apply_lab_patch.py): no hay alerta que aceptar.
 & (Join-Path $PSScriptRoot 'start_diagnostics.ps1') -ClientProcessId $process.Id -ClientRoot $ClientRoot
+& (Join-Path $PSScriptRoot 'start_voice_overlay.ps1') -ClientProcessId $process.Id -ClientRoot $ClientRoot -ServerIp '127.0.0.1'
 $displayPython = (Get-Command python.exe -ErrorAction Stop).Source
 & $displayPython (Join-Path $PSScriptRoot 'display_adapter.py') --pid $process.Id --client-root $ClientRoot
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo aplicar la resolución. Revisa el registro del lanzador.' }

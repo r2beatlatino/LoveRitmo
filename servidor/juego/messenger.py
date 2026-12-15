@@ -34,7 +34,12 @@ MAX_CUSTOM_GROUPS = 18          # 0x00441ab9: (grupos - 3) < 20, con 4 de sistem
 MAX_FRIENDS = 100
 LIST_RECORDS_PER_PACKET = 170   # 46 bytes por registro en un bufer de 0x2000
 NAME = 20
-ICON = 0                        # +0x21 del usuario: probablemente el genero; sin confirmar
+# +0x21 del usuario: el icono de la lista. En 0x00452241 el cliente registra male.png con indice 0 y
+# female.png con indice 1 dentro del mismo grupo (0x19), asi que aqui 0 es chico y 1 es chica. Ojo: no
+# es la misma escala que el ranking, que manda 1 y 2. male_gray.png va en otro grupo (0x1a) y lo elige
+# el cliente solo, segun si el amigo esta conectado. Es la misma escala que account_gender(), no la
+# del ranking, que manda 1 y 2.
+ICON_MALE, ICON_FEMALE = 0, 1
 
 # 518 SC_MSN_REQCONNECT
 REQ_OK, REQ_NO_USER, REQ_OVER_LIMIT, REQ_ALREADY, REQ_SELF = 1, 2, 3, 4, 5
@@ -229,17 +234,17 @@ def encode_group_list(groups):
 
 
 def encode_user_lists(users):
-    """users: [(cuenta, nombre, grupo)] -> uno o varios 505 (cada uno con su contador)."""
+    """users: [(cuenta, nombre, grupo, icono)] -> uno o varios 505 (cada uno con su contador)."""
     packets = []
     for start in range(0, len(users), LIST_RECORDS_PER_PACKET) or [0]:
         chunk = users[start:start + LIST_RECORDS_PER_PACKET]
         packets.append(bytes((len(chunk),)) + b"".join(
-            struct.pack("<I", a) + name_field(n) + bytes((ICON,)) + bytes(16) + struct.pack("<IB", g, 0) for a, n, g in chunk))
+            struct.pack("<I", a) + name_field(n) + bytes((i,)) + bytes(16) + struct.pack("<IB", g, 0) for a, n, g, i in chunk))
     return packets
 
 
 def encode_blocked_list(users):
-    return bytes((len(users),)) + b"".join(struct.pack("<I", a) + name_field(n) + bytes((ICON,)) for a, n in users)
+    return bytes((len(users),)) + b"".join(struct.pack("<I", a) + name_field(n) + bytes((i,)) for a, n, i in users)
 
 
 def encode_whisper(sender, target, text):

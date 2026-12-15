@@ -121,9 +121,10 @@ $taskRoot=[IO.Path]::GetFullPath($env:LRLAB_TASK_ROOT)
 $taskClient=[IO.Path]::GetFullPath($env:LRLAB_CLIENT_EXE)
 $taskXm=Join-Path (Split-Path -Parent $taskClient) 'XIGNCODE\xm.exe'
 $taskServer=Join-Path $taskRoot 'servidor\main.py'
+$taskVoice=Join-Path $taskRoot 'cliente\voice_overlay.py'
 Get-CimInstance Win32_Process | ForEach-Object {
     $isClient=$_.Name -in @('LoveRitmo.exe','xm.exe') -and $_.ExecutablePath -in @($taskClient,$taskXm)
-    $isServer=$_.Name -in @('python.exe','pythonw.exe') -and $_.CommandLine -and $_.CommandLine.Contains(('"'+$taskServer+'"'))
+    $isServer=$_.Name -in @('python.exe','pythonw.exe') -and $_.CommandLine -and ($_.CommandLine.Contains(('"'+$taskServer+'"')) -or $_.CommandLine.Contains(('"'+$taskVoice+'"')))
     if($isClient -or $isServer){Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop}
 }
 """

@@ -73,6 +73,31 @@ _EXTRA_BODY_ITEMS = {
 
 # Pesos de duracion para ropa, accesorios, conjuntos y sala VIP: 1d, 7d, 30d, permanente.
 DURATION_WEIGHTS = ((1, 45), (2, 30), (3, 18), (4, 7))
+# Duracion para cajas de ropa y accesorios: 1d, 7d, 30d y probabilidad media (20%) de indefinido.
+FASHION_BOX_DURATIONS = ((1, 28), (2, 28), (3, 24), (4, 20))
+
+_STARBOX_SUBBOXES = {
+    "silver": (
+        ((8, 214), 14), ((8, 215), 14),
+        ((8, 232), 10), ((8, 233), 10), ((8, 234), 10), ((8, 235), 10), ((8, 236), 10),
+        ((8, 243), 5), ((8, 242), 4),
+    ),
+    "ruby": (
+        ((8, 214), 10), ((8, 215), 10),
+        ((8, 232), 12), ((8, 233), 12), ((8, 234), 12), ((8, 235), 12), ((8, 236), 12),
+        ((8, 243), 9), ((8, 242), 8),
+    ),
+    "platinum": (
+        ((8, 214), 6), ((8, 215), 6),
+        ((8, 232), 12), ((8, 233), 12), ((8, 234), 12), ((8, 235), 12), ((8, 236), 12),
+        ((8, 243), 14), ((8, 242), 14),
+    ),
+    "gold": (
+        ((8, 214), 5), ((8, 215), 5),
+        ((8, 232), 10), ((8, 233), 10), ((8, 234), 10), ((8, 235), 10), ((8, 236), 10),
+        ((8, 243), 18), ((8, 242), 22),
+    ),
+}
 
 # (kind, sn, weight, timed)
 _COMMON_REWARDS = (
@@ -164,12 +189,74 @@ def is_attend_box(sn):
     return sn in ATTEND_BOX_BODIES
 
 
+_STARBOX_FIXED = {
+    312: (b"SP_Skin P (1d)", ((8, 148), (8, 150), (8, 170), (8, 171), (8, 172)), 1),
+    313: (b"SP_Skin P (7d)", ((8, 148), (8, 150), (8, 170), (8, 171), (8, 172)), 2),
+    314: (b"SP_Skin P (30d)", ((8, 148), (8, 150), (8, 170), (8, 171), (8, 172)), 3),
+    315: (b"SP_Skin C (1d) A", ((11, 6), (11, 8), (11, 10), (11, 12)), 1),
+    316: (b"SP_Skin C (7d) A", ((11, 6), (11, 8), (11, 10), (11, 12)), 2),
+    317: (b"SP_Skin C (30d) A", ((11, 6), (11, 8), (11, 10), (11, 12)), 3),
+    318: (b"SP_Skin C (1d) B", ((11, 14), (11, 16), (11, 18), (11, 20)), 1),
+    319: (b"SP_Skin C (7d) B", ((11, 14), (11, 16), (11, 18), (11, 20)), 2),
+    320: (b"SP_Skin C (30d) B", ((11, 14), (11, 16), (11, 18), (11, 20)), 3),
+    321: (b"SP_Cambiar ID", ((8, 8),), 1),
+    336: (b"SP_Corazon x10", ((8, 34),), 1),
+    337: (b"SP_Corazon x50", ((8, 35),), 1),
+    338: (b"SP_Corazon x100", ((8, 36),), 1),
+    388: (b"SP_Bendicion Lalabit", ((8, 254),), 1),
+    389: (b"SP_50% descuento", ((15, 12),), 4),
+    390: (b"SP_90% descuento", ((15, 11),), 4),
+    402: (b"SP_Casa de boda", ((8, 359),), 1),
+    403: (b"SP_Calle solitaria", ((8, 367),), 1),
+    404: (b"SP_Discoteca", ((8, 157),), 1),
+    405: (b"SP_Sala de picnic 2", ((8, 131),), 1),
+    406: (b"SP_Lover Espacio", ((8, 192),), 1),
+    407: (b"SP_Barco Thousand", ((8, 183),), 1),
+    408: (b"SP_Estadio LR", ((8, 176),), 1),
+    409: (b"SP_Base Secreta", ((8, 111),), 1),
+    410: (b"SP_Dulce cabana", ((8, 115),), 1),
+    411: (b"SP_EXP 1,000", ((101, 1000),), 1),
+    412: (b"SP_EXP 10,000", ((101, 10000),), 1),
+    491: (b"SP_50% descuento E.", ((15, 16),), 4),
+    492: (b"SP_90% descuento E.", ((15, 15),), 4),
+}
+_BALLOON_A = {
+    "Male": ((7, 258), (7, 427), (7, 428), (7, 451), (7, 548)),
+    "Female": ((7, 259), (7, 429), (7, 430), (7, 452), (7, 549)),
+}
+_BALLOON_B = {
+    "Male": ((7, 73), (7, 75), (7, 159), (7, 161), (7, 175)),
+    "Female": ((7, 74), (7, 76), (7, 160), (7, 162), (7, 176)),
+}
+_BALLOON_C = {
+    "Male": ((7, 33), (7, 34), (7, 35), (7, 36), (7, 135)),
+    "Female": ((7, 29), (7, 30), (7, 31), (7, 32), (7, 136)),
+}
+_STARBOX_BALLOONS = {
+    339: (b"SP_Balloon A01 (7d)", _BALLOON_A, 2),
+    340: (b"SP_Balloon A01 (30d)", _BALLOON_A, 3),
+    341: (b"SP_Balloon B01 (7d)", _BALLOON_B, 2),
+    342: (b"SP_Balloon B01 (30d)", _BALLOON_B, 3),
+    343: (b"SP_Balloon C01 (7d)", _BALLOON_C, 2),
+    344: (b"SP_Balloon C01 (30d)", _BALLOON_C, 3),
+}
+
 STARBOX_MAIL_TITLES = {
     247: b"Caja de plata",
     248: b"Caja rubi",
     249: b"Caja de oro",
     250: b"Caja platina",
     418: b"Random Mascota",
+    1321: b"Caja de halloween M1",
+    1322: b"Caja de halloween M2",
+    1323: b"Caja de halloween M3",
+    1324: b"Caja de halloween M4",
+    1325: b"Caja de halloween F1",
+    1326: b"Caja de halloween F2",
+    1327: b"Caja de halloween F3",
+    1328: b"Caja de halloween F4",
+    **{sn: spec[0] for sn, spec in _STARBOX_FIXED.items()},
+    **{sn: spec[0] for sn, spec in _STARBOX_BALLOONS.items()},
 }
 SHOP_BOX_MAIL_TITLE = b"Caja Sorpresa"
 SHOP_BOX_MAIL_TEXT = b"Premio obtenido de la caja sorpresa."
@@ -184,7 +271,7 @@ _VIP_ROOMS = (
     (8, 424), (8, 444), (8, 479), (8, 704), (8, 763), (8, 979), (8, 1406),
 )
 _SKINS = ((8, 170), (8, 171), (8, 172), (8, 361), (8, 565), (8, 632))
-_COUPONS = ((8, 389), (8, 390), (8, 491), (8, 492))
+_COUPONS = ((15, 11), (15, 12), (15, 15), (15, 16), (15, 36), (15, 44))
 _EXP_ITEMS = ((8, 203), (8, 204), (8, 205), (8, 206), (8, 245))
 _BEAT_ITEMS = ((8, 207), (8, 208), (8, 209), (8, 210), (8, 244))
 _POWER_ITEMS = (
@@ -244,15 +331,229 @@ _HALLOWEEN_BODIES = {
     1321: "Form_00_Male", 1322: "Form_01_Male", 1323: "Form_02_Male", 1324: "Form_03_Male",
     1325: "Form_00_Female", 1326: "Form_01_Female", 1327: "Form_02_Female", 1328: "Form_03_Female",
 }
-_HALLOWEEN_EXTRAS = {
-    "Form_00_Male": ((7, 2918), (7, 2926), (7, 3820), (9, 56), (9, 279), (9, 619)),
-    "Form_01_Male": ((7, 15), (7, 2919), (7, 2927), (7, 3821), (9, 57)),
-    "Form_02_Male": ((7, 2920), (7, 2928), (7, 3822), (9, 110)),
-    "Form_03_Male": ((7, 2921), (7, 2929), (7, 3823), (9, 617)),
-    "Form_00_Female": ((7, 2922), (7, 2930), (7, 3824), (9, 58), (9, 416), (9, 417)),
-    "Form_01_Female": ((1, 7953), (1, 7954), (7, 2923), (7, 2931), (7, 3825), (9, 59), (9, 112), (9, 239), (9, 240), (9, 280), (9, 613)),
-    "Form_02_Female": ((7, 2924), (7, 2932), (7, 3826), (9, 114), (9, 421)),
-    "Form_03_Female": ((1, 7956), (1, 7957), (7, 2925), (7, 2933), (7, 3827), (9, 615)),
+
+# Cajas de halloween M1..M4 (1321..1324): Halloween de octubre (1/7/30d/indefinido) + raros indefinidos.
+_HALLOWEEN_M1_COMMON = (
+    (1, 2923),   # M_Señor Mago (23/10/2012)
+    (1, 2924),   # M_Calabaza Jijiji (23/10/2012)
+    (1, 2925),   # M_Chaleco Mágico (23/10/2012)
+    (1, 2926),   # M_Pantalón Mágico (23/10/2012)
+    (1, 2927),   # M_Zapato Mágico (23/10/2012)
+    (1, 4537),   # M_Chico zombie (15/10/2013)
+    (1, 4551),   # M_Calavera (29/10/2013)
+    (1, 6286),   # M_Mago Xian (14/10/2014)
+    (1, 6289),   # M_Calzado esqueleto (14/10/2014)
+    (1, 6290),   # M_Mago negro (14/10/2014)
+    (1, 6291),   # M_Top de Calavera (14/10/2014)
+    (1, 7962),   # M_Gumiho(H) (14/10/2015)
+    (1, 12191),  # M_Vampiro (11/10/2017)
+    (1, 12197),  # M_Hechicero (H) (11/10/2017)
+    (7, 5),      # M_Alas del Diablo (11/10/2011)
+    (7, 732),    # M_Máscara del Grito (23/10/2012)
+    (7, 733),    # M_Porta Huesos (23/10/2012)
+    (7, 1326),   # M_Alas Skull Rojo (1/10/2013)
+    (7, 1327),   # M_Alas Skull Azul (1/10/2013)
+    (7, 1356),   # M_Muñeco colgante (15/10/2013)
+    (7, 2137),   # M_Scream (14/10/2014)
+    (7, 2139),   # M_No se sorprenda (14/10/2014)
+    (7, 2140),   # M_Es un fantasma! (14/10/2014)
+    (7, 2141),   # M_Dedos (14/10/2014)
+    (7, 2142),   # M_Luz de calabaza (14/10/2014)
+    (7, 2143),   # M_La muerte en mí (14/10/2014)
+    (7, 2908),   # M_Guantes de Gumiho (14/10/2015)
+    (7, 2910),   # M_Cola de Gumiho (14/10/2015)
+    (7, 2911),   # M_Orejas de Gumiho (14/10/2015)
+    (7, 2917),   # M_Samara chibi (14/10/2015)
+    (7, 3352),   # M_Escoba mágica (25/10/2016)
+    (7, 3776),   # M_BabyBat (11/10/2017)
+    (7, 3782),   # M_Antenas Halloween (11/10/2017)
+    (7, 3784),   # M_Cetro Halloween (11/10/2017)
+    (7, 3800),   # M_Libro Mágico (11/10/2017)
+    (9, 279),    # M_Novio zombie (15/10/2013)
+    (9, 410),    # M_La muerte (14/10/2014)
+    (9, 411),    # M_Joker (14/10/2014)
+    (9, 619),    # M_Halloween de Toto (14/10/2015)
+    (9, 620),    # M_Gumiho(S) (14/10/2015)
+    (9, 622),    # M_Mummy (14/10/2015)
+    (9, 736),    # M_Angel mortal (25/10/2016)
+    (9, 891),    # M_Hechicero (11/10/2017)
+)
+_HALLOWEEN_M1_JACKPOT = (
+    (7, 2918),  # M_Anillo vampiro
+    (7, 2926),  # M_Pequeño demonio
+    (7, 3034),  # M_Anillo de Bruja
+    (7, 3042),  # M_Bruja roja
+    (7, 3812),  # M_Anillo de dulce
+    (7, 3820),  # M_Bruja de Calabaza
+)
+_HALLOWEEN_M2_COMMON = (
+    (9, 109),   # M2_Magic Man (23/10/2012)
+    (9, 413),   # M2_La muerte (14/10/2014)
+    (7, 6),     # M2_Alas del Diablo (11/10/2011)
+    (7, 728),   # M2_Vuelo Murciélago (23/10/2012)
+    (7, 734),   # M2_Máscara secreta (23/10/2012)
+    (7, 735),   # M2_Portahuesos (23/10/2012)
+    (7, 2147),  # M2_Scream (14/10/2014)
+    (7, 3840),  # M2_Mis Pensamientos (24/10/2017)
+)
+_HALLOWEEN_M2_JACKPOT = (
+    (7, 2919),  # M2_Anillo vampiro
+    (7, 2927),  # M2_Pequeño demonio
+    (7, 3035),  # M2_Anillo de Bruja
+    (7, 3043),  # M2_Bruja roja
+    (7, 3813),  # M2_Anillo de dulce
+    (7, 3821),  # M2_Bruja de Calabaza
+)
+_HALLOWEEN_M3_COMMON = (
+    (1, 2928),   # M3_Calabaja Jujuju (23/10/2012)
+    (1, 4445),   # M3_Pant. mini skull (1/10/2013)
+    (1, 4446),   # M3_Pies mini skull (1/10/2013)
+    (1, 4532),   # M3_Zapatillas muñeco (15/10/2013)
+    (1, 4534),   # M3_Peinado diabólico (15/10/2013)
+    (1, 12193),  # M3_Vampiro (11/10/2017)
+    (1, 12198),  # M3_El Aprendiz (H) (11/10/2017)
+    (7, 729),    # M3_Volarás Murciélago (23/10/2012)
+    (7, 2148),   # M3_No se sorprenda (14/10/2014)
+    (7, 2149),   # M3_Dedos (14/10/2014)
+    (7, 2150),   # M3_Luz de calabaza (14/10/2014)
+    (7, 2151),   # M3_La muerte en mí (14/10/2014)
+    (7, 2915),   # M3_Samara chibi (14/10/2015)
+    (7, 3353),   # M3_Escoba mágica (25/10/2016)
+    (7, 3777),   # M3_BabyBat (11/10/2017)
+    (7, 3785),   # M3_Antenas Halloween (11/10/2017)
+    (7, 3787),   # M3_Cetro Halloween (11/10/2017)
+    (7, 3801),   # M3_El Aprendiz (A) (11/10/2017)
+    (9, 110),    # M3_Niño fantasma (15/10/2013)
+    (9, 278),    # M3_Niño Esqueleto (1/10/2013)
+    (9, 281),    # M3_Tirante de muñeco (15/10/2013)
+    (9, 414),    # M3_Macabro (14/10/2014)
+    (9, 734),    # M3_Fantasma Chino (25/10/2016)
+    (9, 738),    # M3_Momia bebe (25/10/2016)
+    (9, 892),    # M3_El Aprendiz (S) (11/10/2017)
+)
+_HALLOWEEN_M3_JACKPOT = (
+    (7, 2920),  # M3_Anillo vampiro
+    (7, 2928),  # M3_Pequeño demonio
+    (7, 3036),  # M3_Anillo de Bruja
+    (7, 3044),  # M3_Bruja roja
+    (7, 3814),  # M3_Anillo de dulce
+    (7, 3822),  # M3_Bruja de Calabaza
+)
+_HALLOWEEN_M4_COMMON = (
+    (1, 4585),   # M4_Sombrero calavera (29/10/2013)
+    (1, 6284),   # M4_Conde Rem (14/10/2014)
+    (1, 7960),   # M4_Gumiho(H) (14/10/2015)
+    (1, 12195),  # M4_Vampiro (11/10/2017)
+    (1, 12199),  # M4_El Guardian (H) (11/10/2017)
+    (7, 1328),   # M4_Alas Skull Rojoa (1/10/2013)
+    (7, 1329),   # M4_Alas Skull Azula (1/10/2013)
+    (7, 1357),   # M4_Muñeco colgante (15/10/2013)
+    (7, 2152),   # M4_La mano del mago (14/10/2014)
+    (7, 2153),   # M4_Luz de calabaza (14/10/2014)
+    (7, 2154),   # M4_La muerte en mí (14/10/2014)
+    (7, 2903),   # M4_Guantes de Gumiho (14/10/2015)
+    (7, 2905),   # M4_Cola de Gumiho (14/10/2015)
+    (7, 2906),   # M4_Orejas de Gumiho (14/10/2015)
+    (7, 2916),   # M4_Samara chibi (14/10/2015)
+    (7, 3354),   # M4_Escoba mágica (25/10/2016)
+    (7, 3778),   # M4_BabyBat (11/10/2017)
+    (7, 3788),   # M4_Antenas Halloween (11/10/2017)
+    (7, 3790),   # M4_Cetro Halloween (11/10/2017)
+    (7, 3802),   # M4_Cuerno de Deva (11/10/2017)
+    (9, 415),    # M4_Traje del conde (14/10/2014)
+    (9, 617),    # M4_Halloween de Toto (14/10/2015)
+    (9, 618),    # M4_Gumiho(S) (14/10/2015)
+    (9, 737),    # M4_Angel mortal (25/10/2016)
+    (9, 893),    # M4_Guardian del Mal (11/10/2017)
+)
+_HALLOWEEN_M4_JACKPOT = (
+    (7, 2921),  # M4_Anillo vampiro
+    (7, 2929),  # M4_Pequeño demonio
+    (7, 3037),  # M4_Anillo de Bruja
+    (7, 3045),  # M4_Bruja roja
+    (7, 3815),  # M4_Anillo de dulce
+    (7, 3823),  # M4_Bruja de Calabaza
+)
+
+# Caja de halloween F1 (1325): prendas de bruja (1/7/30d/indefinido) + premios mayores indefinidos.
+_HALLOWEEN_F1_COMMON = (
+    (1, 6297),  # F_Bruja Elly
+    (1, 6298),  # F_Bruja Marie
+    (9, 416),   # F_Bruja de negro
+    (9, 417),   # F_Bruja de azul
+    (1, 6299),  # F_Botas de Bruja
+    (7, 1892),  # F_Rosa negra(F)
+)
+_HALLOWEEN_F1_JACKPOT = (
+    (7, 3038),  # F_Anillo de Bruja
+    (7, 3046),  # F_Bruja roja
+)
+# Caja de halloween F2 (1326): prendas/accesorios (1/7/30d/indefinido) + premios mayores indefinidos.
+_HALLOWEEN_F2_COMMON = (
+    (7, 738),   # F2_Máscara Tentación
+    (7, 739),   # F2_Portabones
+    (7, 1354),  # F2_Muñeco colgante
+    (7, 2165),  # F2_La muerte en mí
+    (7, 2164),  # F2_Luz de calabaza
+    (7, 2161),  # F2_No se sorprenda
+    (7, 2157),  # F2_Scream
+    (7, 2163),  # F2_Dedos
+    (7, 2162),  # F2_Es un fantasma!
+    (7, 3791),  # F2_Antenas Halloween
+    (7, 3779),  # F2_BabyBat
+    (7, 3793),  # F2_Cetro Halloween
+    (1, 2930),  # F2_Señorita Maga
+    (9, 113),   # F2_Transformación
+    (9, 419),   # F2_Linda Conejita
+)
+_HALLOWEEN_F2_JACKPOT = (
+    (7, 3039),  # F2_Anillo de Bruja
+    (7, 3047),  # F2_Bruja roja
+)
+# Caja de halloween F3 (1327): prendas/accesorios (1/7/30d/indefinido) + premios mayores indefinidos.
+_HALLOWEEN_F3_COMMON = (
+    (9, 282),   # F3_Tirante de muñeca
+    (9, 421),   # F3_Pequeña brujita
+    (9, 114),   # F3_Niña fantasma
+    (7, 2166),  # F3_No se sorprenda
+    (7, 2167),  # F3_Dedos
+    (7, 2168),  # F3_Escoba de Bruja
+    (7, 2170),  # F3_La muerte en mí
+    (7, 2169),  # F3_Luz de calabaza
+    (1, 4535),  # F3_Peinado diabólica
+    (9, 277),   # F3_Niña Esqueleto
+    (1, 4443),  # F3_Pant. mini skull
+    (1, 4444),  # F3_Pies mini skull
+)
+_HALLOWEEN_F3_JACKPOT = (
+    (7, 3040),  # F3_Anillo de Bruja
+    (7, 3048),  # F3_Bruja roja
+)
+# Caja de halloween F4 (1328): prendas/accesorios (1/7/30d/indefinido) + premios mayores indefinidos.
+_HALLOWEEN_F4_COMMON = (
+    (9, 422),   # F4_Catwoman
+    (1, 6313),  # F4_Catwoman Pink
+    (7, 1355),  # F4_Muñeco colgante
+    (7, 1901),  # F4_Rosa negra
+    (7, 2175),  # F4_La muerte en mí
+    (7, 2174),  # F4_Luz de calabaza
+    (7, 2171),  # F4_Dedos
+)
+_HALLOWEEN_F4_JACKPOT = (
+    (7, 3041),  # F4_Anillo de Bruja
+    (7, 3049),  # F4_Bruja roja
+    (7, 3819),  # F4_Anillo de dulce
+    (7, 3827),  # F4_Bruja de Calabaza
+)
+_HALLOWEEN_CUSTOM_POOLS = {
+    1321: (_HALLOWEEN_M1_COMMON, _HALLOWEEN_M1_JACKPOT),
+    1322: (_HALLOWEEN_M2_COMMON, _HALLOWEEN_M2_JACKPOT),
+    1323: (_HALLOWEEN_M3_COMMON, _HALLOWEEN_M3_JACKPOT),
+    1324: (_HALLOWEEN_M4_COMMON, _HALLOWEEN_M4_JACKPOT),
+    1325: (_HALLOWEEN_F1_COMMON, _HALLOWEEN_F1_JACKPOT),
+    1326: (_HALLOWEEN_F2_COMMON, _HALLOWEEN_F2_JACKPOT),
+    1327: (_HALLOWEEN_F3_COMMON, _HALLOWEEN_F3_JACKPOT),
+    1328: (_HALLOWEEN_F4_COMMON, _HALLOWEEN_F4_JACKPOT),
 }
 
 # Angel Box (1060..1062) y Demon Box (1057..1059) directamente desde randomboxmsg.slk (idx 25..167).
@@ -422,6 +723,8 @@ SHOP_BOX_KINDS = {
     1060: "angel", 1061: "angel", 1062: "angel",
     **{sn: "wings" for sn in _LUCKY_WINGS},
     **{sn: "halloween" for sn in _HALLOWEEN_BODIES},
+    **{sn: "sp_fixed" for sn in _STARBOX_FIXED},
+    **{sn: "sp_balloon" for sn in _STARBOX_BALLOONS},
 }
 
 
@@ -430,7 +733,7 @@ def is_shop_box(sn):
     return sn in SHOP_BOX_KINDS
 
 
-def _catalog_items(cat, kind, form=None, part=None, limit=80):
+def _catalog_items(cat, kind, form=None, part=None, limit=None):
     items = [
         (entry["kind"], entry["sn"])
         for entry in cat.values()
@@ -441,7 +744,7 @@ def _catalog_items(cat, kind, form=None, part=None, limit=80):
         and (form is None or entry.get("avatar_class") == form)
         and (part is None or entry.get("part") == part)
     ]
-    return tuple(items[:limit])
+    return tuple(items if limit is None else items[:limit])
 
 
 def _fallback_form(form):
@@ -474,14 +777,14 @@ def roll_shop_box(sn, cat=None, form=None, rng=None):
     pool = []
 
     def add_items(entries, weight, timed=True, fixed_dur=None):
-        valid = [e for e in entries if e[0] in (0, 10, 17) or not cat or f"{e[0]}:{e[1]}" in cat]
+        valid = [e for e in entries if e[0] in (0, 10, 17, 101) or not cat or f"{e[0]}:{e[1]}" in cat]
         for k, s in (valid or entries[:2]):
             pool.append((k, s, weight, timed, fixed_dur))
 
     if box_kind in ("exp", "beat", "power", "emotion", "coupon"):
         src = {"exp": _EXP_ITEMS, "beat": _BEAT_ITEMS, "power": _POWER_ITEMS,
                "emotion": _EMOTION_ITEMS, "coupon": _COUPONS}[box_kind]
-        add_items(src, 10, timed=False)
+        add_items(src, 10, timed=False, fixed_dur=4 if box_kind == "coupon" else None)
     elif box_kind == "special_pose":
         add_items(_SPECIAL_POSES, 10, timed=True)
     elif box_kind == "special_dance":
@@ -511,9 +814,9 @@ def roll_shop_box(sn, cat=None, form=None, rng=None):
         add_items(_GOLDEN_VIPS, 6, timed=True)
         add_items(_GOLDEN_EXTRAS, 5, timed=False)
     elif box_kind == "halloween":
-        add_items(_for_form(_HALLOWEEN_EXTRAS, target_form), 18, timed=True)
-        add_items(((8, 396), (8, 251)), 8, timed=True)
-        add_items(((8, 35), (8, 259)), 4, timed=False)
+        common_items, jackpot_items = _HALLOWEEN_CUSTOM_POOLS[sn]
+        add_items(common_items, 16, timed=True)
+        add_items(jackpot_items, 4, timed=False, fixed_dur=4)
     elif box_kind == "angel":
         add_items(_for_form(_ANGEL_EXTRAS, target_form), 16, timed=True)
     elif box_kind == "demon":
@@ -543,28 +846,43 @@ def roll_shop_box(sn, cat=None, form=None, rng=None):
         add_items(tuple((1, s) for s in _for_form(_SEA_MASK_RANGES, target_form)), 10, timed=False, fixed_dur=2)
     elif box_kind == "animal_mask2":
         add_items(tuple((1, s) for s in _for_form(_ANIMAL_MASK2_RANGES, target_form)), 10, timed=False, fixed_dur=2)
+    elif box_kind in ("silver", "ruby", "gold", "platinum"):
+        for subbox, weight in _STARBOX_SUBBOXES[box_kind]:
+            add_items((subbox,), weight, timed=False, fixed_dur=1)
+    elif box_kind == "sp_fixed":
+        _, items, fixed_dur = _STARBOX_FIXED[sn]
+        add_items(items, 10, timed=False, fixed_dur=fixed_dur)
+    elif box_kind == "sp_balloon":
+        _, by_gender, fixed_dur = _STARBOX_BALLOONS[sn]
+        gender = "Male" if target_form.endswith("_Male") else "Female"
+        add_items(by_gender[gender], 10, timed=False, fixed_dur=fixed_dur)
     elif box_kind in ("head", "tunic", "pants", "shoes"):
         part = {"head": "Head", "tunic": "Tunic", "pants": "Pants", "shoes": "Shoes"}[box_kind]
         add_items(_catalog_items(cat, 1, target_form, part=part) or fallback_fashion, 10, timed=True)
     elif box_kind == "tops_pants":
-        add_items(_catalog_items(cat, 1, target_form, part="Tunic") or fallback_fashion, 5, timed=True)
-        add_items(_catalog_items(cat, 1, target_form, part="Pants") or fallback_fashion, 5, timed=True)
+        tunics = _catalog_items(cat, 1, target_form, part="Tunic") or fallback_fashion
+        pants = _catalog_items(cat, 1, target_form, part="Pants") or fallback_fashion
+        add_items(tunics, 50.0 / len(tunics), timed=True)
+        add_items(pants, 50.0 / len(pants), timed=True)
     elif box_kind == "accessory":
         add_items(_catalog_items(cat, 7, target_form) or fallback_fashion, 10, timed=True)
     elif box_kind == "set":
         add_items(_catalog_items(cat, 9, target_form) or fallback_fashion, 10, timed=True)
-    elif box_kind in ("clothes_acc", "violeta"):
+    elif box_kind == "clothes_acc":
+        clothes = _catalog_items(cat, 1, target_form) or fallback_fashion
+        accs = _catalog_items(cat, 7, target_form) or fallback_fashion
+        add_items(clothes, 50.0 / len(clothes), timed=True)
+        add_items(accs, 50.0 / len(accs), timed=True)
+    elif box_kind == "violeta":
         add_items(_catalog_items(cat, 1, target_form) or fallback_fashion, 5, timed=True)
         add_items(_catalog_items(cat, 7, target_form) or fallback_fashion, 5, timed=True)
-        if box_kind == "violeta":
-            add_items(_catalog_items(cat, 9, target_form) or fallback_fashion, 5, timed=True)
-    elif box_kind in ("silver", "ruby", "gold", "platinum", "general", "que_cofre"):
-        add_items(_catalog_items(cat, 1, target_form) or fallback_fashion, 4, timed=True)
-        add_items(_catalog_items(cat, 7, target_form) or fallback_fashion, 4, timed=True)
-        if box_kind in ("gold", "platinum", "general", "que_cofre"):
-            add_items(_catalog_items(cat, 9, target_form) or fallback_fashion, 6, timed=True)
-            add_items(_VIP_ROOMS, 5, timed=True)
-        if box_kind in ("platinum", "que_cofre"):
+        add_items(_catalog_items(cat, 9, target_form) or fallback_fashion, 5, timed=True)
+    elif box_kind in ("general", "que_cofre"):
+        add_items(_catalog_items(cat, 1, target_form, limit=80) or fallback_fashion, 4, timed=True)
+        add_items(_catalog_items(cat, 7, target_form, limit=80) or fallback_fashion, 4, timed=True)
+        add_items(_catalog_items(cat, 9, target_form, limit=80) or fallback_fashion, 6, timed=True)
+        add_items(_VIP_ROOMS, 5, timed=True)
+        if box_kind == "que_cofre":
             add_items(_for_form(_GOLDEN_WINGS, target_form), 6, timed=True)
             add_items(_SKINS, 8, timed=True)
             add_items(_COUPONS + ((8, 8), (8, 254)), 6, timed=False)
@@ -576,11 +894,15 @@ def roll_shop_box(sn, cat=None, form=None, rng=None):
     if not timed:
         return reward_kind, reward_sn, 1
     dur_weights = {
-        "silver": ((1, 55), (2, 30), (3, 12), (4, 3)),
-        "ruby": ((1, 35), (2, 35), (3, 22), (4, 8)),
-        "gold": ((1, 15), (2, 35), (3, 35), (4, 15)),
+        "head": FASHION_BOX_DURATIONS,
+        "tunic": FASHION_BOX_DURATIONS,
+        "pants": FASHION_BOX_DURATIONS,
+        "shoes": FASHION_BOX_DURATIONS,
+        "tops_pants": FASHION_BOX_DURATIONS,
+        "accessory": FASHION_BOX_DURATIONS,
+        "clothes_acc": FASHION_BOX_DURATIONS,
         "golden": ((1, 15), (2, 30), (3, 35), (4, 20)),
-        "platinum": ((2, 25), (3, 45), (4, 30)),
+        "que_cofre": ((2, 25), (3, 45), (4, 30)),
     }.get(box_kind, DURATION_WEIGHTS)
     durations, weights = zip(*dur_weights)
     return reward_kind, reward_sn, picker.choices(durations, weights=weights, k=1)[0]

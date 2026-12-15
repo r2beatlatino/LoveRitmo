@@ -612,23 +612,26 @@ ROOM_MASTER_SIZE = 10
 ROOM_LOGGED_BODY_IDS = (0x001A, SC_BROADCAST_JOIN_ROOM, SC_SEND_ROOMINFO, SC_BROADCAST_ROOMMASTER)
 
 
+def normalize_room_password(password):
+    """Normaliza la clave de sala a 8 bytes limpiando cualquier byte tras el primer NUL."""
+    clean = bytes(password or b"").split(b"\0", 1)[0][:CREATE_ROOM_PASSWORD_SIZE]
+    return clean.ljust(CREATE_ROOM_PASSWORD_SIZE, b"\0")
+
+
 def encode_room_info(master_id, name, mode, password, music_id, slots=None, map_id=0, value_a=0, value_b=0):
     """SC_SEND_ROOMINFO (39), receptor 0x005453f0 (74 bytes, igual al registro).
 
     Orden de lectura: 1 byte que se salta (se envia 1), uint32 que se guarda como identificador
-    de la sala/duenio (obj+0x0c), nombre de 20 bytes, uint8 de modo (obj+0x21), contrasena de
-    8 bytes, uint32 de cancion, 24 bytes de estado de slots (uno por slot, sin confirmar su
-    codigo), y tres uint32: map_id (se busca en la tabla 0xd5c798; si no existe se ignoran los
-    dos siguientes), value_a y value_b (obj+0xfb / obj+0xff).
-    El uint32 de cancion se busca en la tabla 0xd5c730: con 3 o sin coincidencia el cliente
-    muestra el texto alternativo en lugar del titulo; con coincidencia muestra el titulo.
+    de la sala/duenio (obj+0x0c), nombre de 20 bytes, uint8 de sala privada/con clave (obj+0x21:
+    0 sin contraseña, 1 con contraseña), contrasena de 8 bytes, uint32 de tema/mapa (WaitingRoomThemeTable),
+    24 bytes de estado de slots (obj+0x7a..: 2 abierto, 3 cerrado; 0..7 jugadores y 8..15 observadores),
+    y tres uint32: map_id, value_a y value_b.
     """
     slots = bytes(ROOM_SLOT_BYTES) if slots is None else bytes(slots)
     if len(slots) != ROOM_SLOT_BYTES:
         raise ValueError("Room info needs exactly 24 slot bytes")
-    if len(password) != CREATE_ROOM_PASSWORD_SIZE:
-        raise ValueError("Room password must be 8 bytes")
-    return struct.pack("<BI20sB8sI24sIII", 1, master_id, fixed_field(name, ROOM_NAME_SIZE), mode, password, music_id, slots, map_id, value_a, value_b)
+    password = normalize_room_password(password)
+    return struct.pack("<BI20sB8sI24sIII", 1, master_id, fixed_field(name, ROOM_NAME_SIZE), int(bool(mode)) if isinstance(mode, bool) else int(mode) & 0xFF, password, music_id, slots, map_id, value_a, value_b)
 
 
 def encode_room_master(slot, flag, master_id, value=0):

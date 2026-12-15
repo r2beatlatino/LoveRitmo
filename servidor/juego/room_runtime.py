@@ -104,9 +104,10 @@ class RoomSession:
         self.song_id = 2124 if 2124 in self.songs else next(iter(self.songs), None)
         self.seed = secrets.randbelow(0x7ffffffe) + 1
         self.started = False
+        from servidor.comun.protocol import normalize_room_password
         self.room_mode = mode
         self.room_name = room_name.split(b"\0", 1)[0][:19]
-        self.password = password
+        self.password = normalize_room_password(password)
         self.theme_id = theme_id
         self.mode = mode
         self.request = None
@@ -310,7 +311,7 @@ class RoomSession:
         total = self.add_score(slot, struct.unpack_from("<I", body)[0], not bonus)
         return bytes((slot,)) + struct.pack("<I", total) + body[4:]
 
-    def finish(self):
+    def finish(self, multipliers=None):
         if self.final_result is not None:
             return self.final_result
         if not self.started:
@@ -318,7 +319,7 @@ class RoomSession:
         # Receptor 0x00860284: cabecera 27 bytes y un registro de jugador de 78 bytes: slot en 0,
         # puntuacion en 1, Exp ganada (int16) en 5 y Beat ganado (int16) en 7. El byte 69 es una pieza
         # de puzzle y el uint32 en 70 puntos de gremio: a cero, o el cliente muestra premios falsos.
-        from servidor.juego.rewards import MIN_REWARD_S, song_rewards
+        from servidor.juego.rewards import FIELD_MAX, MIN_REWARD_S, song_rewards
         self.played_s = time.monotonic() - self.started_at if self.started_at is not None else 0.0
         header = bytearray(27)
         header[26] = len(self.humans) + self.bot_count
@@ -330,12 +331,15 @@ class RoomSession:
             player[0] = slot
             struct.pack_into("<I", player, 1, self.scores[slot])
             if self.played_s >= MIN_REWARD_S:
-                rank = 1 + sum(score > self.scores[slot] for score in everyone)
-                self.rewards[slot] = song_rewards(self.scores[slot], rank, len(self.humans))
+                self.rewards[slot] = song_rewards(self.scores[slot], 1 + sum(score > self.scores[slot] for score in everyone), len(self.humans))
                 if self.mode in BONUS_BEAT_MODES and self.pair_beat.get(slot):
                     # Beat de los tiempos de Beat: el cliente lo suma a su saldo con el resto del 81.
                     experience, beat = self.rewards[slot]
-                    self.rewards[slot] = (experience, min(32767, beat + self.pair_beat[slot]))
+                    self.rewards[slot] = (experience, min(FIELD_MAX, beat + self.pair_beat[slot]))
+                if multipliers and slot in multipliers:
+                    exp_mult, beat_mult, _ = multipliers[slot]
+                    experience, beat = self.rewards[slot]
+                    self.rewards[slot] = (min(FIELD_MAX, experience * exp_mult), min(FIELD_MAX, beat * beat_mult))
                 struct.pack_into("<hh", player, 5, *self.rewards[slot])
             players.extend(player)
         for slot, score in self.bot_scores.items():
@@ -1387,20 +1391,21 @@ class RoomSession:
 
     def room_info(self):
         from servidor.comun.protocol import encode_room_info
-        return encode_room_info(1, self.room_name, self.room_mode, self.password, self.theme_id)
+        return encode_room_info(1, self.room_name, int(any(self.password)), self.password, self.theme_id)
 
     def update_room(self, body):
         # Emisores 0x0053289a, 0x00535ac1 y 0x005371fd: selector 2,
-        # nombre fijo20, modo1, clave8 y tema4. No es CREATE_ROOM variable.
+        # nombre fijo20, privado(0/1), clave8 y tema4. No es CREATE_ROOM variable.
+        from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, normalize_room_password
         if len(body) != 34 or body[0] != 2:
             raise ValueError("Edicion de sala: se esperan selector 2 y 34 bytes")
         name = body[1:21].split(b"\0", 1)[0]
-        if not name or len(name) > 19 or body[21] != self.room_mode:
-            raise ValueError("Nombre vacio/largo o cambio de modo fuera de GAMEINFO")
+        if not name or len(name) > 19 or body[21] not in (0, 1):
+            raise ValueError("Nombre vacio/largo o estado de contraseña invalido")
         if self.started:
             raise ValueError("No se puede editar la sala durante la partida")
         self.room_name = name
-        self.password = body[22:30]
+        self.password = bytes(CREATE_ROOM_PASSWORD_SIZE) if body[21] == 0 else normalize_room_password(body[22:30])
         self.theme_id = struct.unpack_from("<I", body, 30)[0]
         return self.room_info()
 

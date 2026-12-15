@@ -129,6 +129,8 @@ def creation_problem(body, items=None):
 
 def purchased_inventory(store,kind,account=1):
     from servidor.juego.shop import owned_items
+    from servidor.juego.shop_catalog import catalog, key
+    shop_items=catalog()
     extra=store.connection.execute('SELECT fullset_uid,accessories FROM character_equipment_extra WHERE account=?',(account,)).fetchone()
     selected=({extra[0]}|set(struct.unpack(f'<{len(extra[1])//4}I',extra[1]))) if extra else set()
     from datetime import datetime
@@ -140,6 +142,9 @@ def purchased_inventory(store,kind,account=1):
     records=[]
     from servidor.juego.shop import period
     for uid,sn,expires,duration,quantity in owned_items(store,kind,account):
+        if shop_items and key(kind, sn) not in shop_items:
+            # Evita enviar al cliente un SN fuera de su PARAM (.slk): 0x005e86d9/0x005e8bdb indexa sin cota.
+            continue
         duration=period(duration,expires)
         expiry=datetime.fromtimestamp(expires) if expires else None
         date=(expiry.year,expiry.month,expiry.day,expiry.hour,expiry.minute,expiry.second) if expiry else (0,)*6
@@ -149,19 +154,21 @@ def purchased_inventory(store,kind,account=1):
             # Fuera de ring_couples el segundo u64 debe ser 0 (couple_uid): cualquier valor != 0 hace
             # que 0x0046a55f trate el accesorio como item de pareja y muestre "No puede ser equipado."
             records.append(ACCESSORY_ITEM.pack(uid,sn,expires,int(uid in selected),duration,0,*date))
-        elif kind==9:
+        elif kind in (9, 15):
             records.append(SET_ITEM.pack(uid,sn,expires,int(uid in selected),duration,*date))
         else:
-            raise ValueError('El serializador requiere tipo 7 o 9')
+            raise ValueError('El serializador requiere tipo 7, 9 o 15')
     return inventory_packets(records)
 
 
 def equipped_extra(store,account=1):
     from servidor.juego.shop import owned_items
+    from servidor.juego.shop_catalog import catalog, key
     row=store.connection.execute('SELECT fullset_uid,accessories FROM character_equipment_extra WHERE account=?',(account,)).fetchone()
     if not row:return 0xffffffff,[]
-    sets={r[0]:r[1] for r in owned_items(store,9,account)}
-    accessories={r[0]:r[1] for r in owned_items(store,7,account)}
+    shop_items=catalog()
+    sets={r[0]:r[1] for r in owned_items(store,9,account) if not shop_items or key(9,r[1]) in shop_items}
+    accessories={r[0]:r[1] for r in owned_items(store,7,account) if not shop_items or key(7,r[1]) in shop_items}
     return sets.get(row[0],0xffffffff),[accessories[uid] for uid in struct.unpack(f'<{len(row[1])//4}I',row[1]) if uid in accessories]
 
 
@@ -196,6 +203,53 @@ def fits_gender(item_sn, gender):
     return entry is None or gender is None or entry["gender"] == gender
 
 
+def _save_equipped_composition(store, account, body_uid, part_uids, set_uid, acc_uids, detail):
+    """Valida compatibilidad de cuerpo, prendas, accesorios y set completo y guarda el equipo."""
+    if store.get(account) is None:
+        return False, dict(detail, reason="sin_personaje")
+    form = character_form(store.profile(account)["appearance"])
+    if body_uid != account * 1000000 + 1:
+        from servidor.juego.shop import owned_items
+        from servidor.juego.shop_catalog import catalog as shop_catalog, key
+        bodies = {uid: sn for uid, sn, *_ in owned_items(store, 8, account)}
+        form = shop_catalog().get(key(8, bodies.get(body_uid, 0)), {}).get("avatar_class")
+        if form not in BODY_ITEMS:
+            return False, dict(detail, reason="cuerpo_distinto")
+    gender = form.rsplit("_", 1)[-1] if form else None
+    catalog = avatar_items()
+    for slot, uid in enumerate(part_uids):
+        item_sn = store.item_for_uid(uid, account)
+        entry = catalog.get(str(item_sn)) if item_sn is not None else None
+        if item_sn is None:
+            return False, dict(detail, reason="uid_desconocido", slot=SLOT_PARTS[slot], uid=uid)
+        if entry is None or entry["part"] != SLOT_PARTS[slot]:
+            return False, dict(detail, reason="parte_incorrecta", slot=SLOT_PARTS[slot], item_sn=item_sn)
+        if not fits_gender(item_sn, gender):
+            return False, dict(detail, reason="otro_genero", slot=SLOT_PARTS[slot], item_sn=item_sn)
+        if entry["class"] != form:
+            return False, dict(detail, reason="otro_cuerpo", slot=SLOT_PARTS[slot], item_sn=item_sn)
+    from servidor.juego.shop import owned_items
+    from servidor.juego.shop_catalog import catalog as shop_catalog, key
+    accessories = {uid: sn for uid, sn, *_ in owned_items(store, 7, account)}
+    sets = {uid: sn for uid, sn, *_ in owned_items(store, 9, account)}
+    chosen = list(acc_uids)
+    if len(set(chosen)) != len(chosen) or any(uid not in accessories for uid in chosen):
+        return False, dict(detail, reason="accesorio_no_poseido")
+    for uid in chosen:
+        entry = shop_catalog()[key(7, accessories[uid])]
+        cls = entry["avatar_class"]
+        if cls.startswith("Form_") and cls != form:
+            return False, dict(detail, reason="accesorio_incompatible")
+        if entry.get("gender") in ("Male", "Female") and (not form or not form.endswith("_" + entry["gender"])):
+            return False, dict(detail, reason="accesorio_incompatible")
+    if set_uid != 0xFFFFFFFF and (set_uid not in sets or shop_catalog()[key(9, sets[set_uid])]["avatar_class"] != form):
+        return False, dict(detail, reason="conjunto_incompatible")
+    with store.connection:
+        store.connection.execute("INSERT INTO character_equipped VALUES (?,?) ON CONFLICT(account) DO UPDATE SET uids=excluded.uids", (account, struct.pack("<5I", *part_uids)))
+        store.connection.execute("INSERT INTO character_equipment_extra VALUES (?,?,?,?) ON CONFLICT(account) DO UPDATE SET body_uid=excluded.body_uid,fullset_uid=excluded.fullset_uid,accessories=excluded.accessories", (account, body_uid, set_uid, struct.pack(f"<{len(chosen)}I", *chosen)))
+    return True, dict(detail, reason="guardado", item_sns=store.current_appearance(account))
+
+
 def change_composition(store, body, account=1):
     """Guarda el conjunto de CS_CHANGE_EQUIPCOMPOSITION (109). Devuelve (ok, detalle para el registro).
 
@@ -207,45 +261,114 @@ def change_composition(store, body, account=1):
     except ValueError as error:
         return False, dict(reason="tamano", detail=str(error))
     detail = dict(uids=request["parts"], set=request["set"], tail=request["tail"].hex())
-    if store.get(account) is None:
+    return _save_equipped_composition(store, account, request["body"], request["parts"], request["set"], request.get("accessories", []), detail)
+
+
+def encode_minishop_equip(account, appearance, whole_set=0xFFFFFFFF, accessories=()):
+    """Serializa el selector 3 de 2009/2010 (equipar desde Mini tienda): orden <cara, cabeza, torso, pantalon, zapatos>."""
+    head, face, top, bottom, shoes = appearance
+    _gender, form = avatar_body(appearance)
+    acc_list = tuple(accessories)[:52]
+    return struct.pack("<10IB", 0, 3, account, form, face, head, top, bottom, shoes, whole_set, len(acc_list)) + b"".join(struct.pack("<I", sn) for sn in acc_list)
+
+
+MINISHOP_PREVIEW_SIZE = 248   # 2009/2010 selector 2: <10I> (tag, 2, cuenta, cuerpo, cara, cabeza, top, pantalon, zapatos, set) + 52 acc
+
+
+def minishop_preview_problem(body):
+    """Motivo para no reenviar una vista previa (2009 selector 2) a la sala, o None si se puede.
+    Los SN de la vista previa son prendas de la tienda que el jugador se prueba sin tenerlas: el servidor no
+    puede exigir que sean suyas, pero si que existan en las tablas del juego. Se reenvian tal cual a toda la sala,
+    y la busqueda de SN en el PARAM del cliente no comprueba el rango (0x005e86d9 / 0x005e8bdb, anotado en
+    purchased_inventory; sin confirmar en el receptor del selector 2, 0x0054588e)."""
+    if len(body) != MINISHOP_PREVIEW_SIZE:
+        return "tamano"
+    _tag, _sel, _account, body_form, *parts, whole_set = struct.unpack_from("<10I", body)
+    accessories = struct.unpack_from("<52I", body, 40)
+    if not 1 <= body_form <= len(AVATAR_FORMS):
+        return "cuerpo"
+    from servidor.juego.shop_catalog import catalog, key
+    clothing, shop_items = avatar_items(), catalog()
+    if clothing and any(str(sn) not in clothing for sn in parts):
+        return "prenda_desconocida"
+    empty = (0, 0xFFFFFFFF)
+    if shop_items and whole_set not in empty and key(9, whole_set) not in shop_items:
+        return "set_desconocido"
+    if shop_items and any(sn not in empty and key(7, sn) not in shop_items for sn in accessories):
+        return "accesorio_desconocido"
+    return None
+
+
+def equip_minishop(store, body, account=1):
+    """Resuelve los SN enviados por CUIContent_MiniShop (2009, selector 3) a UIDs propios y los equipa."""
+    if len(body) < 41 or body[40] > 52 or len(body) != 41 + body[40] * 4:
+        return False, dict(reason="tamano", length=len(body))
+    tag, subcmd, req_account, body_form, face_sn, head_sn, top_sn, bottom_sn, shoes_sn, whole_set_sn = struct.unpack_from("<10I", body)
+    acc_sns = [sn for sn in struct.unpack_from(f"<{body[40]}I", body, 41) if sn != 0xFFFFFFFF]
+    part_sns = [head_sn, face_sn, top_sn, bottom_sn, shoes_sn]
+    detail = dict(body_form=body_form, item_sns=part_sns, set_sn=whole_set_sn, acc_sns=acc_sns)
+    if tag != 0 or subcmd != 3:
+        return False, dict(detail, reason="selector")
+    if req_account != account:
+        return False, dict(detail, reason="otra_cuenta", req_account=req_account)
+    creation = store.get(account)
+    if creation is None:
         return False, dict(detail, reason="sin_personaje")
-    form=character_form(store.profile(account)['appearance'])
-    if request['body']!=account*1000000+1:
-        from servidor.juego.shop import owned_items
-        from servidor.juego.shop_catalog import catalog as shop_catalog,key
-        bodies={uid:sn for uid,sn,*_ in owned_items(store,8,account)}
-        form=shop_catalog().get(key(8,bodies.get(request['body'],0)),{}).get('avatar_class')
-        if form not in BODY_ITEMS:return False,dict(detail,reason='cuerpo_distinto')
-    gender=form.rsplit('_',1)[-1] if form else None
-    catalog = avatar_items()
-    for slot, uid in enumerate(request["parts"]):
-        item_sn = store.item_for_uid(uid, account)
-        entry = catalog.get(str(item_sn)) if item_sn is not None else None
-        if item_sn is None:
-            return False, dict(detail, reason="uid_desconocido", slot=SLOT_PARTS[slot], uid=uid)
-        if entry is None or entry["part"] != SLOT_PARTS[slot]:
-            return False, dict(detail, reason="parte_incorrecta", slot=SLOT_PARTS[slot], item_sn=item_sn)
-        if not fits_gender(item_sn, gender):
-            return False, dict(detail, reason="otro_genero", slot=SLOT_PARTS[slot], item_sn=item_sn)
-        if entry['class']!=form:
-            return False,dict(detail,reason='otro_cuerpo',slot=SLOT_PARTS[slot],item_sn=item_sn)
     from servidor.juego.shop import owned_items
-    from servidor.juego.shop_catalog import catalog as shop_catalog,key
-    accessories={uid:sn for uid,sn,*_ in owned_items(store,7,account)}
-    sets={uid:sn for uid,sn,*_ in owned_items(store,9,account)}
-    chosen=request.get('accessories',[])
-    if len(set(chosen))!=len(chosen) or any(uid not in accessories for uid in chosen):return False,dict(detail,reason='accesorio_no_poseido')
-    for uid in chosen:
-        entry=shop_catalog()[key(7,accessories[uid])]
-        cls=entry['avatar_class']
-        if cls.startswith('Form_') and cls!=form:return False,dict(detail,reason='accesorio_incompatible')
-        if entry.get('gender') in ('Male','Female') and (not form or not form.endswith('_'+entry['gender'])):return False,dict(detail,reason='accesorio_incompatible')
-    if request['set']!=0xffffffff and (request['set'] not in sets or shop_catalog()[key(9,sets[request['set']])]['avatar_class']!=form):
-        return False,dict(detail,reason='conjunto_incompatible')
-    with store.connection:
-        store.connection.execute('INSERT INTO character_equipped VALUES (?,?) ON CONFLICT(account) DO UPDATE SET uids=excluded.uids',(account,struct.pack('<5I',*request['parts'])))
-        store.connection.execute('INSERT INTO character_equipment_extra VALUES (?,?,?,?) ON CONFLICT(account) DO UPDATE SET body_uid=excluded.body_uid,fullset_uid=excluded.fullset_uid,accessories=excluded.accessories',(account,request['body'],request['set'],struct.pack(f'<{len(chosen)}I',*chosen)))
-    return True, dict(detail, reason="guardado", item_sns=store.current_appearance(account))
+    from servidor.juego.shop_catalog import catalog as shop_catalog, key
+    creation_appearance = struct.unpack_from("<5I", creation, 20)
+    original_form = character_form(creation_appearance)
+    form = AVATAR_FORMS[body_form - 1] if 1 <= body_form <= len(AVATAR_FORMS) else selected_form(store, account)
+    if form not in BODY_ITEMS:
+        return False, dict(detail, reason="cuerpo_distinto")
+    if form == original_form:
+        body_uid = account * 1000000 + 1
+    else:
+        sc = shop_catalog()
+        body_uid = next((uid for uid, sn, *_ in owned_items(store, 8, account) if sc.get(key(8, sn), {}).get("avatar_class") == form), None)
+        if body_uid is None:
+            return False, dict(detail, reason="cuerpo_distinto")
+    # Prioriza UIDs ya equipados y luego compras, ropa inicial del cuerpo y prendas de creacion.
+    sn_to_uid = {}
+    for slot, sn in enumerate(creation_appearance):
+        sn_to_uid[sn] = account * 1000000 + 2 + slot
+    for uid, sn in body_starter_items(store, account):
+        sn_to_uid[sn] = uid
+    for uid, sn in store.purchases(account):
+        sn_to_uid[sn] = uid
+    for uid in store.equipped(account) or ():
+        sn = store.item_for_uid(uid, account)
+        if sn is not None:
+            sn_to_uid[sn] = uid
+    part_uids = []
+    for slot, sn in enumerate(part_sns):
+        uid = sn_to_uid.get(sn)
+        if uid is None:
+            return False, dict(detail, reason="prenda_no_poseida", slot=SLOT_PARTS[slot], item_sn=sn)
+        part_uids.append(uid)
+    extra = store.connection.execute("SELECT fullset_uid, accessories FROM character_equipment_extra WHERE account=?", (account,)).fetchone()
+    set_uid = 0xFFFFFFFF
+    if whole_set_sn != 0xFFFFFFFF:
+        owned_sets = [(uid, sn) for uid, sn, *_ in owned_items(store, 9, account)]
+        preferred_set = extra[0] if extra else None
+        set_uid = next((uid for uid, sn in owned_sets if sn == whole_set_sn and uid == preferred_set), None)
+        if set_uid is None:
+            set_uid = next((uid for uid, sn in owned_sets if sn == whole_set_sn), None)
+        if set_uid is None:
+            return False, dict(detail, reason="conjunto_no_poseido", item_sn=whole_set_sn)
+    owned_acc = [(uid, sn) for uid, sn, *_ in owned_items(store, 7, account)]
+    preferred_acc = set(struct.unpack(f"<{len(extra[1]) // 4}I", extra[1])) if extra else set()
+    used_acc = set()
+    chosen_acc = []
+    for sn in acc_sns:
+        uid = next((u for u, s in owned_acc if s == sn and u in preferred_acc and u not in used_acc), None)
+        if uid is None:
+            uid = next((u for u, s in owned_acc if s == sn and u not in used_acc), None)
+        if uid is None:
+            return False, dict(detail, reason="accesorio_no_poseido", item_sn=sn)
+        used_acc.add(uid)
+        chosen_acc.append(uid)
+    return _save_equipped_composition(store, account, body_uid, part_uids, set_uid, chosen_acc, detail)
 
 
 def body_item(appearance):
