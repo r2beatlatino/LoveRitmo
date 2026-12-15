@@ -153,5 +153,28 @@ class ChartTableCacheTests(SyntheticServerTest):
         self.assertEqual(rows[3001]["Filename"], "solo_b")
 
 
+class ChartKeepsOriginalColumnsTests(SyntheticServerTest):
+    """Hallazgo 2: volver a guardar una cancion del juego no debe cambiar Genre, Popularity, Newsong ni CutOff."""
+
+    def test_resave_existing_song_keeps_columns_not_in_the_panel(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "Original", "orig_song")])
+        cc.save_chart_to_overlay(root, chart_meta(3001, "Titulo editado", "orig_song"), BARS)
+        row = read_rows(overlay)[3001]
+        self.assertEqual((row["Genre"], row["Popularity"], row["Newsong"], row["CutOff"]), ("Ballad", "7", "0", "123"))
+        self.assertEqual((row["Title"], row["BPM"]), ("Titulo editado", "130"))
+        self.assertEqual(row["MissionID1"], ",".join(str(b["m1"]) for b in BARS))
+        songs = json.loads((root / "evidence/songs.json").read_text(encoding="utf-8"))
+        self.assertEqual([(s["Newsong"], s["CutOff"]) for s in songs if s["ID"] == 3001], [(0, "123")])
+
+    def test_explicit_meta_overrides_and_new_rows_get_defaults(self):
+        hdr = {i: c for i, c in enumerate(COLS, 1)}
+        base = {i: v for i, v in enumerate(song_row(3001, "Original", "orig_song").values(), 1)}
+        row = cc.build_song_row_dict(hdr, chart_meta(3001, "X", "orig_song", newsong=1), BARS, base_row=base)
+        self.assertEqual((row[10], row[23], row[8]), ("1", "123", "Ballad"))
+        fresh = cc.build_song_row_dict(hdr, chart_meta(5001, "X", "nuevo"), BARS)
+        self.assertEqual((fresh[8], fresh[9], fresh[10], fresh[23]), ("Dance", "0", "1", "50000"))
+
+
 if __name__ == "__main__":
     unittest.main()

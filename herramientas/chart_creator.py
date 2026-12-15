@@ -920,11 +920,26 @@ def _backup_musictable(server_root: Path, spak_path: Path) -> None:
         shutil.copy2(spak_path, orig)
 
 
+# Columnas que el creador no muestra: (clave en meta, valor para una cancion nueva).
+OPTIONAL_META_COLUMNS = {
+    "Genre": ("genre", "Dance"),
+    "Popularity": ("popularity", 0),
+    "Newsong": ("newsong", 1),
+    "CutOff": ("cutoff", 50000),
+}
+
+
 def build_song_row_dict(
     header: dict[int, str],
     meta: dict,
     bars: list[dict],
+    base_row: dict[int, str] | None = None,
 ) -> dict[int, str]:
+    """Fila de musictable con los datos del chart.
+
+    base_row: la fila original de una cancion que ya esta en el juego. Se parte de ella y solo se
+    reemplazan el chart y los campos del panel; Genre, Popularity, Newsong, CutOff (y cualquier otra
+    columna) se conservan salvo que meta los traiga."""
     col_by_name = {label: col for col, label in header.items()}
     cols_text = serialize_bars_to_columns(bars)
     values = {
@@ -935,15 +950,22 @@ def build_song_row_dict(
         "BPM": f"{float(meta['bpm']):g}",
         "Filename": str(meta["filename"]),
         "SoundSourceSN": str(int(meta["sound_source_sn"])),
-        "Genre": str(meta.get("genre", "Dance") or "Dance"),
-        "Popularity": str(int(meta.get("popularity", 0))),
-        "Newsong": str(int(meta.get("newsong", 1))),
         "Second": str(int(round(float(meta["second"])))),
         "StartDelayTime": f"{float(meta['start_delay']):.3f}".rstrip("0").rstrip(".") or "0",
-        "CutOff": str(int(meta.get("cutoff", 50000))),
         **cols_text,
     }
-    row: dict[int, str] = {}
+    row: dict[int, str] = dict(base_row) if base_row else {}
+    for label, (key, default) in OPTIONAL_META_COLUMNS.items():
+        col = col_by_name.get(label)
+        if meta.get(key) not in (None, ""):
+            raw = str(meta[key]).strip()
+        elif col is not None and str(row.get(col, "")).strip():
+            continue  # valor de la fila original
+        else:
+            raw = str(default)
+        if label != "Genre" and not re.fullmatch(r"-?\d+(\.\d+)?", raw):
+            raise ValueError(f"{label} debe ser numerico: {raw!r}")
+        values[label] = raw
     for label, val in values.items():
         if label in col_by_name:
             row[col_by_name[label]] = val
@@ -975,13 +997,13 @@ def save_chart_to_overlay(
         rows = sylk_rows_aware(mt_txt)
         hdr = rows[0]
 
-    row_dict = build_song_row_dict(hdr, meta, bars)
     sid = int(meta["id"])
-    existing_ids = {int(r[1]) for r in rows[1:] if r.get(1, "").isdecimal()}
+    orig_row = next((r for r in rows[1:] if r.get(1, "").isdecimal() and int(r[1]) == sid), None)
+    row_dict = build_song_row_dict(hdr, meta, bars, base_row=orig_row)
 
     _backup_musictable(server_root, mt_spak)
 
-    if sid not in existing_ids:
+    if orig_row is None:
         if ogg_bytes is None:
             raise ValueError("Para agregar una cancion nueva hace falta el audio OGG.")
         res = mp._apply_ogg_songs_to_overlay(
