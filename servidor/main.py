@@ -44,7 +44,7 @@ from servidor.juego import ranking
 from servidor.juego import shout
 from servidor.juego import wedding
 from servidor.comun.voice_protocol import DEFAULT_VOICE_PORT
-from servidor.juego.voice_chat import VoiceRelayProtocol, VoiceRelayServer
+from servidor.juego.voice_chat import VoiceRelayServer, open_voice_endpoint
 from servidor.juego import fam
 from servidor.gestion import comandos as gm_comandos
 from servidor.gestion.operaciones import Gestion
@@ -1911,8 +1911,13 @@ async def run(args, stop=None):
             implementation.event("listening", address=bind, port=port, scope=scope, build=BUILD, log_bodies=os.environ.get("LOVERITMO_LOG_BODIES") == "1")
         voice_port = config["voice_port"] if config is not None else getattr(args, "voice_port", DEFAULT_VOICE_PORT)
         if args.role != "login" and voice_port:
-            await loop.create_datagram_endpoint(lambda: VoiceRelayProtocol(implementation.voice), local_addr=(bind, voice_port))
-            implementation.event("listening", address=bind, port=voice_port, scope="voice-udp")
+            try:
+                await open_voice_endpoint(loop, implementation.voice, bind, voice_port)
+            except OSError as error:
+                # El chat de voz es opcional: con su puerto ocupado el juego arranca igual, sin voz.
+                implementation.event("voice_disabled", address=bind, port=voice_port, detail=str(error))
+            else:
+                implementation.event("listening", address=bind, port=voice_port, scope="voice-udp")
         serving = asyncio.gather(*(server.serve_forever() for server in servers))
         stopping = asyncio.ensure_future(stop.wait())
         try:

@@ -1,6 +1,8 @@
 """Servidor UDP de chat de voz exclusivo para salas de espera (nunca activo en partida)."""
 import asyncio
 from dataclasses import dataclass
+import socket
+import sys
 import time
 
 from servidor.comun.voice_protocol import (
@@ -202,5 +204,47 @@ class VoiceRelayProtocol(asyncio.DatagramProtocol):
     def datagram_received(self, data, addr):
         self.relay.handle_datagram(data, addr)
 
+    def error_received(self, exc):
+        # Un ICMP de puerto inalcanzable (cliente que cerro sin BYE) no afecta a los demas.
+        pass
+
     def connection_lost(self, exc):
         self.relay.attach(None)
+
+
+SIO_UDP_CONNRESET = 0x9800000C   # _WSAIOW(IOC_VENDOR, 12); socket.ioctl de Python no lo admite
+
+
+def _disable_udp_connreset(sock):
+    import ctypes
+    from ctypes import wintypes
+    ws2 = ctypes.WinDLL("ws2_32", use_last_error=True)
+    ws2.WSAIoctl.argtypes = [ctypes.c_size_t, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                             wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p, ctypes.c_void_p]
+    ws2.WSAIoctl.restype = ctypes.c_int
+    off, returned = wintypes.BOOL(False), wintypes.DWORD(0)
+    if ws2.WSAIoctl(sock.fileno(), SIO_UDP_CONNRESET, ctypes.byref(off), ctypes.sizeof(off), None, 0,
+                    ctypes.byref(returned), None, None) != 0:
+        raise OSError(ctypes.get_last_error(), "No se pudo desactivar SIO_UDP_CONNRESET en el socket de voz")
+
+
+def voice_socket(host, port):
+    """Socket UDP del relay. En Windows, enviar a un puerto cerrado hace que el siguiente recvfrom falle con
+    WSAECONNRESET y el bucle proactor de asyncio deja de leer para siempre: el chat de voz moria para todos en
+    cuanto un cliente cerraba sin BYE. Con SIO_UDP_CONNRESET apagado el socket ignora esos avisos."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        if sys.platform == "win32":
+            _disable_udp_connreset(sock)
+        sock.bind((host, port))
+        sock.setblocking(False)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+async def open_voice_endpoint(loop, relay, host, port):
+    """Abre el relay de voz en (host, port) y devuelve su transporte."""
+    transport, _ = await loop.create_datagram_endpoint(lambda: VoiceRelayProtocol(relay), sock=voice_socket(host, port))
+    return transport

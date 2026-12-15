@@ -31,7 +31,7 @@ from servidor.comun.voice_protocol import (
     unpack_packet,
 )
 from servidor.juego.rooms import RoomRegistry, Seat
-from servidor.juego.voice_chat import VoiceRelayProtocol, VoiceRelayServer
+from servidor.juego.voice_chat import VoiceRelayProtocol, VoiceRelayServer, open_voice_endpoint
 from cliente.voice_overlay import DOCK_LOGICAL_RECT, map_logical_rect
 
 
@@ -263,6 +263,36 @@ class VoiceRelayRoomGatingTests(unittest.TestCase):
             finally:
                 c1.close()
                 c2.close()
+                relay.close()
+
+        asyncio.run(run_loop())
+
+    def test_relay_keeps_receiving_after_a_client_closes_its_port(self):
+        # Un cliente que cierra sin BYE devuelve ICMP de puerto inalcanzable al siguiente STATE. En Windows
+        # eso paraba la lectura del socket para siempre y nadie mas podia hablar hasta reiniciar el servidor.
+        async def run_loop():
+            server = _FakeGameServer()
+            relay = VoiceRelayServer(server)
+            loop = asyncio.get_running_loop()
+            transport = await open_voice_endpoint(loop, relay, "127.0.0.1", 0)
+            port = transport.get_extra_info("sockname")[1]
+            seen = []
+            handle = relay.handle_datagram
+            relay.handle_datagram = lambda data, addr: (seen.append(addr), handle(data, addr))
+            gone = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            later = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                gone.sendto(pack_hello(7, FLAG_MIC_ON | FLAG_SPK_ON, 1), ("127.0.0.1", port))
+                await asyncio.sleep(0.1)
+                gone.close()
+                relay.notify_room()
+                await asyncio.sleep(0.2)
+                for seq in range(3):
+                    later.sendto(pack_hello(8, FLAG_MIC_ON | FLAG_SPK_ON, seq), ("127.0.0.1", port))
+                    await asyncio.sleep(0.1)
+                self.assertEqual(len(seen), 4)
+            finally:
+                later.close()
                 relay.close()
 
         asyncio.run(run_loop())
