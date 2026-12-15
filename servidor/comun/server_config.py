@@ -27,6 +27,7 @@ DEFAULTS = {
     "login_port": 16101,
     "game_port": 16102,
     "bkg_port": 16180,
+    "voice_port": 16105,
     "accounts_database": "data/accounts.sqlite",
     "characters_database": "data/characters.sqlite",
     "allow_registration": False,
@@ -89,6 +90,7 @@ ENVIRONMENT = (
     ("LR_PUERTO_LOGIN", "login_port", int),
     ("LR_PUERTO_JUEGO", "game_port", int),
     ("LR_PUERTO_CANJE", "canje_port", int),
+    ("LR_PUERTO_VOZ", "voice_port", int),
     ("LR_AUTH", "auth", str),
     ("LR_PASE_JUEGO", "enenos_game", str),
     ("LR_PORTERO_URL", "enenos_portero_url", str),
@@ -217,6 +219,10 @@ def validate(raw, environ=None):
             raise ValueError("panel_port (LR_PUERTO_PANEL) debe ser distinto de los demas puertos")
     elif type(config["panel_port"]) is not int:
         raise ValueError("panel_port (LR_PUERTO_PANEL): 0 (cerrada) o un puerto entre 1024 y 65535")
+    if config["voice_port"] != 0:
+        _integer(config["voice_port"], "voice_port (LR_PUERTO_VOZ)", 1024, 65535)
+    elif type(config["voice_port"]) is not int:
+        raise ValueError("voice_port (LR_PUERTO_VOZ): 0 (desactivado) o un puerto entre 1024 y 65535")
     if not isinstance(config["panel_address"], str):
         raise ValueError("panel_address (LR_PANEL_ESCUCHA): una IPv4")
     config["panel_address"] = (_address(config["panel_address"], "panel_address (LR_PANEL_ESCUCHA)")

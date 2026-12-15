@@ -24,7 +24,7 @@ if (-not (Test-Path -LiteralPath $ClientRoot)) {
 }
 Get-CimInstance Win32_Process -Filter "Name = 'LoveRitmo.exe'" | Where-Object { $_.ExecutablePath -eq $labExe } | ForEach-Object { Stop-Process -Id $_.ProcessId }
 & (Join-Path $PSScriptRoot 'activate_audio_overlay.ps1') -GameRoot $GameRoot -ClientRoot $ClientRoot
-& $python (Join-Path $PSScriptRoot 'apply_lab_patch.py') (Join-Path $GameRoot 'LoveRitmo.exe') $labExe --server-ip $ServerIp
+& $python (Join-Path $PSScriptRoot 'apply_lab_patch.py') (Join-Path $GameRoot 'LoveRitmo.exe') $labExe --server-ip $ServerIp --server-port $LoginPort
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el ejecutable para ese servidor.' }
 
 # El cliente de laboratorio entra con login directo: solo envia el ID de NetSetup.ini, sin clave.
@@ -118,5 +118,6 @@ if ((Get-LabFileSha256 -LiteralPath $labExe) -ne $manifest.patched_sha256) { thr
 $process = Start-Process -FilePath $labExe -WorkingDirectory $ClientRoot -PassThru
 # XIGNCODE queda desactivado en el parche del ejecutable (apply_lab_patch.py): no hay alerta que aceptar.
 & (Join-Path $PSScriptRoot 'start_diagnostics.ps1') -ClientProcessId $process.Id -ClientRoot $ClientRoot
+& (Join-Path $PSScriptRoot 'start_voice_overlay.ps1') -ClientProcessId $process.Id -ClientRoot $ClientRoot -ServerIp $ServerIp
 & $python (Join-Path $PSScriptRoot 'display_adapter.py') --pid $process.Id --client-root $ClientRoot
 [PSCustomObject]@{ProcessId=$process.Id;Server="${ServerIp}:$LoginPort";Scope='Servidor privado remoto'} | ConvertTo-Json

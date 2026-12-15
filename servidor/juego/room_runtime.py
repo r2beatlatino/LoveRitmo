@@ -128,9 +128,10 @@ class RoomSession:
         self.song_id = 2124 if 2124 in self.songs else next(iter(self.songs), None)
         self.seed = secrets.randbelow(0x7ffffffe) + 1
         self.started = False
+        from servidor.comun.protocol import normalize_room_password
         self.room_mode = mode
         self.room_name = room_name.split(b"\0", 1)[0][:19]
-        self.password = password
+        self.password = normalize_room_password(password)
         self.theme_id = theme_id
         self.mode = mode
         self.request = None
@@ -1579,20 +1580,21 @@ class RoomSession:
 
     def room_info(self):
         from servidor.comun.protocol import encode_room_info
-        return encode_room_info(1, self.room_name, self.room_mode, self.password, self.theme_id, map_id=self.power_sn)
+        return encode_room_info(1, self.room_name, int(any(self.password)), self.password, self.theme_id, map_id=self.power_sn)
 
     def update_room(self, body):
         # Emisores 0x0053289a, 0x00535ac1 y 0x005371fd: selector 2,
-        # nombre fijo20, modo1, clave8 y tema4. No es CREATE_ROOM variable.
+        # nombre fijo20, privado(0/1), clave8 y tema4. No es CREATE_ROOM variable.
+        from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, normalize_room_password
         if len(body) != 34 or body[0] != 2:
             raise ValueError("Edicion de sala: se esperan selector 2 y 34 bytes")
         name = body[1:21].split(b"\0", 1)[0]
-        if not name or len(name) > 19 or body[21] != self.room_mode:
-            raise ValueError("Nombre vacio/largo o cambio de modo fuera de GAMEINFO")
+        if not name or len(name) > 19 or body[21] not in (0, 1):
+            raise ValueError("Nombre vacio/largo o estado de contraseña invalido")
         if self.started:
             raise ValueError("No se puede editar la sala durante la partida")
         self.room_name = name
-        self.password = body[22:30]
+        self.password = bytes(CREATE_ROOM_PASSWORD_SIZE) if body[21] == 0 else normalize_room_password(body[22:30])
         self.theme_id = struct.unpack_from("<I", body, 30)[0]
         return self.room_info()
 

@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import json
 import os
+import random
 import struct
 import sys
 import tempfile
@@ -517,8 +518,10 @@ class LobbyTests(ServerTestCase):
         self.assertEqual(packets[2][1], b"\x00")
         # Solicitud de amistad por nombre (sin distinguir mayusculas) y aceptacion.
         await alice.send(517, name("roberto"))
-        self.assertEqual(await alice.receive(), (518, struct.pack("<BIB", 1, self.bob, 0)))
-        self.assertEqual(await bob.receive(), (519, struct.pack("<I", self.alice) + name("Alicia") + b"\x00"))
+        # El ultimo byte es el icono del otro (0 chico, 1 chica), que antes era siempre 0.
+        self.assertEqual(await alice.receive(),
+                         (518, struct.pack("<BIB", 1, self.bob, self.server.account_gender(self.bob))))
+        self.assertEqual(await bob.receive(), (519, struct.pack("<I", self.alice) + name("Alicia") + bytes((self.server.account_gender(self.alice),))))
         await alice.send(517, name("Roberto"))
         self.assertEqual((await alice.receive())[1][0], 4)       # ya solicitado
         await alice.send(517, name("Nadie"))
@@ -532,6 +535,12 @@ class LobbyTests(ServerTestCase):
         packets = dict(await drain(alice))
         self.assertEqual(packets[505][0], 1)
         self.assertEqual(struct.unpack_from("<I", packets[505], 1 + 41)[0], 3)
+        # El icono de la fila sale del sexo del amigo (0 chico, 1 chica): antes iba un 0 fijo y la lista
+        # entera salia con cara de chico.
+        from servidor.juego import messenger as _msn
+        self.assertEqual((_msn.ICON_MALE, _msn.ICON_FEMALE), (0, 1))
+        self.assertEqual(_msn.encode_user_lists([(7, b"X", 3, 1)])[0][1 + 24], 1)
+        self.assertEqual(packets[505][1 + 24], self.server.account_gender(self.bob))
         self.assertEqual(packets[506], struct.pack("<I", self.bob))
         await drain(bob)
         # Susurro: el remitente siempre es el personaje real, aunque el paquete diga otro.
@@ -563,12 +572,12 @@ class LobbyTests(ServerTestCase):
         await bob.send(516, struct.pack("<I", self.alice))
         self.assertEqual(await alice.receive(), (507, struct.pack("<I", self.bob)))
         await bob.send(566, name("Alicia"))
-        self.assertEqual(await bob.receive(), (567, struct.pack("<BI", 1, self.alice) + name("Alicia") + b"\x00"))
+        self.assertEqual(await bob.receive(), (567, struct.pack("<BI", 1, self.alice) + name("Alicia") + bytes((self.server.account_gender(self.alice),))))
         await drain(alice)
         await alice.send(536, name("Alicia") + b"\x01" + name("Roberto") + bytes(4) + bytes((len(text),)) + text)
         self.assertEqual(await alice.receive(), (537, b"\x02"))
         await bob.send(564, b"")
-        self.assertEqual(await bob.receive(), (565, b"\x01" + struct.pack("<I", self.alice) + name("Alicia") + b"\x00"))
+        self.assertEqual(await bob.receive(), (565, b"\x01" + struct.pack("<I", self.alice) + name("Alicia") + bytes((self.server.account_gender(self.alice),))))
         await bob.send(568, name("Alicia"))
         self.assertEqual(await bob.receive(), (569, b"\x01" + name("Alicia")))
         alice.close()
@@ -1334,6 +1343,8 @@ class RoomTests(LobbyTests):
         # Prueba aislada del generador: 10 000 eventos, siempre en [10, 29], aparecen los 20 valores, y ninguno
         # se aleja de la media esperada (500 por valor) mas de lo razonable para una uniforme.
         session = self.mucho_beat_session()
+        # Semilla fija: sin ella, la prueba de chi cuadrado a p = 0.001 falla por azar 1 de cada 1000 veces.
+        session.rng = random.Random(20261214)
         counts = {}
         for _ in range(10000):
             gained = session.bpp_add_beat(0, 4, 1)
@@ -2114,6 +2125,21 @@ class RoomTests(LobbyTests):
         self.assertEqual(self.server.characters.profile(bob_account)["experience"], experience + 100)
         self.assertEqual(room.session.humans[1]["experience"], experience + 100)
         await drain(alice)
+        # Caja de ropa aleatoria (kind = 8): llega por correo como caja aleatoria y el jugador puede abrirla.
+        room.lucky.rng = mock.Mock(
+            random=lambda: 0.5,
+            choice=lambda seq: lucky_box.KIND_ITEM if seq == lucky_box.NORMAL_KINDS else 233,
+        )
+        await room.deliver(room.members(), [room.lucky.appear()])
+        self.assertEqual(await bob.receive(), (2005, bytes((1, 0, 3, 8))))
+        await bob.send(2004, b"\x03")
+        await bob.send(2004, b"\x04\x03")
+        bob_packets = await drain(bob)
+        self.assertIn(526, [cmd for cmd, _ in bob_packets])
+        self.assertIn((2005, b"\x04\x01"), bob_packets)
+        await drain(alice)
+        inbox = self.server.mail.inbox(bob_account)
+        self.assertEqual((inbox[-1]["item_kind"], inbox[-1]["item_sn"]), (8, 233))
         # Una caja sin abrir se va al empezar la partida.
         await room.deliver(room.members(), [room.lucky.appear()])
         await drain(bob)
@@ -2588,6 +2614,75 @@ class RoomTests(LobbyTests):
         self.assertEqual(await drain(alice), [])
         alice.close()
 
+    async def test_room_password_set_change_remove_and_slots(self):
+        # 1. Crear sala sin clave: el byte de privacidad (+25) en el 39 va en 0 y los slots en 2 (no ceros).
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        await bob.send(91, b"")
+        await drain(bob)
+        await alice.send(25, create_room_body(name=b"Sala Mixta", mode=3))
+        created = await drain_until(alice, lambda batch: any(pid == 39 for pid, _ in batch))
+        info0 = next(body for pid, body in created if pid == 39)
+        self.assertEqual(info0[25], 0)
+        self.assertEqual(info0[26:34], bytes(8))
+        self.assertEqual(info0[38:54], bytes([2] * 16))
+        await drain(bob)
+
+        # 2. Cerrar el puesto 5, luego poner contraseña por 38 -> el 39 conserva slots (3 en el 5) y deja seguir abriendo/cerrando.
+        await alice.send(87, bytes((5, 0, 3)))
+        await drain(alice)
+        await drain(bob)
+
+        pw1 = b"clave1\0\0"
+        await alice.send(38, bytes((2,)) + b"Con Clave".ljust(20, b"\0") + bytes((1,)) + pw1 + struct.pack("<I", 0))
+        pkts1 = await drain_until(alice, lambda batch: any(pid == 39 for pid, _ in batch))
+        info1 = next(body for pid, body in pkts1 if pid == 39)
+        self.assertEqual(info1[25], 1)
+        self.assertEqual(info1[26:34], pw1)
+        self.assertEqual(info1[38:46], bytes((2, 2, 2, 2, 2, 3, 2, 2)))
+        self.assertEqual(info1[46:54], bytes([2] * 8))
+
+        lobby1 = [body for pid, body in await drain_until(bob, lambda b: any(pid == 96 for pid, _ in b)) if pid == 96][-1]
+        self.assertEqual(lobby1[5], 1)
+
+        # Con contraseña puesta, aun se pueden cerrar otros puestos y reabrir el 5.
+        await alice.send(87, bytes((6, 0, 3)))
+        await alice.send(87, bytes((5, 0, 2)))
+        slot_updates = await drain(alice)
+        self.assertIn((88, bytes((6, 0, 3))), slot_updates)
+        self.assertIn((88, bytes((5, 0, 2))), slot_updates)
+
+        # Sin clave no entra Roberto.
+        await drain(bob)
+        await bob.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        joined_fail1 = await drain_until(bob, lambda b: any(pid == 29 for pid, _ in b))
+        self.assertIn((29, bytes((4,))), joined_fail1)
+
+        # 3. Cambiar contraseña: la vieja deja de servir y entra la nueva.
+        pw2 = b"nueva2\0\0"
+        await alice.send(38, bytes((2,)) + b"Nueva Clave".ljust(20, b"\0") + bytes((1,)) + pw2 + struct.pack("<I", 0))
+        pkts2 = await drain_until(alice, lambda batch: any(pid == 39 for pid, _ in batch))
+        info2 = next(body for pid, body in pkts2 if pid == 39)
+        self.assertEqual((info2[25], info2[26:34], info2[38:46]), (1, pw2, bytes((2, 2, 2, 2, 2, 2, 3, 2))))
+        await drain(bob)
+        await bob.send(TEST_JOIN, struct.pack("<I", 1) + pw1)
+        joined_fail2 = await drain_until(bob, lambda b: any(pid == 29 for pid, _ in b))
+        self.assertIn((29, bytes((4,))), joined_fail2)
+
+        # 4. Quitar contraseña (byte 21 = 0): limpia la clave, pone byte 25 = 0 en 39, quita candado del lobby y deja entrar sin clave.
+        await alice.send(38, bytes((2,)) + b"Sin Clave".ljust(20, b"\0") + bytes((0,)) + bytes(8) + struct.pack("<I", 0))
+        pkts3 = await drain_until(alice, lambda batch: any(pid == 39 for pid, _ in batch))
+        info3 = next(body for pid, body in pkts3 if pid == 39)
+        self.assertEqual((info3[25], info3[26:34], info3[38:46]), (0, bytes(8), bytes((2, 2, 2, 2, 2, 2, 3, 2))))
+        lobby3 = [body for pid, body in await drain_until(bob, lambda b: any(pid == 96 for pid, _ in b)) if pid == 96][-1]
+        self.assertEqual(lobby3[5], 0)
+
+        await bob.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        joined = await drain_until(bob, lambda batch: any(pid == 29 for pid, _ in batch))
+        self.assertIn((29, bytes((1,))), joined)
+        alice.close()
+        bob.close()
+
     async def test_room_detail_from_the_lobby_list(self):
         # 196 <I sala> -> 197: cabecera de 49 bytes y dos listas de jugadores de 24 bytes.
         alice = await self.enter("alice", "secret1", "Alicia")
@@ -2658,6 +2753,40 @@ class RoomTests(LobbyTests):
         self.assertEqual((used[2][0], struct.unpack("<5I", used[2][1])[3]), (136, 28))
         await alice.send(184, struct.pack("<I", 34))           # ya no queda: falla en silencio
         self.assertEqual(await drain(alice), [(185, struct.pack("<IB", 34, 0))])
+        alice.close()
+        bob.close()
+
+    async def test_sp_hearts_and_room_use_do_not_vanish(self):
+        """Los "SP_Corazon xN" (336..338) y el gasto desde la sala (1504) tambien suman corazones:
+        antes los primeros no estaban en HEART_PACKS y el 1504 consumia el objeto sin dar nada."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        from servidor.juego import shop
+        profile = self.server.characters.profile(self.alice)
+        profile["hearts"], profile["cash"] = 0, 4000
+        self.server.characters.update_profile(profile, self.alice)
+        entry = lambda sn, name: {f"8:{sn}": dict(kind=8, sn=sn, name=name, sell=True, condition="Default",
+                                                  currency="Cash", dates="NoneDateType", prices=[800, 0, 0, 0],
+                                                  server_sn=sn, avatar_class="Common", gender="1",
+                                                  max_quantity=0, minimum_level=0)}
+        comprar = lambda sn, name: shop.buy(self.server.characters, entry(sn, name),
+                                            shop.REQUEST.pack(3, 8, sn, 1, 0, 0), self.alice)
+        reply, detail = comprar(337, "SP_Corazon x50")
+        self.assertEqual((reply[0], detail["result"]), (1, "comprado"))
+        await alice.send(184, struct.pack("<I", 337))
+        self.assertEqual((await drain(alice))[0], (185, struct.pack("<IB", 337, 1)))
+        self.assertEqual(self.server.characters.profile(self.alice)["hearts"], 50)
+        reply, detail = comprar(34, "Corazon x10")
+        self.assertEqual(detail["result"], "comprado")
+        await alice.send(1504, struct.pack("<I", 34))
+        saldos = [body for pid, body in await drain(alice) if pid == 136]
+        self.assertEqual(self.server.characters.profile(self.alice)["hearts"], 60)
+        self.assertEqual(struct.unpack("<5I", saldos[0])[3], 60)
+        self.assertEqual([body for pid, body in await drain(bob) if pid == 1505], [])   # ese SN cerraria su cliente
+        # 37 "Corazon" a secas: sin numero en el nombre, se le pusieron 50 por el precio (igual que el x50).
+        self.assertEqual(detail["result"], comprar(37, "Corazon")[1]["result"])
+        await alice.send(184, struct.pack("<I", 37))
+        self.assertEqual((await drain(alice))[0], (185, struct.pack("<IB", 37, 1)))
+        self.assertEqual(self.server.characters.profile(self.alice)["hearts"], 110)
         alice.close()
         bob.close()
 
@@ -2864,6 +2993,105 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    async def test_fam_skin_purchase_inventory_and_equip(self):
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        fams = self.server.fams
+        skin_item = lambda sn, **extra: dict(dict(
+            kind=12, sn=sn, name="Skin Fam", sell=True, condition="Default", currency="Cash",
+            dates="A|B|C", prices=[400, 800, 1600, 4800], server_sn=sn, avatar_class="Common",
+            gender="1", max_quantity=1, minimum_level=0,
+        ), **extra)
+        self.server.item_prices = {
+            "12:1": skin_item(1, condition="Basic", prices=[100, 100, 100, 100]),
+            "12:17": skin_item(17, condition="SoldOut"),
+            "12:20": skin_item(20, prices=[300, 600, 1200, 3600]),
+            "12:21": skin_item(21),
+        }
+        for acc, cash in ((self.alice, 2000), (self.bob, 2000)):
+            prof = self.server.characters.profile(acc)
+            prof["cash"] = cash
+            self.server.characters.update_profile(prof, acc)
+
+        buy = lambda sn, duration=1: struct.pack("<BBIBBI", 3, 12, sn, duration, 0, 0)
+        # Sin Fam no puede comprar skins de Fam.
+        await alice.send(104, buy(21, 1))
+        self.assertEqual((await drain(alice))[0][1][0], 2)
+
+        # Crea Fam con Alicia de lider y Roberto como miembro.
+        with fams.connection:
+            fam_id = fams.connection.execute(
+                "INSERT INTO fams (name, upper_name, master, created) VALUES (?, ?, ?, ?)",
+                (b"Estrellas", b"ESTRELLAS", self.alice, 1000.0),
+            ).lastrowid
+            fams.connection.execute(
+                "INSERT INTO fam_members (account, fam, class, joined) VALUES (?, ?, ?, ?)",
+                (self.alice, fam_id, 1, 1000.0),
+            )
+            fams.connection.execute(
+                "INSERT INTO fam_members (account, fam, class, joined) VALUES (?, ?, ?, ?)",
+                (self.bob, fam_id, 5, 1000.0),
+            )
+
+        # Un miembro normal no puede comprar skins ni cambiar el skin de la Fam.
+        await bob.send(104, buy(21, 1))
+        self.assertEqual((await drain(bob))[0][1][0], 2)
+        await bob.send(470, b"\x10" + struct.pack("<II", 1, 1))
+        self.assertEqual((await drain(bob))[0][1], b"\x10\x00")
+
+        # El lider compra el skin 21 por 1 dia (400 Cash); 105 debe devolver kind=12 y table_sn=21.
+        await alice.send(104, buy(21, 1))
+        reply = (await drain(alice))[0]
+        self.assertEqual(reply[0], 105)
+        result, kind, uid, sn, table_sn = struct.unpack_from("<BBIII", reply[1])
+        self.assertEqual((result, kind, sn, table_sn), (1, 12, 21, 21))
+        self.assertGreaterEqual(uid, 2)
+        self.assertEqual(self.server.characters.profile(self.alice)["cash"], 1600)
+
+        # Duplicado, basico, agotado o duracion invalida se rechazan.
+        for sn_bad, dur_bad in ((21, 1), (1, 1), (17, 1), (20, 4)):
+            await alice.send(104, buy(sn_bad, dur_bad))
+            self.assertEqual((await drain(alice))[0][1][0], 2, (sn_bad, dur_bad))
+
+        # 470/0xf lista el basico (1) y el comprado (21) con cantidad=1, estado=2 y cierre [0xf, 1, 0].
+        await alice.send(470, b"\x0f")
+        pages = await drain(alice)
+        self.assertEqual([body[:3] for _, body in pages], [b"\x0f\x01\x02", b"\x0f\x01\x00"])
+        self.assertEqual(struct.unpack_from("<II", pages[0][1], 3), (1, 1))
+        self.assertEqual(struct.unpack_from("<II", pages[0][1], 3 + 29), (uid, 21))
+        self.assertEqual(struct.unpack_from("<BBI", pages[0][1], 3 + 29 + 16), (2, 2, 1))
+
+        # No puede equipar uno no comprado (20).
+        await alice.send(470, b"\x10" + struct.pack("<II", 20, 99))
+        self.assertEqual((await drain(alice))[0][1], b"\x10\x00")
+
+        # Equipa el skin 21: responde 471/0x10 = 1 y empuja 471/1 (res=3) con skin=21 a la Fam conectada.
+        await alice.send(470, b"\x10" + struct.pack("<II", 21, uid))
+        alice_pkts = await drain(alice)
+        bob_pkts = await drain(bob)
+        self.assertEqual(alice_pkts[0], (471, struct.pack("<BBI", 0x10, 1, 0)))
+        self.assertEqual((alice_pkts[1][0], alice_pkts[1][1][:2], struct.unpack_from("<I", alice_pkts[1][1], 955)[0]), (471, b"\x01\x03", 21))
+        self.assertEqual((bob_pkts[0][0], bob_pkts[0][1][:2], struct.unpack_from("<I", bob_pkts[0][1], 955)[0]), (471, b"\x01\x03", 21))
+
+        # Cuando caduca el skin equipado, vuelve al basico (1) y se puede volver a comprar.
+        with fams.connection:
+            fams.connection.execute("UPDATE fam_items SET expires = 1 WHERE uid = ?", (uid,))
+        self.assertEqual(fams.fam_of(self.alice)["skin"], 1)
+        await alice.send(470, b"\x0f")
+        exp_pages = await drain(alice)
+        self.assertEqual([body[:3] for _, body in exp_pages], [b"\x0f\x01\x01", b"\x0f\x01\x00"])
+        await alice.send(104, buy(21, 2))
+        self.assertEqual((await drain(alice))[0][1][0], 1)
+
+        # Al disolver se limpian los skins de la Fam.
+        with fams.connection:
+            fams.connection.execute("DELETE FROM fam_members WHERE account = ?", (self.bob,))
+        await alice.send(421, b"")
+        await drain(alice)
+        self.assertEqual(fams.connection.execute("SELECT COUNT(*) FROM fam_items").fetchone()[0], 0)
+        alice.close()
+        bob.close()
+
     async def test_dressing_room_toggle_is_answered(self):
         # Sin la respuesta 2010 la sala se queda bloqueada y no se puede ni salir.
         alice = await self.enter("alice", "secret1", "Alicia")
@@ -2873,6 +3101,109 @@ class RoomTests(LobbyTests):
         await alice.send(2009, request)
         self.assertEqual(await drain(alice), [(2010, request)])
         alice.close()
+
+    def _sin_tablas_del_juego(self):
+        """Ropa, cuerpos y tienda salen de la instalacion del juego (LR_TABLAS o data/). Sin ellas (la CI de
+        GitHub) no hay prendas que probar y el servidor no reconoce el cuerpo: la prueba se salta."""
+        from servidor.comun.rutas import tabla
+        if not (tabla("avatar-items.json").is_file() and tabla("shop-items.json").is_file()):
+            self.skipTest("sin las tablas del juego (avatar-items.json y shop-items.json)")
+
+    async def test_minishop_preview_equip_and_unowned_fallback(self):
+        self._sin_tablas_del_juego()
+        from servidor.juego import shop, shop_catalog
+        from servidor.juego.avatar_inventory import encode_minishop_equip, equipped_extra
+
+        self.server.item_prices = shop_catalog.catalog()
+        f2_app = (11788, 11468, 1564, 6159, 10461)
+        alice = await self.enter("alice", "secret1", "Alicia", appearance=f2_app)
+        bob = await self.enter("bob_2", "secret2", "Roberto", appearance=f2_app)
+        await drain(alice)
+        await drain(bob)
+
+        profile = self.server.characters.profile(self.alice)
+        profile["cash"] = 50000
+        profile["beat"] = 500000
+        self.server.characters.update_profile(profile, self.alice)
+
+        # Elige un top F2 comprable (distinto al puesto, mismo cuerpo Form_01_Female que f2_app), set (9:608) y acc (7:110).
+        top_entry = next(
+            entry for entry in self.server.item_prices.values()
+            if entry["kind"] == 1 and entry["avatar_class"] == "Form_01_Female"
+            and entry["part"] == "Tunic" and entry["sell"] and entry["sn"] != f2_app[2]
+            and entry["currency"] == "Cash"
+        )
+        new_top = top_entry["sn"]
+        await alice.send(104, shop.REQUEST.pack(3, 1, new_top, 4, 0, 0))
+        buy_top = await drain(alice)
+        self.assertEqual(buy_top[0][0], 105)
+        self.assertEqual(buy_top[0][1][0], 1)
+        await alice.send(104, shop.REQUEST.pack(3, 9, 608, 4, 0, 0))
+        buy_set = await drain(alice)
+        self.assertEqual((buy_set[0][0], buy_set[0][1][0]), (105, 1))
+        await alice.send(104, shop.REQUEST.pack(3, 7, 110, 4, 0, 0))
+        buy_acc = await drain(alice)
+        self.assertEqual((buy_acc[0][0], buy_acc[0][1][0]), (105, 1))
+
+        await alice.send(25, create_room_body())
+        create_reply = await drain(alice)
+        room_id, = struct.unpack_from("<H", next(body for cmd, body in create_reply if cmd == 26), 1)
+        await bob.send(TEST_JOIN, struct.pack("<I", room_id) + bytes(8))
+        await drain(bob)
+        await drain(alice)
+
+        # Vista previa (selector 2, 248 bytes): se reenvia a la sala si corresponde a la propia cuenta.
+        head, face, _top, bottom, shoes = f2_app
+        preview = (
+            struct.pack("<10I", 0, 2, self.alice, 4, face, head, new_top, bottom, shoes, 608)
+            + struct.pack("<52I", 110, *([0xFFFFFFFF] * 51))
+        )
+        await alice.send(2009, preview)
+        self.assertIn((2010, preview), await drain(alice))
+        self.assertIn((2010, preview), await drain(bob))
+
+        # No permite suplantar la cuenta de otro jugador en vista previa.
+        spoofed_preview = (
+            struct.pack("<10I", 0, 2, self.bob, 4, face, head, new_top, bottom, shoes, 0xFFFFFFFF)
+            + struct.pack("<52I", *([0xFFFFFFFF] * 52))
+        )
+        await alice.send(2009, spoofed_preview)
+        self.assertEqual(await drain(bob), [])
+
+        # Equipar desde Mini tienda (selector 3): orden <cara, cabeza, torso, pantalon, zapatos> + set + acc.
+        equip_req = encode_minishop_equip(self.alice, [head, face, new_top, bottom, shoes], 608, [110])
+        await alice.send(2009, equip_req)
+        self.assertIn((2010, equip_req), await drain(alice))
+        self.assertIn((2010, equip_req), await drain(bob))
+        self.assertEqual(self.server.characters.current_appearance(self.alice), [head, face, new_top, bottom, shoes])
+        self.assertEqual(equipped_extra(self.server.characters, self.alice), (608, [110]))
+
+        # Un tercer jugador que entra a la sala recibe el atuendo actualizado en el paquete 34.
+        self.accounts.create("carla", "secret3")
+        carla = await self.enter("carla", "secret3", "Carla", appearance=f2_app)
+        await drain(carla)
+        await carla.send(TEST_JOIN, struct.pack("<I", room_id) + bytes(8))
+        carla_packets = await drain(carla)
+        alice_34 = next(body for cmd, body in carla_packets if cmd == 34 and struct.unpack_from("<I", body, 0)[0] == self.alice)
+        self.assertEqual(struct.unpack_from("<6I", alice_34, 109), (head, face, new_top, bottom, shoes, 608))
+        self.assertEqual(alice_34[164], 1)
+        self.assertEqual(struct.unpack_from("<I", alice_34, 165)[0], 110)
+
+        # Intentar equipar una prenda no poseida conserva la ropa real guardada y responde 2010 seguro.
+        unowned = next(
+            entry["sn"] for entry in self.server.item_prices.values()
+            if entry["kind"] == 1 and entry["avatar_class"] == "Form_01_Female"
+            and entry["part"] == "Tunic" and entry["sn"] not in (f2_app[2], new_top)
+        )
+        bad_req = encode_minishop_equip(self.alice, [head, face, unowned, bottom, shoes], 0xFFFFFFFF, [])
+        await alice.send(2009, bad_req)
+        self.assertIn((2010, equip_req), await drain(alice))
+        self.assertIn((2010, equip_req), await drain(bob))
+        self.assertEqual(self.server.characters.current_appearance(self.alice), [head, face, new_top, bottom, shoes])
+
+        alice.close()
+        bob.close()
+        carla.close()
 
     async def test_community_and_invite_player_lists(self):
         alice = await self.enter("alice", "secret1", "Alicia")
@@ -2940,9 +3271,26 @@ class RoomTests(LobbyTests):
         await alice.send(196, struct.pack("<I", 1))
         detail = (await drain_until(alice, lambda p: len(p) >= 1))[0][1]
         self.assertEqual((detail[49 + 24], detail[49 + 24 + 1 + 4:49 + 24 + 1 + 11]), (1, b"Roberto"))
-        # El dueño no puede pasar a mirar (alguien tiene que llevar la sala): rechazo solo para el.
+        # El dueño tambien puede pasar a mirar conservando el rango de dueño (y volver a jugar).
+        await alice.send(36, b"")
+        alice_watch = (37, bytes((1, 0, 0, 1, 1)))
+        self.assertEqual((await drain_until(alice, lambda p: len(p) >= 1), await drain_until(bob, lambda p: len(p) >= 1)), ([alice_watch], [alice_watch]))
+        self.assertEqual((room.master, room.master_group, room.master_seat().account), (1, 1, self.alice))
+        await alice.send(36, b"")
+        alice_play = (37, bytes((1, 1, 1, 0, 0)))
+        self.assertEqual((await drain_until(alice, lambda p: len(p) >= 1), await drain_until(bob, lambda p: len(p) >= 1)), ([alice_play], [alice_play]))
+        self.assertEqual((room.master, room.master_group), (0, 0))
+        # Si todos los puestos de observador estan cerrados/ocupados, entonces si devuelve rechazo (WAITROOM_NOSLOT).
+        for wslot in range(1, 8):
+            await alice.send(87, bytes((wslot, 1, 3)))
+        await drain_until(alice, lambda b: sum(1 for pid, _ in b if pid == 88) >= 7)
+        await drain(bob)
         await alice.send(36, b"")
         self.assertEqual((await drain_until(alice, lambda p: len(p) >= 1), await drain(bob)), ([(37, bytes(5))], []))
+        for wslot in range(1, 8):
+            await alice.send(87, bytes((wslot, 1, 2)))
+        await drain_until(alice, lambda b: sum(1 for pid, _ in b if pid == 88) >= 7)
+        await drain(bob)
         # 175 sub 2 del dueño: devuelve a Roberto a jugar.
         await alice.send(175, bytes((2, 0, 1)))
         back = (37, bytes((1, 0, 1, 1, 0)))
@@ -2950,6 +3298,96 @@ class RoomTests(LobbyTests):
         self.assertEqual((sorted(room.seats), room.watchers, sorted(room.session.humans)), ([0, 1], {}, [0, 1]))
         alice.close()
         bob.close()
+
+    async def test_solo_master_can_toggle_watcher_and_manage_room(self):
+        alice = await self.enter("alice", "secret1", "Alicia")
+        await alice.send(25, create_room_body())
+        await drain(alice)
+        room = self.server.rooms.room_of(self.alice)
+
+        # Dueño solo en sala pulsa "Ver juego" (36) -> pasa a observador (0, 1) y sigue mandando en la sala.
+        await alice.send(36, b"")
+        self.assertEqual(await alice.receive(), (37, bytes((1, 0, 0, 0, 1))))
+        self.assertEqual((room.master, room.master_group, sorted(room.seats), sorted(room.watchers)), (0, 1, [], [0]))
+
+        # Aun como dueño observador, puede abrir/cerrar puestos (87) y editar sala (38).
+        await alice.send(87, bytes((3, 0, 3)))
+        self.assertEqual(await alice.receive(), (88, bytes((3, 0, 3))))
+        # Sin nadie en pista ni bots, empezar (42) se rechaza limpiamente con 43 <02> sin colgar la sala.
+        await alice.send(42, b"")
+        self.assertEqual(await alice.receive(), (43, b"\x02"))
+        # Vuelve a jugador (36) -> puesto (0, 0).
+        await alice.send(36, b"")
+        self.assertEqual(await alice.receive(), (37, bytes((1, 0, 1, 0, 0))))
+        self.assertEqual((room.master, room.master_group, sorted(room.seats), room.watchers), (0, 0, [0], {}))
+        alice.close()
+
+    async def test_watcher_slots_close_open_and_gameplay_sync(self):
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        self.accounts.create("carol", "secret3")
+        carol = await self.enter("carol", "secret3", "Carolina")
+        await carol.send(91, b"")
+        await drain(carol)
+        await alice.send(25, create_room_body())
+        await drain(alice)
+        await bob.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        await drain(bob)
+        await drain(alice)
+
+        # El dueño cierra todos los puestos de observador excepto el 2: Roberto pasa justo al puesto 2.
+        for wslot in (0, 1, 3, 4, 5, 6, 7):
+            await alice.send(87, bytes((wslot, 1, 3)))
+        slot_pkts = await drain_until(alice, lambda batch: sum(1 for pid, _ in batch if pid == 88) >= 7)
+        self.assertIn((88, bytes((0, 1, 3))), slot_pkts)
+        await drain(bob)
+
+        await bob.send(36, b"")
+        moved = (37, bytes((1, 1, 0, 2, 1)))
+        self.assertEqual(await drain_until(bob, lambda p: len(p) >= 1), [moved])
+        self.assertEqual(await drain_until(alice, lambda p: len(p) >= 1), [moved])
+
+        # El dueño no puede cerrar un puesto de observador ocupado (2), y si cierra el ultimo libre tampoco queda hueco.
+        await alice.send(87, bytes((2, 1, 3)))
+        self.assertEqual(await drain(alice), [])
+        room = self.server.rooms.room_of(self.alice)
+        self.assertIsNone(room.free_watcher_slot())
+
+        # Si todos los puestos de jugador se cierran y no quedan observadores abiertos, Carolina recibe sala llena (5).
+        for pslot in range(1, 8):
+            await alice.send(87, bytes((pslot, 0, 3)))
+        await drain_until(alice, lambda batch: sum(1 for pid, _ in batch if pid == 88) >= 7)
+        await carol.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        joined_full = await drain_until(carol, lambda b: any(pid == 29 for pid, _ in b))
+        self.assertIn((29, bytes((5,))), joined_full)
+
+        # El dueño vuelve a abrir el observador 0 -> ahora Carolina puede entrar como observadora en el 0 (39 conserva slots).
+        await alice.send(87, bytes((0, 1, 2)))
+        self.assertEqual(await drain_until(alice, lambda p: len(p) >= 1), [(88, bytes((0, 1, 2)))])
+        await drain(carol)
+        await carol.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        carol_join = await drain_until(carol, lambda b: any(pid == 39 for pid, _ in b))
+        self.assertIn((29, bytes((1,))), carol_join)
+        info = next(body for pid, body in carol_join if pid == 39)
+        self.assertEqual(info[46:54], bytes((2, 3, 2, 3, 3, 3, 3, 3)))  # observadores 0 y 2 abiertos, resto cerrados
+
+        # Al iniciar la partida, quien observa recibe arranque y acuses de carga/escenario (70, 201, 89, 45, 749).
+        await drain(bob)
+        await alice.send(42, b"")
+        await drain_until(bob, lambda b: any(pid == 44 for pid, _ in b))
+        for req_id, req_body, resp_id in (
+            (70, b"", 71),
+            (201, b"", 202),
+            (89, b"", 90),
+            (45, bytes(4), 46),
+            (749, b"\x02\x05\x01", 750),
+        ):
+            await bob.send(req_id, req_body)
+            resp = await bob.receive()
+            self.assertEqual(resp[0], resp_id, req_id)
+        alice.close()
+        bob.close()
+        carol.close()
 
     async def test_horoscope_event_shop_and_superpower(self):
         alice = await self.enter("alice", "secret1", "Alicia")
@@ -3114,6 +3552,74 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    async def test_power_item_of_a_pile_helps_the_whole_room_and_couple_exp_stays_the_same(self):
+        self._sin_tablas_del_juego()
+        from servidor.juego import couple, rewards
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        self.server.couples.propose(self.alice, self.bob)
+        self.server.couples.answer(self.bob, self.alice, True)
+        with self.server.characters.connection:
+            self.server.characters.connection.execute(
+                "INSERT INTO character_shop_items (uid, account, item_type, item_sn, duration, expires, purchased, price, currency, quantity) "
+                "VALUES (4100001, ?, 8, 246, 1, 0, 0, 80, 'cash', 3), "
+                "(4100002, ?, 8, 351, 1, 0, 0, 60, 'cash', 1)",
+                (self.alice, self.bob),
+            )
+        await alice.send(25, create_room_body(mode=1))
+        await drain(alice)
+        await bob.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        await drain(bob)
+        await drain(alice)
+        room = self.server.rooms.get(1)
+        # Activar 246 (Super doble poder) de una pila de 3: descuenta 1 unidad (quedan 2) y difunde 1505.
+        await alice.send(1504, struct.pack("<I", 246))
+        alice_pkts = await drain(alice)
+        self.assertIn(24, [cmd for cmd, _ in alice_pkts])
+        self.assertIn((128, b"\x01\x00"), alice_pkts)
+        self.assertIn((1505, struct.pack("<BIII", 1, self.alice, 246, 0)), alice_pkts)
+        self.assertEqual(await bob.receive(), (1505, struct.pack("<BIII", 1, self.alice, 246, 0)))
+        qty_246 = self.server.characters.connection.execute(
+            "SELECT quantity FROM character_shop_items WHERE uid = 4100001"
+        ).fetchone()[0]
+        self.assertEqual(qty_246, 2)
+        # La sala solo lleva un superpoder por cancion: el 351 de Roberto no entra ni se gasta.
+        await bob.send(1504, struct.pack("<I", 351))
+        bob_pkts = await drain_until(bob, lambda batch: any(cmd == 1505 for cmd, _ in batch))
+        self.assertIn((1505, b"\x00"), bob_pkts)
+        self.assertEqual(self.server.characters.connection.execute(
+            "SELECT quantity FROM character_shop_items WHERE uid = 4100002").fetchone()[0], 1)
+        await drain(alice)
+        # Cancion por encima de MIN_REWARD_S: los dos ganan el doble de EXP y Beat; la pareja, lo de siempre.
+        base_exp, base_beat = rewards.song_rewards(10000, rank=1, humans=2)
+        bob_base_exp, bob_base_beat = rewards.song_rewards(5000, rank=2, humans=2)
+        await alice.send(42, b"")
+        await drain(alice)
+        await drain(bob)
+        room.session.started_at = room.session.started_at - (rewards.MIN_REWARD_S + 5.0)
+        await alice.send(72, struct.pack("<I", 10000) + bytes(14))
+        await bob.send(72, struct.pack("<I", 5000) + bytes(14))
+        await drain(alice)
+        await drain(bob)
+        exp_before = self.server.characters.profile(self.alice)["experience"]
+        beat_before = self.server.characters.profile(self.alice)["beat"]
+        couple_before = self.server.couples.couple_of(self.alice)["exp"]
+        await alice.send(80, b"")
+        await bob.send(80, b"")
+        pkts = await drain_until(alice, lambda batch: any(cmd == 273 for cmd, _ in batch))
+        result_pkt = next(body for cmd, body in pkts if cmd == 81)
+        # La Exp del superpoder va aparte (29): el cliente suma las dos.
+        for record, (exp, beat) in ((27, (base_exp, base_beat)), (27 + 78, (bob_base_exp, bob_base_beat))):
+            self.assertEqual(struct.unpack_from("<hh", result_pkt, record + 5), (exp, beat * 2))
+            self.assertEqual(struct.unpack_from("<III", result_pkt, record + 25), (beat, exp, 0))
+        self.assertEqual(self.server.characters.profile(self.alice)["experience"], exp_before + base_exp * 2)
+        self.assertEqual(self.server.characters.profile(self.alice)["beat"], beat_before + base_beat * 2)
+        expected_couple_gain = couple.EXP_PER_GAME + couple.EXP_SONG_FACTOR * (base_exp + bob_base_exp)
+        self.assertEqual(self.server.couples.couple_of(self.alice)["exp"], couple_before + expected_couple_gain)
+        self.assertEqual(room.session.power_sn, 0)
+        alice.close()
+        bob.close()
+
     async def test_vip_room_theme_persists_in_room_info_and_lobby_list(self):
         with self.server.characters.connection:
             self.server.characters.connection.execute(
@@ -3265,6 +3771,74 @@ class CreationAndShopTests(unittest.TestCase):
                 store.create(name.ljust(20, b"\0")[:20] + bytes(20), 1)
         store.create("Aliçia".encode("cp1252").ljust(20, b"\0") + bytes(20), 1)
 
+    def test_rejected_purchase_keeps_the_discount_coupon(self):
+        # Sin saldo para pagar ni con el descuento, la compra falla y el cupon sigue ahi: antes se borraba
+        # antes de cobrar y el return dentro de la transaccion la confirmaba igual.
+        from servidor.juego import avatar_inventory, shop
+        from servidor.juego.characters import CharacterStore
+        store = CharacterStore(":memory:")
+        self.addCleanup(store.close)
+        store.create(b"Alicia".ljust(20, b"\0") + struct.pack("<5I", 1, 2, 3, 4, 5), 1)
+        item = lambda kind, sn, currency: dict(kind=kind, sn=sn, name="x", sell=True, condition="Default", currency=currency,
+                                               dates="ALL", prices=[1000, 2, 3, 1000], server_sn=sn, avatar_class="Common",
+                                               gender="1", max_quantity=0, minimum_level=0)
+        prices = {"7:50": item(7, 50, "GMoney"),
+                  "15:12": dict(item(15, 12, "Cash"), discount_rate=50, price_type="AllPrice", condition_type=[],
+                                class_type="Common", buy_date_type="ALL", item_filters=[])}
+        with store.connection:
+            store.connection.execute("INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                     (3000100, 1, 15, 12, 4, 0, 0, 0, "regalo", 1))
+        coupons = lambda: store.connection.execute("SELECT uid FROM character_shop_items WHERE item_type=15").fetchall()
+        request = shop.REQUEST.pack(2, 7, 50, 1, 15, 3000100)
+        # Sin las tablas del juego (la CI) no hay ropa basica por cuerpo: la ropa inicial no cuenta aqui.
+        with mock.patch.object(avatar_inventory, "owned_body_forms", lambda *_args: {"Form_00_Male"}), \
+                mock.patch.object(avatar_inventory, "body_starter_items", lambda *_args: []):
+            _reply, detail = shop.buy(store, prices, request, 1)
+            self.assertEqual(detail["result"], "saldo_insuficiente")
+            self.assertEqual(coupons(), [(3000100,)])
+            with store.connection:
+                store.connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (1)")
+                store.connection.execute("UPDATE character_settings SET beat=500 WHERE account=1")
+            _reply, detail = shop.buy(store, prices, request, 1)
+        self.assertEqual(detail["result"], "comprado", detail)
+        self.assertEqual(detail["price"], 500)
+        self.assertEqual(coupons(), [])
+        self.assertEqual(store.profile(1)["beat"], 0)
+
+    def test_minishop_preview_only_relays_items_that_exist(self):
+        # La vista previa (2009 sel 2) se reenvia a toda la sala: con un SN que no esta en las tablas, el
+        # cliente de los demas lo buscaria fuera de su PARAM. Se descarta.
+        from servidor.juego import avatar_inventory, shop_catalog
+        clothing = {str(sn): {} for sn in (1, 2, 3, 4, 5)}
+        shop_items = {"9:608": {}, "7:110": {}}
+        preview = lambda parts, whole_set=0xFFFFFFFF, accessories=(): (
+            struct.pack("<10I", 0, 2, 1, 4, *parts, whole_set)
+            + struct.pack("<52I", *accessories, *([0xFFFFFFFF] * (52 - len(accessories)))))
+        with mock.patch.object(avatar_inventory, "avatar_items", lambda: clothing), \
+                mock.patch.object(shop_catalog, "catalog", lambda: shop_items):
+            problem = avatar_inventory.minishop_preview_problem
+            self.assertIsNone(problem(preview((1, 2, 3, 4, 5), 608, (110,))))
+            self.assertEqual(problem(preview((1, 2, 3, 4, 99999))), "prenda_desconocida")
+            self.assertEqual(problem(preview((1, 2, 3, 4, 5), 77777)), "set_desconocido")
+            self.assertEqual(problem(preview((1, 2, 3, 4, 5), accessories=(0x41414141,))), "accesorio_desconocido")
+            self.assertEqual(problem(preview((1, 2, 3, 4, 5))[:247]), "tamano")
+            bad_form = bytearray(preview((1, 2, 3, 4, 5)))
+            bad_form[12:16] = struct.pack("<I", 0)
+            self.assertEqual(problem(bytes(bad_form)), "cuerpo")
+
+    def test_granted_experience_never_lowers_a_level_set_by_hand(self):
+        # Asistencia y correo suman experiencia con grant_experience: un nivel puesto por el GM no baja.
+        from servidor.juego.characters import CharacterStore
+        from servidor.juego.rewards import grant_experience, level_for_experience
+        store = CharacterStore(":memory:")
+        self.addCleanup(store.close)
+        store.create(b"Alicia".ljust(20, b"\0") + bytes(20), 1)
+        store.set_level(40, 1)
+        grant_experience(store, 1, 100)
+        self.assertEqual(store.level(1), 40)
+        grant_experience(store, 1, 10 ** 9)
+        self.assertEqual(store.level(1), min(99, max(40, level_for_experience(10 ** 9 + 100))))
+
     def test_name_lookup_sees_new_and_renamed_characters(self):
         from servidor.juego.characters import CharacterStore
         store = CharacterStore(":memory:")
@@ -3292,6 +3866,26 @@ class CreationAndShopTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             store.complete(b"\x01" + struct.pack("<I", 777777), 1)
         self.assertEqual(store.ids(1), (3,))
+
+    def test_purchased_inventory_and_equipped_extra_skip_out_of_catalog_items(self):
+        from unittest.mock import patch
+        from servidor.juego.avatar_inventory import SET_ITEM, equipped_extra, purchased_inventory
+        from servidor.juego.characters import CharacterStore
+
+        store = CharacterStore(":memory:")
+        self.addCleanup(store.connection.close)
+        store.create(b"Alicia".ljust(20, b"\0") + struct.pack("<5I", 1, 2, 3, 4, 5), 1)
+        with store.connection:
+            store.connection.execute("INSERT INTO character_shop_items VALUES (3000001, 1, 9, 608, 4, 0, 0, 0, 'cash', 1)")
+            store.connection.execute("INSERT INTO character_shop_items VALUES (3000002, 1, 9, 999999, 4, 0, 0, 0, 'cash', 1)")
+            store.connection.execute("INSERT INTO character_equipment_extra VALUES (1, 1000001, 3000002, ?)", (b"",))
+
+        fake_cat = {"9:608": {"kind": 9, "sn": 608}}
+        with patch("servidor.juego.shop_catalog.catalog", return_value=fake_cat):
+            [pkt] = purchased_inventory(store, 9, 1)
+            self.assertEqual(pkt[0], 1)
+            self.assertEqual(SET_ITEM.unpack_from(pkt, 1)[:2], (3000001, 608))
+            self.assertEqual(equipped_extra(store, 1), (0xffffffff, []))
 
 
 class RankingTests(unittest.TestCase):
@@ -3331,6 +3925,24 @@ class RankingTests(unittest.TestCase):
         self.assertEqual(self.rankings.find(bytes((0,)) + b"Nadie".ljust(20, b"\0")), [(236, bytes((0, 0, 0)))])
         self.assertEqual(self.rankings.top(bytes((0x20,))), [(286, bytes((0x20, 0)))])   # sin foto de la semana pasada
         self.assertEqual(self.rankings.top(bytes((4,)))[0][1][:2], bytes((4, 1)))
+
+    def test_sex_follows_the_body_class_for_every_form(self):
+        """El rostro del ranking es el u8 sexo (1 chico, 2 chica; otro valor deja el icono sin
+        inicializar, analisis/paquetes/ranking.md). Tiene que salir del cuerpo, sea cual sea: con ropa
+        que el catalogo local no reconoce, character_form() devuelve None y antes salian todos chicos."""
+        from servidor.juego import avatar_inventory
+        catalogo = {str(100 + index * 10 + slot): {"part": part, "class": form, "gender": form.rsplit("_", 1)[1]}
+                    for index, form in enumerate(avatar_inventory.AVATAR_FORMS)
+                    for slot, part in enumerate(avatar_inventory.SLOT_PARTS)}
+        with mock.patch.object(avatar_inventory, "avatar_items", lambda: catalogo):
+            for index, form in enumerate(avatar_inventory.AVATAR_FORMS):
+                account = 10 + index
+                prendas = [100 + index * 10 + slot for slot in range(len(avatar_inventory.SLOT_PARTS))]
+                self.store.create(b"Cuerpo".ljust(20, b"\0") + struct.pack("<5I", *prendas), account)
+                self.assertEqual(self.rankings.sex(account), 2 if form.endswith("Female") else 1, form)
+            # Sin ningun dato de la ropa se manda 1, nunca 0 (0 deja el rostro sin inicializar).
+            self.store.create(b"Rara".ljust(20, b"\0") + struct.pack("<5I", 999991, 999992, 999993, 999994, 999995), 30)
+            self.assertEqual(self.rankings.sex(30), 1)
 
     def test_last_week_snapshot_and_previous_rank(self):
         now = [1_700_000_000.0]
@@ -3656,8 +4268,12 @@ class ShoutTests(unittest.TestCase):
         profile.update(hearts=100)
         self.store.update_profile(profile, 1)
         mine, everyone, detail = self.shouts.paid(1, b"Alicia", bytes((4, 2, 0, 0, 2)) + b"hi")
-        self.assertEqual((mine[0], everyone[1][21:25], detail["price"]), ((561, b"\x01"), bytes((2, 0, 0, 2)), 24))
-        self.assertEqual(self.store.profile(1)["hearts"], 76)
+        self.assertEqual((mine[0], everyone[1][21:25], detail["price"]), ((561, b"\x01"), bytes((2, 0, 0, 2)), 3))
+        self.assertEqual(self.store.profile(1)["hearts"], 97)
+        server_msg = "¡Feliz día, niño y canción!".encode("cp1252")
+        m2, ev2, d2 = self.shouts.paid(1, b"Alicia", bytes((4, 1, 6, 0, len(server_msg))) + server_msg)
+        self.assertEqual((m2[0], d2["price"], ev2[1][25:]), ((561, b"\x01"), 11, server_msg))
+        self.assertEqual(self.store.profile(1)["hearts"], 86)
         self.assertEqual(self.shouts.paid(1, b"Alicia", bytes((3, 1, 10, 0, 2)) + b"hi")[0], [(561, b"\x08")])   # categoria > 9
         long = b"y" * 200
         self.assertEqual(len(self.shout.encode_broadcast(b"A", 1, 0, 0, long)), 1 + 20 + 4 + 120)
@@ -4231,7 +4847,9 @@ def game_catalog():
     for sn, part in zip((11788, 11468, 1564, 6159, 10461), SLOT_PARTS):
         add(1, sn, avatar_class="Form_01_Female", gender="Female", part=part)
     wear("Form_01_Female", ((9, 608), (7, 110), (7, 3226)))
-    for table in (boxes._BODY_REWARDS, boxes._EXTRA_BODY_ITEMS, boxes._GOLDEN_WINGS, boxes._HALLOWEEN_EXTRAS,
+    for box_sn, pools in boxes._HALLOWEEN_CUSTOM_POOLS.items():
+        wear(boxes._HALLOWEEN_BODIES[box_sn], (item for pool in pools for item in pool))
+    for table in (boxes._BODY_REWARDS, boxes._EXTRA_BODY_ITEMS, boxes._GOLDEN_WINGS,
                   boxes._DEMON_EXTRAS, boxes._ANGEL_EXTRAS, boxes._ANIMAL_POLO_1, boxes._ANIMAL_POLO_2,
                   boxes._MEME_SHIRTS, boxes._DISFRAZ_SETS, boxes._CARNIVAL_LUXURY):
         for form, items in table.items():
@@ -4266,6 +4884,20 @@ def game_catalog():
         add(8, sn, dates="A|B|C")
     for sn in range(1, 1434):
         add(8, sn)
+    # El resto de premios de cualquier tabla de cajas (Starbox, globos, pareja, cupones): los que ya tienen cuerpo
+    # arriba lo conservan (add no pisa); los demas quedan como comunes a todos los cuerpos.
+    def walk(value):
+        if isinstance(value, dict):
+            for inner in value.values():
+                yield from walk(inner)
+        elif isinstance(value, (tuple, list)):
+            if len(value) >= 2 and value[0] in (1, 7, 9, 11, 15) and isinstance(value[1], int):
+                yield value[0], value[1]
+            for inner in value:
+                yield from walk(inner)
+    for name in dir(boxes):
+        for kind, sn in walk(getattr(boxes, name)):
+            add(kind, sn, dates="ALL", part="Tunic" if kind == 1 else "")
     avatar = {str(e["sn"]): {"part": e["part"], "class": e["avatar_class"], "gender": e["gender"]}
               for e in cat.values() if e["kind"] == 1}
     return cat, avatar, basics
@@ -4557,13 +5189,13 @@ class XmasBoxTests(ServerTestCase):
 
         # Compra un rostro temporal de F2_Timida (11468) como en el inventario real y lo borra con 127 CS_ITEM_DELETE.
         await alice.send(104, shop.REQUEST.pack(3, 1, 11468, 3, 0, 0))
-        buy_packets = await drain(alice)
-        self.assertEqual(buy_packets[0][0], 105)
-        deleted_uid = struct.unpack_from("<I", buy_packets[0][1], 2)[0]
+        buy_packets = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        buy_105 = next(b for c, b in buy_packets if c == 105)
+        deleted_uid = struct.unpack_from("<I", buy_105, 2)[0]
 
         await alice.send(shop.CS_ITEM_DELETE, struct.pack("<BI", 1, deleted_uid))
-        del_packets = await drain(alice)
-        self.assertEqual(del_packets, [(shop.SC_ITEM_DELETE, struct.pack("<BBBI", 1, 1, 1, deleted_uid))])
+        del_packets = await drain_until(alice, lambda pkts: any(cmd == shop.SC_ITEM_DELETE for cmd, _ in pkts))
+        self.assertIn((shop.SC_ITEM_DELETE, struct.pack("<BBBI", 1, 1, 1, deleted_uid)), del_packets)
         alice.close()
 
         # Al volver a entrar, el inventario (17) no debe volver a traer ese uid borrado.
@@ -4574,7 +5206,7 @@ class XmasBoxTests(ServerTestCase):
         await relog.send(5, b"alice\0")
         self.assertEqual(await relog.receive(), (6, b"\x01\x01\x00"))
         await relog.send(15, b"")
-        relog_packets = await drain(relog)
+        relog_packets = await drain_until(relog, lambda pkts: any(cmd == 17 for cmd, _ in pkts))
         inv17 = next(body for cmd, body in relog_packets if cmd == 17)
         count = inv17[0]
         from servidor.juego.avatar_inventory import EVENT_ITEM
@@ -4906,7 +5538,8 @@ class XmasBoxTests(ServerTestCase):
 
         # Las 4 Starbox (247..250) rechazan Cash (precio 0) y se compran con Stars (payment=5).
         await alice.send(104, shop.REQUEST.pack(3, 8, 250, 1, 0, 0))
-        self.assertEqual((await drain(alice))[0][1][0], shop.NOBUY)
+        reject_pkts = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        self.assertEqual(next(b for c, b in reject_pkts if c == 105)[0], shop.NOBUY)
 
         # Lo que el cliente original marca agotado no se vende (Yoshi lo habilito en su tabla local, que no va al repo).
         comprables = [sn for sn in (247, 248, 249, 250, 418, 911, 995, 996, 997, 998, 999, 1000, 1283, 1287, 1326)
@@ -4917,22 +5550,34 @@ class XmasBoxTests(ServerTestCase):
                 continue  # agotado en el cliente original (Yoshi lo habilito en su tabla local, que no va al repo)
             payment = 5 if entry.get("heart") == "Star" else (3 if entry["currency"] == "Cash" else 2)
             await alice.send(104, shop.REQUEST.pack(payment, 8, sn, 1, 0, 0))
-            buy_pkts = await drain(alice)
-            self.assertEqual(buy_pkts[0][1][0], shop.OK, f"Fallo al comprar 8:{sn}")
+            buy_pkts = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+            self.assertEqual(next(b for c, b in buy_pkts if c == 105)[0], shop.OK, f"Fallo al comprar 8:{sn}")
         self.assertEqual(self.server.characters.profile(self.alice)["points"], 500 - (9 + 15 + 25 + 20))
 
         for sn in comprables:
             await alice.send(184, struct.pack("<I", sn))
-            use_pkts = await drain(alice)
+            use_pkts = await drain_until(alice, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
             use_reply = next(body for cmd, body in use_pkts if cmd == 185)
             self.assertEqual(struct.unpack_from("<IBB", use_reply, 0), (sn, 1, 1))
             mail_notice = next(body for cmd, body in use_pkts if cmd == mail.SC_MSN_MAIL)
             mail_id = struct.unpack_from("<Q", mail_notice, 0)[0]
 
             await alice.send(138, struct.pack("<QI", mail_id, 0))
-            take_pkts = await drain(alice)
+            take_pkts = await drain_until(alice, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
             take_reply = next(body for cmd, body in take_pkts if cmd == 139)
             self.assertEqual(take_reply[0], mail.TAKEN, f"Fallo al cobrar premio de 8:{sn}")
+
+        # Cajas habilitadas en la tienda aunque la tabla base traiga SoldOut (435, 460, 762, 995..1000, 1288, 1326).
+        for sn in (435, 460, 762, 995, 996, 997, 998, 999, 1000, 1288, 1326):
+            entry = cat[f"8:{sn}"]
+            payment = 3 if entry["currency"] == "Cash" else 2
+            await alice.send(104, shop.REQUEST.pack(payment, 8, sn, 1, 0, 0))
+            buy_hidden = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+            self.assertEqual(next(b for c, b in buy_hidden if c == 105)[0], shop.OK, f"Fallo al comprar caja 8:{sn}")
+            await alice.send(184, struct.pack("<I", sn))
+            use_pkts = await drain_until(alice, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
+            use_reply = next(body for cmd, body in use_pkts if cmd == 185)
+            self.assertEqual(struct.unpack_from("<IBB", use_reply, 0), (sn, 1, 1))
 
         # Premios fieles a cada caja tematica.
         rng = random.Random(42)
@@ -4951,6 +5596,8 @@ class XmasBoxTests(ServerTestCase):
             self.assertTrue(rk == 8 and 940 <= rsn <= 944)
 
         # Verifica que todas las cajas registradas en SHOP_BOX_KINDS arrojan premios cobrables en correo.
+        self.assertTrue(self.server.couples.propose(self.alice, self.bob))
+        self.assertTrue(self.server.couples.answer(self.bob, self.alice, True))
         for sn in sorted(random_boxes.SHOP_BOX_KINDS):
             for form in random_boxes._ALL_FORMS:
                 if not random_boxes.has_rewards(sn, cat, form):
@@ -5100,6 +5747,441 @@ class XmasBoxTests(ServerTestCase):
         with mock.patch.object(self.server.attendance.rng, "choice", return_value=("exp", 500)):
             self.server.attendance.stamp_exchange(self.alice, b"\x03\x01")
         self.assertEqual(store.level(self.alice), 50)
+
+
+class RealTablesBoxTests(ServerTestCase):
+    """Cajas, cuerpos y Starbox con las tablas DEL JUEGO (data/avatar-items.json y data/shop-items.json), que salen
+    de la instalacion. En GitHub y en la imagen de Docker no estan: ahi se saltan, como las que necesitan el exe.
+    Las de XmasBoxTests usan un catalogo de prueba (game_catalog) y corren siempre."""
+
+    async def asyncSetUp(self):
+        from servidor.juego import avatar_inventory, shop_catalog
+        for cached in (shop_catalog.catalog, avatar_inventory.avatar_items, avatar_inventory.basic_body_clothing):
+            cached.cache_clear()
+        datos = Path(__file__).resolve().parents[1] / "data"
+        if not ((datos / "avatar-items.json").is_file() and (datos / "shop-items.json").is_file() and shop_catalog.current()):
+            self.skipTest("sin las tablas del juego en data/ (avatar-items.json y shop-items.json version {})".format(shop_catalog.VERSION))
+        await super().asyncSetUp()
+
+    def _catalogo_real(self):
+        from servidor.juego import shop, shop_catalog
+        path = Path(__file__).resolve().parents[1] / "data" / "shop-items.json"
+        if not path.is_file() or not shop_catalog.current():
+            self.skipTest("sin data/shop-items.json version {} (sale de la instalacion del juego)".format(shop_catalog.VERSION))
+        return shop.load_prices(path)
+
+    enter = XmasBoxTests.enter
+
+    async def test_adult_buys_adolescent_body_sends_2006_and_allows_body_clothing(self):
+        from servidor.juego import shop
+
+        self.server.item_prices = self._catalogo_real()
+        alice = await self.enter("alice", "secret1", "Alicia", appearance=(7, 6, 624, 199, 13))
+        await drain(alice)
+        profile = self.server.characters.profile(self.alice)
+        profile["beat"] = 50000
+        profile["cash"] = 50000
+        self.server.characters.update_profile(profile, self.alice)
+
+        # Al comprar F)Cuerpo Adolescente (8:5), el servidor debe mandar 5 paquetes 2006 (dur=0, qty=4) antes de 105 y nunca 17.
+        await alice.send(104, shop.REQUEST.pack(2, 8, 5, 1, 0, 0))
+        buy_packets = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        cmds = [cmd for cmd, _ in buy_packets]
+        self.assertNotIn(17, cmds)
+        idx_105 = cmds.index(105)
+        reward_packets = [(i, body) for i, (cmd, body) in enumerate(buy_packets) if cmd == 2006]
+        self.assertEqual(len(reward_packets), 5)
+        self.assertTrue(all(i < idx_105 for i, _ in reward_packets))
+
+        starter_uids = []
+        starter_sns = []
+        for _, body in reward_packets:
+            self.assertEqual(len(body), 39)
+            kind_box, kind, uid, sn, selected, duration = struct.unpack_from("<BBIIBB", body, 0)
+            qty = struct.unpack_from("<I", body, 35)[0]
+            self.assertEqual((kind_box, kind, selected, duration, qty), (1, 1, 0, 0, 4))
+            starter_uids.append(uid)
+            starter_sns.append(sn)
+        self.assertEqual(starter_sns, [2, 1, 5, 3, 4])
+
+        reply_105 = buy_packets[idx_105][1]
+        res_105, kind_105, body_uid, out_sn = struct.unpack_from("<BBII", reply_105, 0)
+        self.assertEqual((res_105, kind_105, out_sn), (1, 8, 5))
+
+        # Con el segundo cuerpo comprado ya debe permitir ropa de Form_01_Female (1:1), seguir bloqueando Form_02_Female (1:161) y hombre (1:24 / 8:2).
+        await alice.send(104, shop.REQUEST.pack(2, 1, 1, 4, 0, 0))
+        f2_buy = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        self.assertEqual(struct.unpack_from("<BBII", f2_buy[0][1], 0)[:4], (1, 1, struct.unpack_from("<I", f2_buy[0][1], 2)[0], 1))
+
+        for payment, kind, sn in ((3, 1, 161), (2, 1, 24), (2, 8, 2)):
+            await alice.send(104, shop.REQUEST.pack(payment, kind, sn, 4 if kind == 1 else 1, 0, 0))
+            rejected = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+            self.assertEqual(rejected[0][0], 105)
+            self.assertEqual(rejected[0][1][0], shop.NOBUY)
+
+        # Equipar el cuerpo adolescente (8:5) junto con sus 5 prendas iniciales por 109 -> 110 (1).
+        await alice.send(109, struct.pack("<7I", body_uid, *starter_uids, 0xFFFFFFFF) + bytes(9))
+        self.assertIn((110, b"\x01"), await drain_until(alice, lambda pkts: any(cmd == 110 for cmd, _ in pkts)))
+        alice.close()
+
+    async def test_adult_male_buys_adolescent_male_sends_2006_and_equips(self):
+        from servidor.juego import shop
+
+        self.server.item_prices = self._catalogo_real()
+        bob = await self.enter("bob_2", "secret2", "Roberto", appearance=(20, 19, 23, 21, 22))
+        await drain(bob)
+        profile = self.server.characters.profile(self.bob)
+        profile["beat"] = 50000
+        self.server.characters.update_profile(profile, self.bob)
+
+        await bob.send(104, shop.REQUEST.pack(2, 8, 2, 1, 0, 0))
+        buy_packets = await drain_until(bob, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        cmds = [cmd for cmd, _ in buy_packets]
+        self.assertNotIn(17, cmds)
+        idx_105 = cmds.index(105)
+        reward_packets = [(i, body) for i, (cmd, body) in enumerate(buy_packets) if cmd == 2006]
+        self.assertEqual(len(reward_packets), 5)
+        self.assertTrue(all(i < idx_105 for i, _ in reward_packets))
+
+        starter_uids = []
+        starter_sns = []
+        for _, body in reward_packets:
+            kind_box, kind, uid, sn, selected, duration = struct.unpack_from("<BBIIBB", body, 0)
+            qty = struct.unpack_from("<I", body, 35)[0]
+            self.assertEqual((kind_box, kind, selected, duration, qty), (1, 1, 0, 0, 1))
+            starter_uids.append(uid)
+            starter_sns.append(sn)
+        self.assertEqual(starter_sns, [25, 24, 598, 28, 31])
+
+        body_uid = struct.unpack_from("<I", buy_packets[idx_105][1], 2)[0]
+        await bob.send(109, struct.pack("<7I", body_uid, *starter_uids, 0xFFFFFFFF) + bytes(9))
+        self.assertIn((110, b"\x01"), await drain_until(bob, lambda pkts: any(cmd == 110 for cmd, _ in pkts)))
+        bob.close()
+
+    async def test_halloween_boxes_items_durations_and_jackpots(self):
+        import random
+        from servidor.juego import mail, random_boxes, shop
+
+        cat = self._catalogo_real()
+        self.server.item_prices = cat
+        self.server.mail.prices = cat
+
+        male_cases = (
+            (1321, "Form_00_Male", b"Caja de halloween M1", set(random_boxes._HALLOWEEN_M1_COMMON), set(random_boxes._HALLOWEEN_M1_JACKPOT)),
+            (1322, "Form_01_Male", b"Caja de halloween M2", set(random_boxes._HALLOWEEN_M2_COMMON), set(random_boxes._HALLOWEEN_M2_JACKPOT)),
+            (1323, "Form_02_Male", b"Caja de halloween M3", set(random_boxes._HALLOWEEN_M3_COMMON), set(random_boxes._HALLOWEEN_M3_JACKPOT)),
+            (1324, "Form_03_Male", b"Caja de halloween M4", set(random_boxes._HALLOWEEN_M4_COMMON), set(random_boxes._HALLOWEEN_M4_JACKPOT)),
+        )
+        female_cases = (
+            (
+                1325,
+                "Form_00_Female",
+                b"Caja de halloween F1",
+                {(1, 6297), (1, 6298), (9, 416), (9, 417), (1, 6299), (7, 1892)},
+                {(7, 3038), (7, 3046)},
+            ),
+            (
+                1326,
+                "Form_01_Female",
+                b"Caja de halloween F2",
+                {
+                    (7, 738), (7, 739), (7, 1354), (7, 2165), (7, 2164),
+                    (7, 2161), (7, 2157), (7, 2163), (7, 2162), (7, 3791),
+                    (7, 3779), (7, 3793), (1, 2930), (9, 113), (9, 419),
+                },
+                {(7, 3039), (7, 3047)},
+            ),
+            (
+                1327,
+                "Form_02_Female",
+                b"Caja de halloween F3",
+                {
+                    (9, 282), (9, 421), (9, 114), (7, 2166), (7, 2167), (7, 2168),
+                    (7, 2170), (7, 2169), (1, 4535), (9, 277), (1, 4443), (1, 4444),
+                },
+                {(7, 3040), (7, 3048)},
+            ),
+            (
+                1328,
+                "Form_03_Female",
+                b"Caja de halloween F4",
+                {
+                    (9, 422), (1, 6313), (7, 1355), (7, 1901),
+                    (7, 2175), (7, 2174), (7, 2171),
+                },
+                {(7, 3041), (7, 3049), (7, 3819), (7, 3827)},
+            ),
+        )
+
+        # Verifica que M1..M4 incluyan los 3 pares raros esperados y 25+ items de octubre donde corresponda.
+        self.assertEqual({len(c[3]) for c in male_cases}, {43, 8, 25})
+        for _, _, _, _, m_jackpot in male_cases:
+            self.assertEqual(len(m_jackpot), 6)
+
+        rng = random.Random(42)
+        for box_sn, form_name, _, expected_common, expected_jackpots in male_cases + female_cases:
+            item_counts = {}
+            common_durations = set()
+            jackpot_durations = set()
+            for _ in range(10000):
+                rk, rsn, rdur = random_boxes.roll_shop_box(box_sn, cat=cat, form=form_name, rng=rng)
+                key_item = (rk, rsn)
+                item_counts[key_item] = item_counts.get(key_item, 0) + 1
+                if key_item in expected_jackpots:
+                    jackpot_durations.add(rdur)
+                else:
+                    common_durations.add(rdur)
+
+            self.assertEqual(set(item_counts), expected_common | expected_jackpots)
+            self.assertEqual(common_durations, {1, 2, 3, 4})
+            self.assertEqual(jackpot_durations, {4})
+            self.assertTrue(all(item_counts[j] > 0 for j in expected_jackpots))
+            self.assertLess(max(item_counts[j] for j in expected_jackpots), min(item_counts[c] for c in expected_common))
+
+        # Flujo completo: comprar, usar y reclamar F1..F4 (Alice) y M1..M4 (Bob).
+        alice = await self.enter("alice", "secret1", "Alicia", appearance=(11788, 11468, 1564, 6159, 10461))
+        bob = await self.enter("bob_2", "secret2", "Roberto", appearance=(20, 19, 23, 21, 22))
+        await drain(alice)
+        await drain(bob)
+        for acct in (self.alice, self.bob):
+            profile = self.server.characters.profile(acct)
+            profile["cash"] = 2000
+            self.server.characters.update_profile(profile, acct)
+
+        for client, acct, group in ((alice, self.alice, female_cases), (bob, self.bob, male_cases)):
+            for box_sn, _, mail_title, expected_common, expected_jackpots in group:
+                await client.send(104, shop.REQUEST.pack(3, 8, box_sn, 1, 0, 0))
+                buy_pkts = await drain_until(client, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+                self.assertEqual(next(body for cmd, body in buy_pkts if cmd == 105)[0], shop.OK)
+
+                await client.send(184, struct.pack("<I", box_sn))
+                use_pkts = await drain_until(client, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
+                use_body = next(body for cmd, body in use_pkts if cmd == 185)
+                out_sn, ok_flag, reward_cnt, r_kind, r_sn, r_dur = struct.unpack_from("<IBBBIB", use_body, 0)
+                self.assertEqual((out_sn, ok_flag, reward_cnt), (box_sn, 1, 1))
+                self.assertIn((r_kind, r_sn), expected_common | expected_jackpots)
+                if (r_kind, r_sn) in expected_jackpots:
+                    self.assertEqual(r_dur, 4)
+
+                mails = [m for m in self.server.mail.inbox(acct) if m["item_state"] == mail.PENDING]
+                self.assertEqual(len(mails), 1)
+                self.assertEqual(mails[0]["title"], mail_title)
+                await client.send(138, struct.pack("<QI", mails[0]["id"], mails[0]["id"] & 0xFFFFFFFF))
+                claim_pkts = await drain_until(client, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
+                claim_body = next(body for cmd, body in claim_pkts if cmd == 139)
+                self.assertEqual(claim_body[0], mail.TAKEN)
+        alice.close()
+        bob.close()
+
+    async def test_starboxes_drop_subboxes_and_subbox_durations_and_rewards(self):
+        import random
+        from servidor.juego import mail, random_boxes, shop
+
+        cat = self._catalogo_real()
+        self.server.item_prices = cat
+        self.server.mail.prices = cat
+
+        expected_subboxes = {
+            (8, 214), (8, 215), (8, 232), (8, 233), (8, 234),
+            (8, 235), (8, 236), (8, 242), (8, 243),
+        }
+        rng = random.Random(123)
+        tier_combos = {}
+        for star_sn in (247, 248, 249, 250):
+            got = set()
+            combos = 0
+            for _ in range(1000):
+                rk, rsn, rdur = random_boxes.roll_shop_box(star_sn, cat=cat, form="Form_01_Female", rng=rng)
+                self.assertEqual(rdur, 1)
+                got.add((rk, rsn))
+                if rsn in (242, 243):
+                    combos += 1
+            self.assertEqual(got, expected_subboxes)
+            tier_combos[star_sn] = combos
+        self.assertGreater(tier_combos[249], tier_combos[247])
+        self.assertGreater(tier_combos[250], tier_combos[247])
+
+        # Verifica cada subcaja de ropa/accesorios (duraciones 1/7/30/indefinido con ~20% indefinido) y EXP/Beat.
+        for sub_sn in (232, 233, 234, 235, 236, 242, 243):
+            durations = {1: 0, 2: 0, 3: 0, 4: 0}
+            seen_sns = set()
+            for _ in range(1200):
+                rk, rsn, rdur = random_boxes.roll_shop_box(sub_sn, cat=cat, form="Form_01_Female", rng=rng)
+                entry = cat[f"{rk}:{rsn}"]
+                self.assertEqual(entry["avatar_class"], "Form_01_Female")
+                seen_sns.add(rsn)
+                durations[rdur] += 1
+            self.assertTrue(all(durations[d] > 0 for d in (1, 2, 3, 4)))
+            self.assertTrue(0.14 <= durations[4] / 1200 <= 0.26, (sub_sn, durations))
+            if sub_sn != 236:
+                self.assertGreater(len(seen_sns), 80, f"8:{sub_sn} no debe limitarse a 80 items")
+
+        for _ in range(100):
+            rk, rsn, rdur = random_boxes.roll_shop_box(214, cat=cat, form="Form_01_Female", rng=rng)
+            self.assertIn((rk, rsn), set(random_boxes._EXP_ITEMS))
+            self.assertEqual(rdur, 1)
+            rk, rsn, rdur = random_boxes.roll_shop_box(215, cat=cat, form="Form_01_Female", rng=rng)
+            self.assertIn((rk, rsn), set(random_boxes._BEAT_ITEMS))
+            self.assertEqual(rdur, 1)
+
+        # Flujo anidado completo: comprar Caja de oro (249) -> abrir -> cobrar subcaja -> abrir subcaja -> cobrar premio.
+        alice = await self.enter("alice", "secret1", "Alicia", appearance=(11788, 11468, 1564, 6159, 10461))
+        await drain(alice)
+        profile = self.server.characters.profile(self.alice)
+        profile["points"] = 200
+        self.server.characters.update_profile(profile, self.alice)
+
+        await alice.send(104, shop.REQUEST.pack(5, 8, 249, 1, 0, 0))
+        buy_pkts = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        self.assertEqual(next(body for cmd, body in buy_pkts if cmd == 105)[0], shop.OK)
+
+        await alice.send(184, struct.pack("<I", 249))
+        use1 = await drain_until(alice, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
+        sub_kind, sub_sn, sub_dur = struct.unpack_from("<BIB", next(b for c, b in use1 if c == 185), 6)
+        self.assertIn((sub_kind, sub_sn), expected_subboxes)
+        self.assertEqual(sub_dur, 1)
+
+        pending = [m for m in self.server.mail.inbox(self.alice) if m["item_state"] == mail.PENDING]
+        await alice.send(138, struct.pack("<QI", pending[0]["id"], 0))
+        claim1 = await drain_until(alice, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
+        self.assertEqual(next(b for c, b in claim1 if c == 139)[0], mail.TAKEN)
+
+        await alice.send(184, struct.pack("<I", sub_sn))
+        use2 = await drain_until(alice, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
+        self.assertEqual(struct.unpack_from("<IBB", next(b for c, b in use2 if c == 185), 0), (sub_sn, 1, 1))
+        pending2 = [m for m in self.server.mail.inbox(self.alice) if m["item_state"] == mail.PENDING]
+        await alice.send(138, struct.pack("<QI", pending2[0]["id"], 0))
+        claim2 = await drain_until(alice, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
+        self.assertEqual(next(b for c, b in claim2 if c == 139)[0], mail.TAKEN)
+        alice.close()
+
+    async def test_all_39_starboxes_visible_buyable_and_openable(self):
+        import random
+        from servidor.juego import mail, random_boxes, shop
+        cat = shop.catalog()
+        if "8:312" not in cat:
+            self.skipTest("Catalogo del cliente completo no disponible")
+        if cat["8:312"]["condition"] != "New":
+            # Las 35 Starbox ocultas salen New y a 0 Beat/Cash solo en una tabla del cliente editada a mano, que
+            # no va al repositorio; con la del cliente original (Default/SoldOut, 2900) esta prueba no aplica.
+            self.skipTest("necesita la tabla del cliente editada (Starbox ocultas New y a precio 0)")
+        hidden_35 = {
+            *range(312, 322), *range(336, 345), 388, 389, 390, *range(402, 413), 491, 492,
+        }
+        all_39 = sorted(hidden_35 | {247, 248, 249, 250})
+        self.assertEqual(len(all_39), 39)
+        for sn in all_39:
+            entry = cat[f"8:{sn}"]
+            self.assertEqual(entry["heart"], "Star")
+            self.assertEqual(entry["condition"], "New")
+            self.assertEqual(entry["prices"], [0, 0, 0, 0])
+            self.assertEqual(entry["fixed"], 0)
+            self.assertGreater(entry["star_prices"][0], 0)
+            self.assertTrue(random_boxes.is_shop_box(sn))
+
+        rng = random.Random(1234)
+        for sn in sorted(hidden_35):
+            for form in ("Form_00_Male", "Form_01_Female"):
+                rk, rsn, rdur = random_boxes.roll_shop_box(sn, cat=cat, form=form, rng=rng)
+                if sn in random_boxes._STARBOX_FIXED:
+                    _, items, expected_dur = random_boxes._STARBOX_FIXED[sn]
+                    self.assertIn((rk, rsn), set(items))
+                    self.assertEqual(rdur, expected_dur)
+                else:
+                    _, by_gender, expected_dur = random_boxes._STARBOX_BALLOONS[sn]
+                    gender = "Male" if form.endswith("_Male") else "Female"
+                    self.assertIn((rk, rsn), set(by_gender[gender]))
+                    self.assertEqual(rdur, expected_dur)
+
+        # Flujo real E2E: comprar SP_EXP 1,000 (411) con Stars -> abrir -> cobrar EXP del correo.
+        alice = await self.enter("alice", "secret1", "Alicia", appearance=(11788, 11468, 1564, 6159, 10461))
+        await drain(alice)
+        profile = self.server.characters.profile(self.alice)
+        start_exp = profile["experience"]
+        profile["points"] = 5000
+        self.server.characters.update_profile(profile, self.alice)
+
+        await alice.send(104, shop.REQUEST.pack(5, 8, 411, 1, 0, 0))
+        buy_pkts = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        self.assertEqual(next(b for c, b in buy_pkts if c == 105)[0], shop.OK)
+        await alice.send(184, struct.pack("<I", 411))
+        use_pkts = await drain_until(alice, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
+        self.assertEqual(struct.unpack_from("<BIB", next(b for c, b in use_pkts if c == 185), 6), (101, 1000, 1))
+        exp_mail = [m for m in self.server.mail.inbox(self.alice) if m["item_state"] == mail.PENDING][0]
+        await alice.send(138, struct.pack("<QI", exp_mail["id"], 0))
+        claim_pkts = await drain_until(alice, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
+        self.assertEqual(next(b for c, b in claim_pkts if c == 139)[:2], bytes((mail.TAKEN, mail.EXP)))
+        self.assertEqual(self.server.characters.profile(self.alice)["experience"], start_exp + 1000)
+
+        # Flujo SP_Skin C (1d) A (315): sin pareja responde NOT_COUPLE y con pareja entrega el skin.
+        await alice.send(104, shop.REQUEST.pack(5, 8, 315, 1, 0, 0))
+        await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        await alice.send(184, struct.pack("<I", 315))
+        use_c = await drain_until(alice, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
+        ck, csn, cdur = struct.unpack_from("<BIB", next(b for c, b in use_c if c == 185), 6)
+        self.assertEqual((ck, cdur), (mail.COUPLE, 1))
+        couple_mail = [m for m in self.server.mail.inbox(self.alice) if m["item_state"] == mail.PENDING][0]
+        await alice.send(138, struct.pack("<QI", couple_mail["id"], 0))
+        deny_pkts = await drain_until(alice, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
+        self.assertEqual(next(b for c, b in deny_pkts if c == 139), bytes((mail.NOT_COUPLE,)))
+
+        self.assertTrue(self.server.couples.propose(self.alice, self.bob))
+        self.assertTrue(self.server.couples.answer(self.bob, self.alice, True))
+        await alice.send(138, struct.pack("<QI", couple_mail["id"], 0))
+        ok_pkts = await drain_until(alice, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
+        self.assertEqual(next(b for c, b in ok_pkts if c == 139)[:2], bytes((mail.TAKEN, mail.COUPLE)))
+        self.assertIn(csn, {item[1] for item in self.server.couples.inventory(self.alice)})
+
+        # Flujo SP_50% descuento (389 -> 15:12) y SP_50% descuento E. (491 -> 15:16): abrir -> correo -> 0x5e2 -> compra con descuento.
+        profile = self.server.characters.profile(self.alice)
+        profile["points"] = 10000
+        profile["cash"] = 50000
+        self.server.characters.update_profile(profile, self.alice)
+
+        await alice.send(104, shop.REQUEST.pack(5, 8, 389, 1, 0, 0))
+        await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+        await alice.send(184, struct.pack("<I", 389))
+        use_dc = await drain_until(alice, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
+        self.assertEqual(struct.unpack_from("<BIB", next(b for c, b in use_dc if c == 185), 6), (shop.COUPON_ITEM, 12, 4))
+        dc_mail = [m for m in self.server.mail.inbox(self.alice) if m["item_state"] == mail.PENDING][0]
+        await alice.send(138, struct.pack("<QI", dc_mail["id"], 0))
+        claim_dc = await drain_until(alice, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
+        reply_139 = next(b for c, b in claim_dc if c == 139)
+        self.assertEqual(reply_139[:2], bytes((mail.TAKEN, mail.COUPON)))
+        coupon_uid = struct.unpack_from("<I", reply_139, 2)[0]
+        alice.close()
+
+        # Reingreso: 0x5e2 envia el cupon guardado al cliente y luego comprar con el aplica 50% y lo consume.
+        c2, _ = await self.login_as("alice", "secret1")
+        c2.close()
+        alice2 = FakeClient(self.server)
+        await alice2.connect(self.ports[1])
+        await alice2.send(5, b"alice\0")
+        self.assertEqual(await alice2.receive(), (6, b"\x01\x01\x00"))
+        await alice2.send(15, b"")
+        login_pkts = await drain_until(alice2, lambda pkts: any(cmd == 2033 for cmd, _ in pkts))
+        pkt_5e2 = next(b for c, b in login_pkts if c == 0x5e2)
+        self.assertEqual(pkt_5e2[0], 1)
+        self.assertEqual(struct.unpack_from("<II", pkt_5e2, 1), (coupon_uid, 12))
+
+        target = next(
+            e for e in cat.values()
+            if e["kind"] == 1 and e.get("sell") and e.get("currency") == "Cash"
+            and e.get("condition") == "Default" and e.get("gender") == "Female"
+            and e.get("avatar_class") == "Form_01_Female" and e["prices"][0] > 0 and "A" in e.get("dates", "")
+        )
+        cash_before = self.server.characters.profile(self.alice)["cash"]
+        await alice2.send(104, shop.REQUEST.pack(3, 1, target["sn"], 1, shop.COUPON_ITEM, coupon_uid))
+        buy_dc = await drain_until(alice2, lambda pkts: sum(1 for c, _ in pkts if c == 105) >= 2)
+        replies_105 = [b for c, b in buy_dc if c == 105]
+        self.assertEqual(replies_105[0][0], shop.OK)
+        self.assertEqual(replies_105[1][0], shop.OK)
+        self.assertEqual(replies_105[1][1], shop.COUPON_ITEM)
+        self.assertEqual(struct.unpack_from("<I", replies_105[1], 2)[0], coupon_uid)
+        self.assertEqual(struct.unpack_from("<I", replies_105[1], 40)[0], 0)
+        self.assertEqual(self.server.characters.profile(self.alice)["cash"], cash_before - (target["prices"][0] * 50 // 100))
+        self.assertEqual(shop.owned_items(self.server.characters, shop.COUPON_ITEM, self.alice), [])
+        alice2.close()
 
 
 if __name__ == "__main__":

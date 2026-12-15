@@ -766,34 +766,42 @@ class ArranquePanelTests(unittest.IsolatedAsyncioTestCase):
     """run() abre la puerta solo con LR_PUERTO_PANEL y la ficha (R2_CUENTAS_FICHA_INTERNA)."""
 
     async def arrancar(self, ficha):
-        with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as tables:
-            (Path(tables) / "music-catalog.json").write_text(json.dumps({"entries": {}}), encoding="utf-8")
-            login, game, canje, panel = free_ports(4)
-            environ = platform_env(LR_ESTADO=state, LR_TABLAS=tables, LR_PUERTO_LOGIN=str(login), LR_PUERTO_JUEGO=str(game),
-                                   LR_PUERTO_CANJE=str(canje), LR_PUERTO_PANEL=str(panel), R2_CUENTAS_FICHA_INTERNA=ficha)
-            stop = asyncio.Event()
-            with mock.patch.dict(os.environ, environ), contextlib.redirect_stdout(io.StringIO()):
-                task = asyncio.create_task(servidor_main.run(servidor_main.parse_args([]), stop))
-                try:
-                    for _ in range(100):
-                        try:
-                            reader, writer = await asyncio.open_connection("127.0.0.1", game)
-                            writer.close()
-                            break
-                        except OSError:
-                            await asyncio.sleep(0.05)
+        from servidor.juego import avatar_inventory, shop_catalog
+        caches = (shop_catalog.catalog, avatar_inventory.avatar_items, avatar_inventory.basic_body_clothing)
+        for cached in caches:
+            cached.cache_clear()
+        try:
+            with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as tables:
+                (Path(tables) / "music-catalog.json").write_text(json.dumps({"entries": {}}), encoding="utf-8")
+                login, game, canje, panel = free_ports(4)
+                environ = platform_env(LR_ESTADO=state, LR_TABLAS=tables, LR_PUERTO_LOGIN=str(login), LR_PUERTO_JUEGO=str(game),
+                                       LR_PUERTO_CANJE=str(canje), LR_PUERTO_PANEL=str(panel), R2_CUENTAS_FICHA_INTERNA=ficha)
+                stop = asyncio.Event()
+                with mock.patch.dict(os.environ, environ), contextlib.redirect_stdout(io.StringIO()):
+                    task = asyncio.create_task(servidor_main.run(servidor_main.parse_args([]), stop))
                     try:
-                        reader, writer = await asyncio.open_connection("127.0.0.1", panel)
-                    except OSError:
-                        return None
-                    writer.write(f"GET /interno/panel/capacidades HTTP/1.1\r\nX-Ficha-Interna: {ficha}\r\n\r\n".encode())
-                    await writer.drain()
-                    respuesta = await asyncio.wait_for(reader.read(), 5)
-                    writer.close()
-                    return json.loads(respuesta.partition(b"\r\n\r\n")[2])
-                finally:
-                    stop.set()
-                    await asyncio.wait_for(task, 15)
+                        for _ in range(100):
+                            try:
+                                reader, writer = await asyncio.open_connection("127.0.0.1", game)
+                                writer.close()
+                                break
+                            except OSError:
+                                await asyncio.sleep(0.05)
+                        try:
+                            reader, writer = await asyncio.open_connection("127.0.0.1", panel)
+                        except OSError:
+                            return None
+                        writer.write(f"GET /interno/panel/capacidades HTTP/1.1\r\nX-Ficha-Interna: {ficha}\r\n\r\n".encode())
+                        await writer.drain()
+                        respuesta = await asyncio.wait_for(reader.read(), 5)
+                        writer.close()
+                        return json.loads(respuesta.partition(b"\r\n\r\n")[2])
+                    finally:
+                        stop.set()
+                        await asyncio.wait_for(task, 15)
+        finally:
+            for cached in caches:
+                cached.cache_clear()
 
     async def test_abre_solo_con_ficha(self):
         capacidades = await self.arrancar(FICHA)

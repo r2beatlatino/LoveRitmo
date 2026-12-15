@@ -442,7 +442,7 @@ def install(source, resolution, section_rva=None, layout='wide'):
         raise ValueError('Pasada de la onda no reconocida')
     output[wave_site:wave_site+5]=b'\xe8'+struct.pack('<i',0x400000+virtual+wave_offset-0x700545-5)
     intro_offset=align(len(payload),16)
-    payload=payload.ljust(intro_offset,b'\x90')+intro_code(0x400000+virtual+intro_offset,logical,(screen_logical,shift) if centered else None)
+    payload=payload.ljust(intro_offset,b'\x90')+intro_code(0x400000+virtual+intro_offset,logical,(screen_logical,shift) if centered else (logical,0.0))
     intro_sites=json.loads((Path(__file__).resolve().parents[1]/'data/hud-intro-calls.json').read_text(encoding='utf-8'))
     if centered:
         intro_sites = []

@@ -16,7 +16,12 @@ ITEM_BUY_REQUEST_SIZE,ITEM_BUY_REPLY_SIZE=REQUEST.size,RESPONSE.size
 OK,NOBUY,NOMONEY,NOCASH=1,2,4,5
 SALE_FOR_COUPLE,WRONG_CONDITION=10,20
 COUPLE_ITEM=11   # objetos de pareja (newcoupleiteminfotable)
+FAM_ITEM=12      # skins de Fam (famitemtable)
+COUPON_ITEM=15   # cupones de descuento (discountcuponiteminfo)
 DAYS={1:1,2:7,3:30,4:0}
+# Regla propia (documentacion/PROBAR.md): cajas que la tabla del juego trae con precio 0 y SoldOut y que
+# este servidor vende igual. 8:435 "Random (Cupon de DC)" a 500 Cash.
+BOX_CASH_PRICES = {435: 500}
 # El byte de duracion que llega en la compra (104) es la opcion de la tienda (1 dia, 2 semana, 3 mes,
 # 4 indefinido: CPurchaseDayType 0x005a63cc-0x005a65d6), pero en el objeto del inventario (105, 17,
 # 18, 24, 2006 y regalos) es el tipo de periodo: 1 = sin caducidad y 2 = tiempo restante. El propio
@@ -85,8 +90,10 @@ def consolidate_general_stacks(store, account=1):
             store.connection.execute(f'DELETE FROM character_shop_items WHERE account=? AND uid IN ({placeholders})', (account, *drop_uids))
 
 # Objetos generales "Corazon xN": van al inventario y suman al usarlos (184, 0x0046f4ed). El cliente
-# no tiene la cantidad en ninguna tabla; sale del nombre del objeto.
-HEART_PACKS = {34: 10, 35: 50, 36: 100, 68: 62, 69: 130, 130: 1000}
+# no tiene la cantidad en ninguna tabla; sale del nombre del objeto. Los 336..338 son los
+# "SP_Corazon xN": las mismas cantidades con precio 0, los que llegan de evento o por correo. El 37,
+# "Corazon" a secas, no lleva numero en el nombre: se le ponen 50 porque cuesta lo mismo que el x50.
+HEART_PACKS = {34: 10, 35: 50, 36: 100, 37: 50, 68: 62, 69: 130, 130: 1000, 336: 10, 337: 50, 338: 100}
 TITLE_ITEMS = {16: "reset_titles", 17: "set_keep_title", 19: "pop_title"}
 CS_REQ_USEITEM, SC_SEND_USEITEM, CS_ITEM_DELETE, SC_ITEM_DELETE, SC_SEND_INVENTORY_EVENT = 184, 185, 127, 128, 24
 
@@ -124,6 +131,10 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
     package = random_boxes.is_package_box(sn)
     attend_box = random_boxes.is_attend_box(sn)
     shop_box = random_boxes.is_shop_box(sn)
+    if hearts is not None:
+        # 336..338 estan en HEART_PACKS y tambien en las Starbox (_STARBOX_FIXED): manda el pack de corazones,
+        # como antes. Sin esto, con el sorteo antes de gastar se daban los corazones y ademas un premio de caja.
+        xmas = package = attend_box = shop_box = False
     is_randbox = xmas or package or attend_box or shop_box
     # Los dobladores se gastan solos al terminar cada cancion y los superpoderes se usan con 1504 (bonuses.py).
     failed = [(SC_SEND_USEITEM, struct.pack('<IB', sn, 0))]
@@ -191,7 +202,58 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
     return ([(SC_SEND_USEITEM, struct.pack('<IB', sn, 1)), *consume_packets,
              (136, store.economic(account))], dict(item_sn=sn, uid=uid, hearts=hearts, result='usado'))
 
-def check(store,prices,request,account=1):
+def _coupon_matches(coupon_entry, target_entry, payment_field, duration):
+    rate = int(coupon_entry.get('discount_rate', 0) or 0)
+    if rate <= 0:
+        return False
+    price_type = coupon_entry.get('price_type', 'AllPrice')
+    if price_type == 'Cash' and payment_field != 'cash':
+        return False
+    if price_type == 'GMoney' and payment_field != 'beat':
+        return False
+    conds = coupon_entry.get('condition_type') or []
+    if conds and target_entry.get('condition') not in conds:
+        return False
+    cls = coupon_entry.get('class_type', 'Common')
+    if cls not in ('', 'Common') and target_entry.get('avatar_class') != cls:
+        return False
+    dates = coupon_entry.get('buy_date_type', 'ALL')
+    if dates not in ('', 'ALL') and 'ABCD'[duration - 1] not in dates.split('|'):
+        return False
+    filters = coupon_entry.get('item_filters') or ()
+    if filters and not any(
+        (ft == 'Parts' and target_entry.get('kind') == 1 and target_entry.get('part') == fsn)
+        or (ft == 'Acc' and target_entry.get('kind') == 7 and target_entry.get('part') == fsn)
+        or (ft == 'Set' and target_entry.get('kind') == 9)
+        for ft, fsn in filters
+    ):
+        return False
+    return True
+
+
+def _resolve_coupon(store, prices, request, entry, field, base_price, account, now):
+    coupon_kind = request.get('coupon', 0)
+    coupon_uid = request.get('coupon_uid', 0)
+    if not coupon_kind and not coupon_uid:
+        return base_price, None, None
+    if coupon_kind != COUPON_ITEM or not coupon_uid or field == 'points':
+        return None, 'cupon_invalido', NOBUY
+    row = store.connection.execute(
+        'SELECT item_sn, duration, expires, quantity FROM character_shop_items '
+        'WHERE uid=? AND account=? AND item_type=? AND (expires=0 OR expires>?)',
+        (coupon_uid, account, COUPON_ITEM, now),
+    ).fetchone()
+    if row is None:
+        return None, 'sin_cupon', NOBUY
+    c_sn, c_dur, c_exp, c_qty = row
+    c_entry = prices.get(key(COUPON_ITEM, c_sn))
+    if not c_entry or not _coupon_matches(c_entry, entry, field, request['duration']):
+        return None, 'cupon_incompatible', NOBUY
+    rate = min(100, int(c_entry.get('discount_rate', 0) or 0))
+    return max(0, base_price * (100 - rate) // 100), dict(uid=coupon_uid, sn=c_sn, duration=c_dur, expires=c_exp, quantity=c_qty), None
+
+
+def check(store,prices,request,account=1,now=None):
     """Comprobaciones de compra (tambien para regalar: account es quien recibe). Devuelve
     (entrada, moneda, precio) o (None, motivo, codigo)."""
     def fail(reason,code=NOBUY):return None,reason,code
@@ -199,8 +261,9 @@ def check(store,prices,request,account=1):
     kind,sn,duration=(request[k] for k in ('item_type','item_sn','duration'))
     entry=prices.get(key(kind,sn))
     if kind not in (1,7,8,9) or not entry:return fail('tipo_o_item_desconocido')
-    if not entry['sell'] or entry['condition']=='SoldOut':return fail('no_en_venta')
-    if request['coupon'] or request['coupon_uid']:return fail('cupon_pendiente')
+    from servidor.juego import random_boxes
+    is_box = kind==8 and (random_boxes.is_shop_box(sn) or random_boxes.is_xmas_box(sn) or random_boxes.is_package_box(sn))
+    if not entry['sell'] or (entry['condition']=='SoldOut' and not is_box):return fail('no_en_venta')
     if duration not in (1,2,3,4):return fail('duracion_invalida')
     # Sin fecha, las opciones 2-4 darian el mismo objeto a mayor precio (la cantidad real que
     # representan no se conoce): solo se vende la primera.
@@ -217,15 +280,21 @@ def check(store,prices,request,account=1):
         if field is None or {'GMoney': 'beat', 'Cash': 'cash'}.get(entry['currency']) != field:
             return fail('moneda_incompatible')
         price = entry['prices'][duration - 1]
+        if price <= 0 and is_box and field == 'cash':
+            price = BOX_CASH_PRICES.get(sn, price)
     if price <= 0:
         return fail('precio_no_disponible')
-    from servidor.juego.avatar_inventory import character_form
-    form=character_form(store.profile(account)['appearance'])
-    if kind in (1,7,9) and entry.get('gender') in ('Male','Female') and (not form or not form.endswith('_'+entry['gender'])):
+    now_ts = int(time.time() if now is None else now)
+    price, coupon_info, coupon_err = _resolve_coupon(store, prices, request, entry, field, price, account, now_ts)
+    if price is None:
+        return fail(coupon_info, coupon_err)
+    from servidor.juego.avatar_inventory import owned_body_forms
+    forms = owned_body_forms(store, account)
+    same_gender = entry.get('gender') not in ('Male', 'Female') or any(f.endswith('_' + entry['gender']) for f in forms)
+    if (kind in (1, 7, 9) and not same_gender) or (kind == 8 and forms and entry['avatar_class'].startswith('Form_') and not same_gender):
         return fail('cuerpo_o_genero_incompatible')
-    if kind in (1,7,9) and entry['avatar_class'].startswith('Form_'):
-        if form is None or entry['avatar_class']!=form:return fail('cuerpo_o_genero_incompatible')
-    from servidor.juego import random_boxes
+    if kind in (1, 7, 9) and entry['avatar_class'].startswith('Form_') and entry['avatar_class'] not in forms:
+        return fail('cuerpo_o_genero_incompatible')
     if kind==8 and entry['server_sn']!=sn and sn not in HEART_PACKS and sn not in random_boxes.PACK_ITEMS:return fail('efecto_de_paquete_pendiente')
     if kind==8 and random_boxes.is_shop_box(sn):
         # Hay cajas sin ropa para algunos cuerpos: no se cobran si ninguno de los del personaje puede usarlas.
@@ -242,13 +311,17 @@ def expiry(entry,duration,now):
 def new_uid(connection):
     return connection.execute('SELECT MAX(COALESCE(MAX(uid),2999999)+1,3000000) FROM character_shop_items').fetchone()[0]
 
+class _BuyRejected(Exception):
+    """Compra rechazada dentro de la transaccion de buy (motivo, codigo)."""
+
 def buy(store,prices,body,account=1,now=None):
     now=int(time.time() if now is None else now)
     try:request=parse_request(body)
     except ValueError:return encode_reply(NOBUY),dict(result='solicitud_invalida')
     def fail(reason,code=NOBUY):return encode_reply(code),dict(request,result=reason)
-    entry,field,price=check(store,prices,request,account)
+    entry,field,price=check(store,prices,request,account,now=now)
     if entry is None:return fail(field,price)
+    _, coupon_used, _ = _resolve_coupon(store, prices, request, entry, field, entry['prices'][request['duration'] - 1] if request['payment'] != 5 else price, account, now)
     kind,sn,duration=(request[k] for k in ('item_type','item_sn','duration'))
     from servidor.juego.avatar_inventory import body_starter_items, owned_body_forms, BODY_ITEMS
     from servidor.juego import random_boxes
@@ -257,35 +330,58 @@ def buy(store,prices,body,account=1,now=None):
     expires=expiry(granted_entry,duration,now)
     connection=store.connection
     stackable = kind == 8 and expires == 0 and granted_entry['dates'] == 'NoneDateType'
-    with connection:
-        existing = connection.execute(
-            'SELECT uid, quantity FROM character_shop_items '
-            'WHERE account=? AND item_type=8 AND item_sn=? AND expires=0 ORDER BY uid LIMIT 1',
-            (account, granted_sn),
-        ).fetchone() if stackable else None
-        clothing_count = len(store.purchases(account)) + 5 + len(body_starter_items(store, account))
-        count=clothing_count if kind==1 else len(owned_items(store,kind,account,now))
-        if kind==8 and entry["avatar_class"] in BODY_ITEMS and entry["avatar_class"] not in owned_body_forms(store, account) and clothing_count+5>250:
-            return fail("inventario_lleno",3)
-        if existing is None and count>=250:return fail('inventario_lleno',3)
-        limit=granted_entry.get('max_quantity',0) or entry.get('max_quantity',0)
-        owned_qty=connection.execute('SELECT COALESCE(SUM(quantity),0) FROM character_shop_items WHERE account=? AND item_type=? AND item_sn=? AND (expires=0 OR expires>?)',(account,kind,granted_sn,now)).fetchone()[0]
-        if limit>0 and owned_qty+granted_qty>limit:return fail('limite_del_objeto')
-        connection.execute('INSERT OR IGNORE INTO character_settings(account) VALUES (?)',(account,))
-        changed=connection.execute(f'UPDATE character_settings SET {field}={field}-? WHERE account=? AND {field}>=?',(price,account,price)).rowcount
-        if not changed:return fail('saldo_insuficiente',NOCASH if field=='cash' else NOMONEY)
-        if existing is not None:
-            uid, prev_qty = existing
-            total_qty = min(65535, prev_qty + granted_qty)
-            connection.execute('UPDATE character_shop_items SET quantity=?, purchased=? WHERE uid=? AND account=?', (total_qty, now, uid, account))
-        else:
-            uid=new_uid(connection)
-            total_qty = granted_qty
-            connection.execute('INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)',(uid,account,kind,granted_sn,duration,expires,now,price,field,granted_qty))
+    coupon_rem_qty = 0
+    # Todo o nada: un rechazo sale con excepcion y sqlite deshace el saldo y el cupon. Antes el cupon
+    # se gastaba antes de cobrar, y un return dentro del with confirmaba la transaccion sin la compra.
+    try:
+        with connection:
+            existing = connection.execute(
+                'SELECT uid, quantity FROM character_shop_items '
+                'WHERE account=? AND item_type=8 AND item_sn=? AND expires=0 ORDER BY uid LIMIT 1',
+                (account, granted_sn),
+            ).fetchone() if stackable else None
+            clothing_count = len(store.purchases(account)) + 5 + len(body_starter_items(store, account))
+            count=clothing_count if kind==1 else len(owned_items(store,kind,account,now))
+            if kind==8 and entry["avatar_class"] in BODY_ITEMS and entry["avatar_class"] not in owned_body_forms(store, account) and clothing_count+5>250:
+                raise _BuyRejected("inventario_lleno",3)
+            if existing is None and count>=250:raise _BuyRejected('inventario_lleno',3)
+            limit=granted_entry.get('max_quantity',0) or entry.get('max_quantity',0)
+            owned_qty=connection.execute('SELECT COALESCE(SUM(quantity),0) FROM character_shop_items WHERE account=? AND item_type=? AND item_sn=? AND (expires=0 OR expires>?)',(account,kind,granted_sn,now)).fetchone()[0]
+            if limit>0 and owned_qty+granted_qty>limit:raise _BuyRejected('limite_del_objeto')
+            connection.execute('INSERT OR IGNORE INTO character_settings(account) VALUES (?)',(account,))
+            changed=connection.execute(f'UPDATE character_settings SET {field}={field}-? WHERE account=? AND {field}>=?',(price,account,price)).rowcount
+            if not changed:raise _BuyRejected('saldo_insuficiente',NOCASH if field=='cash' else NOMONEY)
+            if coupon_used is not None:
+                if coupon_used['quantity'] > 1:
+                    coupon_rem_qty = coupon_used['quantity'] - 1
+                    updated_c = connection.execute('UPDATE character_shop_items SET quantity=quantity-1 WHERE uid=? AND account=? AND quantity>=2', (coupon_used['uid'], account)).rowcount
+                else:
+                    coupon_rem_qty = 0
+                    updated_c = connection.execute('DELETE FROM character_shop_items WHERE uid=? AND account=?', (coupon_used['uid'], account)).rowcount
+                if not updated_c:
+                    raise _BuyRejected('sin_cupon', NOBUY)
+            if existing is not None:
+                uid, prev_qty = existing
+                total_qty = min(65535, prev_qty + granted_qty)
+                connection.execute('UPDATE character_shop_items SET quantity=?, purchased=? WHERE uid=? AND account=?', (total_qty, now, uid, account))
+            else:
+                uid=new_uid(connection)
+                total_qty = granted_qty
+                connection.execute('INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)',(uid,account,kind,granted_sn,duration,expires,now,price,field,granted_qty))
+    except _BuyRejected as rejected:
+        return fail(*rejected.args)
     profile=store.profile(account)
     balances=tuple(profile[k] for k in ('beat','cash','bonus_cash','hearts','points'))
     key64 = uid if kind == 8 else expires
-    return encode_reply(OK,uid,granted_sn,balances,quantity=total_qty,kind=kind,duration=period(duration,expires),expires=key64,date_expires=expires,purchased=0 if kind==7 else now,table_sn=sn if granted_sn!=sn else 0),dict(request,granted_sn=granted_sn,quantity=total_qty,result='comprado',uid=uid,name=entry['name'],price=price,currency=field,avatar_class=entry['avatar_class'],expires=expires,balance=profile[field])
+    detail = dict(request,granted_sn=granted_sn,quantity=total_qty,result='comprado',uid=uid,name=entry['name'],price=price,currency=field,avatar_class=entry['avatar_class'],expires=expires,balance=profile[field])
+    if coupon_used is not None:
+        detail['coupon_reply'] = encode_reply(
+            OK, coupon_used['uid'], coupon_used['sn'], balances,
+            quantity=coupon_rem_qty, kind=COUPON_ITEM,
+            duration=period(coupon_used['duration'], coupon_used['expires']),
+            expires=coupon_used['expires'],
+        )
+    return encode_reply(OK,uid,granted_sn,balances,quantity=total_qty,kind=kind,duration=period(duration,expires),expires=key64,date_expires=expires,purchased=0 if kind==7 else now,table_sn=sn if granted_sn!=sn else 0), detail
 
 CS_ITEM_SELL, SC_ITEM_SELL = 198, 199
 

@@ -23,13 +23,19 @@ import struct
 CS_LUCKY_BOX, SC_LUCKY_BOX = 2004, 2005
 APPEAR, LEAVE, WINNER, OPENED = 1, 2, 3, 4
 CLICK, OPEN = 3, 4
-KIND_BEAT, KIND_HEART, KIND_EXP = 0, 10, 101
+KIND_BEAT, KIND_HEART, KIND_EXP, KIND_ITEM = 0, 10, 101, 8
+NORMAL_KINDS = (KIND_BEAT, KIND_HEART, KIND_EXP, KIND_ITEM)
+
+# Cajas de ropa aleatoria (generalitemtable, tipo 8) que resuelve random_boxes para ambos generos.
+CLOTHING_BOXES = (232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 243, 302, 306, 307, 308, 309, 310, 311)
+MAIL_TITLE = b"Premio de Caja de la Suerte"
+MAIL_TEXT = b"Has ganado una caja de ropa aleatoria en la sala de espera. Revisa tu buzon para recibirla."
 
 # Reglas propias.
 LUCKY_MIN_S, LUCKY_MAX_S = 240.0, 600.0   # espera entre cajas en una sala de espera con gente
 LUCKY_LIFE_S = 60.0                       # si nadie la pulsa, se va pasado este tiempo
 HUGE_CHANCE = 0.1                         # probabilidad de la caja grande
-PRIZES = {KIND_BEAT: (300, 0, 0), KIND_HEART: (0, 3, 0), KIND_EXP: (0, 0, 100)}   # (Beat, corazones, exp)
+PRIZES = {KIND_BEAT: (300, 0, 0), KIND_HEART: (0, 3, 0), KIND_EXP: (0, 0, 100), KIND_ITEM: (0, 0, 0)}   # (Beat, corazones, exp)
 HUGE_PRIZE = (0, 10, 0)
 
 
@@ -43,7 +49,7 @@ class LuckyBox:
         """Saca una caja nueva y devuelve el 2005 sub 1 para toda la sala."""
         self.serial = self.serial % 255 + 1
         huge = self.rng.random() < HUGE_CHANCE
-        kind = KIND_HEART if huge else self.rng.choice((KIND_BEAT, KIND_HEART, KIND_EXP))
+        kind = KIND_HEART if huge else self.rng.choice(NORMAL_KINDS)
         self.box = {"huge": huge, "id": self.serial, "kind": kind, "winner": None}
         return self.shown()
 
@@ -72,10 +78,11 @@ class LuckyBox:
         return SC_LUCKY_BOX, bytes((WINNER,)) + struct.pack("<I", account)
 
     def open(self, account, box_id):
-        """2004 <4, b> del ganador: ((Beat, corazones, exp), 2005 sub 4 para el, 2005 sub 2 para todos), o None."""
+        """2004 <4, b> del ganador: ((Beat, corazones, exp, objeto), 2005 sub 4, 2005 sub 2), o None."""
         box = self.box
         if box is None or box["winner"] != account or box["id"] != box_id:
             return None
         self.box = None
-        prize = HUGE_PRIZE if box["huge"] else PRIZES[box["kind"]]
-        return prize, (SC_LUCKY_BOX, bytes((OPENED, 1))), (SC_LUCKY_BOX, bytes((LEAVE, 0, 1)))
+        beat, hearts, exp = HUGE_PRIZE if box["huge"] else PRIZES[box["kind"]]
+        item = None if box["huge"] or box["kind"] != KIND_ITEM else (KIND_ITEM, self.rng.choice(CLOTHING_BOXES), 1)
+        return (beat, hearts, exp, item), (SC_LUCKY_BOX, bytes((OPENED, 1))), (SC_LUCKY_BOX, bytes((LEAVE, 0, 1)))

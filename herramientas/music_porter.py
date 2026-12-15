@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 import zipfile
+from datetime import datetime
 from pathlib import Path
 
 NUMERIC_MUSIC_COLS = {1, 4, 5, 7, 9, 10, 11, 12, 23}
@@ -677,6 +678,41 @@ def _safe_audio_name(name: str) -> str:
     if not AUDIO_NAME.fullmatch(name):
         raise ValueError(f"Nombre de audio no permitido: {name!r} (solo letras, numeros, '_' y '-')")
     return name
+
+
+def backup_files(server_root: Path, paths, label: str, overlay: Path | None = None) -> Path | None:
+    """Copia con fecha y hora de los archivos que se van a reescribir, en backups/<label>/<fecha>/.
+
+    Cada archivo se guarda con su ruta relativa a la carpeta del servidor (o al overlay, bajo overlay/).
+    Los que todavia no existen se omiten. Devuelve la carpeta de la copia, o None si no habia nada."""
+    server_root = Path(server_root).resolve()
+    bases = [(server_root, Path())]
+    if overlay is not None:
+        bases.append((Path(overlay).resolve(), Path("overlay")))
+    files: list[Path] = []
+    for path in paths:
+        path = Path(path).resolve()
+        if path.is_file() and path not in files:
+            files.append(path)
+    if not files:
+        return None
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    dest_root = server_root / "backups" / label / stamp
+    suffix = 1
+    while dest_root.exists():
+        dest_root, suffix = server_root / "backups" / label / f"{stamp}-{suffix}", suffix + 1
+    for path in files:
+        rel = Path("otros") / path.name
+        for base, prefix in bases:
+            try:
+                rel = prefix / path.relative_to(base)
+                break
+            except ValueError:
+                continue
+        target = dest_root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+    return dest_root
 
 
 def update_soundhashtable_hashes(sh_body: str, updates: dict[str, str]) -> str:

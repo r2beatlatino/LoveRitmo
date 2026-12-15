@@ -31,4 +31,29 @@ def song_rewards(score, rank=1, humans=1):
 
 def level_for_experience(experience):
     """Nivel que corresponde a una XP total según LevelTable."""
-    return max(level for level, threshold in LEVEL_XP.items() if threshold <= experience and level <= 99)
+    return max((level for level, threshold in LEVEL_XP.items() if threshold <= experience and level <= 99), default=1)
+
+
+def grant_experience(characters, account, amount):
+    """Suma XP a la cuenta (sin superar el limite de 32 bits) y sincroniza character_levels."""
+    connection = characters.connection
+    connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (?)", (account,))
+    row = connection.execute(
+        "SELECT experience FROM character_settings WHERE account = ?",
+        (account,),
+    ).fetchone()
+    current_exp = row[0] if row else 0
+    new_exp = min(2147483647, current_exp + amount)
+    connection.execute(
+        "UPDATE character_settings SET experience = ? WHERE account = ?",
+        (new_exp, account),
+    )
+    if characters.get(account) is not None:
+        # Como el resto del servidor: la experiencia sube el nivel, nunca lo baja (puede estar puesto a mano).
+        level = min(99, max(characters.level(account), level_for_experience(new_exp)))
+        connection.execute(
+            "INSERT INTO character_levels(account, level) VALUES (?, ?) "
+            "ON CONFLICT(account) DO UPDATE SET level = excluded.level",
+            (account, level),
+        )
+    return new_exp

@@ -15,6 +15,7 @@ VSYNC_ADDRESS = 0x0096bd8a
 VSYNC_BEFORE = bytes.fromhex("c7464400000080")   # mov dword [esi+0x44], D3DPRESENT_INTERVAL_IMMEDIATE
 VSYNC_AFTER = bytes.fromhex("c7464401000000")    # mov dword [esi+0x44], D3DPRESENT_INTERVAL_ONE
 # Arreglos de fallos del propio cliente: (direccion, bytes originales, bytes nuevos, motivo).
+# Cada uno, con su FF y su estado, en documentacion/ARREGLOS_CLIENTE.md.
 CLIENT_FIXES = (
     # CUIPopupContent_NewCouple_Request (0x0062ac2e) no marca el popup como activo (+0x0c): el gestor
     # de popups (0x0061a00a) lo borra en el siguiente frame y quien recibe la propuesta de pareja no
@@ -32,15 +33,70 @@ CLIENT_FIXES = (
     # 12-dic (Eñeños): el juego se llama «Love Bit». El titulo de la ventana es la cadena UTF-16 de .rdata
     # 0x00b86d64 (su unico uso: 0x0096cd48, al crear la ventana). Mismo largo, rellenado con ceros.
     (0x00b86d64, "4c006f007600650020005200690074006d006f000000", "4c006f00760065002000420069007400000000000000", "Titulo de la ventana: Love Bit"),
+    # CAvatar::Build (0x006d022c -> 0x006cdd0c) desreferenciaba EAX=0 en 0x006cdd17 cuando 0x405f6a
+    # devolvia NULL (por ejemplo si un cuerpo nuevo llegaba sin prenda de alguna ranura o recurso).
+    # Salta la llamada a CAvatar::AttachSlot cuando EAX==0, igual que 0x006ce245 ya comprueba EAX.
+    (0x006d0233, "50578bcee8d0daffff", "85c07405e9e4223300",
+     "CAvatar::Build: evitar NULL deref en 0x006cdd17 si 0x405f6a devuelve 0"),
+    (0x00a02520, "cccccccccccccccccccccccccccc", "50578bcee8e3b7ccffe90eddccff",
+     "push eax; push edi; mov ecx, esi; call 0x006cdd0c; jmp 0x006d023c"),
+    # BeginnerHelpManager::ctor (0x008519c2) inicializa [+0x0d] = 0, haciendo que el cartel flotante
+    # de ayuda ("Entre a una sala...") salga siempre para niveles 1..10 en lobby, tienda y sala.
+    # Misma longitud (13 bytes): inicializa [+0x08..+0x11] a cero y deja [+0x0d] = 1 (cartel automatico
+    # desactivado sin impedir abrir la ayuda manual con el boton AYUDA).
+    (0x008519d7, "89480888480c88480d89480ec3", "89480889480c89480efe400dc3",
+     "BeginnerHelpManager::ctor: desactivar cartel automatico de ayuda (+0x0d = 1)"),
+    # CPopupShout (0x0041daec): el juego valida byte a byte con char con signo (cmp al, 0; jl SHOUT_NO_SPECIAL_CHARACTERS),
+    # rechazando tildes, enies y signos latinos (0x80..0xff en cp1252). Quitar el salto por signo permite tildes.
+    (0x0041daec, "7c4e", "9090",
+     "CPopupShout: permitir tildes y caracteres cp1252 (0x80..0xff) sin SHOUT_NO_SPECIAL_CHARACTERS"),
+    # CUIContent_MiniShop (0x005a1744 cerrar normal y 0x005a1196 cierre forzado): al usar ropa propia o comprada en
+    # Mini tienda, solo actualizaba el avatar temporal de la sala y Reset() (0x59ffa9) la borraba al cerrar.
+    # Este bloque vuelca las prendas, conjunto y accesorios propios puestos a [0xd5d964] antes de Reset() y envia
+    # 2009 selector 3 (0x5a07b9(1)) para guardar en el inventario, sala, lobby e info sin mantener items no poseidos.
+    (0x005a1744, "e860e8ffff", "e897635200",
+     "CUIContent_MiniShop::OnClose: guardar equipo propio de Mini tienda en [0xd5d964] y enviar 2009 sel 3"),
+    (0x005a1196, "e860d8ffff", "e85b695200",
+     "CUIContent_MiniShop::ForceClose: guardar equipo propio de Mini tienda antes de 2009 sel 3"),
+    (0x00ac7ae0, "00" * 676,
+     "51e81c0000005951e8bc84adff596a01e8c48cadffc351e80600000059e9f96eadff"
+     "5589e583ec14535657a1e4cad50085c00f84670200008b401885c00f845c0200008b"
+     "401085c00f84510200008945f88b480c894df08b0d64d9d50085c90f843a02000089"
+     "4dfc31db895df48d45f4508b4df883c111e825ce93ff8b3083feff0f847d00000089"
+     "5df48d45f4508b4dfc83c114e808ce93ff8b0085c00f840900000039700c0f845800"
+     "00008b4dfc8b797085ff0f844a0000008b1739fa0f84400000008b420c85c00f842e"
+     "00000039700c0f85250000008b4df085c90f84090000003948120f8511000000ff70"
+     "08538b4dfce82f26d4ffe9070000008b12e9b8ffffff4383fb050f8c5cffffff8b45"
+     "f88bb08900000083feff0f85460000008b4dfc837964000f849e000000e8831cd4ff"
+     "31db895df48d45f4508b4dfc83c114e85bcd93ff8b0885c90f84070000006a01e808"
+     "1bd4ff4383fb050f8cd3ffffffe9650000008b4dfc8b416485c00f84090000003970"
+     "0c0f844e0000008b4dfc8bb9c000000085ff0f843d0000008b1739fa0f8433000000"
+     "8b420c85c00f842100000039700c0f8518000000ff70088b4dfce8fe1bd4ff8b4dfc"
+     "e8bd25d4ffe9070000008b12e9c5ffffff31db538b4df8e80dcd93ff89c6895df4"
+     "8d45f4508d45ec508b4dfc83c13ce8b9f493ff8b4dfc8b55ec3b51440f8448000000"
+     "83feff0f84190000008b420c85c00f843d00000039700c0f847b000000e92f000000"
+     "8b4a0c85c90f84070000006a02e82e1ad4ff8d45f4508b4dfc83c13ce837c898ffe9"
+     "5000000083feff0f84470000008b4dfc8bb99800000085ff0f84360000008b1739fa"
+     "0f842c0000008b420c85c00f841a00000039700c0f8511000000ff7008538b4dfce8"
+     "7923d4ffe9070000008b12e9ccffffff4383fb340f8c2effffff5f5e5bc9c3",
+     "Stub de Mini tienda: commit de ropa/set/accesorios propios a [0xd5d964] + Reset + 2009 sel 3"),
 )
 
 
+# Puerto de login: en el arranque normal (modo 2 o 3) CLogin (0x0060be00) NO lee el PORT de NetSetup.ini, lo lleva
+# escrito: mov word ptr [ebp-0x14], 16101. Sin esto, un servidor en otro puerto (prueba: 17101) recibe el canje del
+# ticket pero el juego entra al 16101, y ese otro servidor contesta "Revise su contrasena".
+PUERTO_DE_FABRICA = 16101
+PUERTO_ADDRESS = 0x0060be3c
+PUERTO_BEFORE = bytes.fromhex("66c745ece53e")
 MUSICA = ("cifrada", "plana")   # plana: cliente/musica_plana.py (documentacion/MUSICA_SIN_LLAVES.md)
 
 
-def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=None, hud_section_rva=None, interface='wide', window=None, musica="cifrada", teclas=None):
+def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=None, hud_section_rva=None, interface='wide', window=None, musica="cifrada", teclas=None, server_port=PUERTO_DE_FABRICA):
     import ipaddress
     server_ip = str(ipaddress.IPv4Address(server_ip))
+    if isinstance(server_port, bool) or not isinstance(server_port, int) or not 1 <= server_port <= 65535:
+        raise ValueError("Puerto de login fuera de rango")
     original = original.resolve(strict=True)
     destination = destination.resolve(strict=True)
     if original == destination or original.samefile(destination):
@@ -65,6 +121,13 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
             raise ValueError("Client fix bytes do not match at " + hex(fix_address))
         output[fix_offset:fix_offset + len(after)] = after
         changes.append({"address": hex(fix_address), "file_offset": fix_offset, "before": before.hex(), "after": after.hex(), "meaning": meaning})
+    offset = image.get_offset_from_rva(PUERTO_ADDRESS - image.OPTIONAL_HEADER.ImageBase)
+    if data[offset:offset + len(PUERTO_BEFORE)] != PUERTO_BEFORE:
+        raise ValueError("Login port instruction does not match")
+    if server_port != PUERTO_DE_FABRICA:
+        after = PUERTO_BEFORE[:4] + server_port.to_bytes(2, "little")
+        output[offset:offset + len(after)] = after
+        changes.append({"address": hex(PUERTO_ADDRESS), "file_offset": offset, "before": PUERTO_BEFORE.hex(), "after": after.hex(), "meaning": f"Built-in login port {PUERTO_DE_FABRICA} replaced with {server_port}"})
     if musica not in MUSICA:
         raise ValueError("Modo de musica no admitido")
     if musica == "plana":
@@ -155,6 +218,7 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
     manifest['display'] = display
     manifest['fps'] = fps
     manifest['server_ip'] = server_ip
+    manifest['server_port'] = server_port
     manifest['musica'] = musica
     manifest['teclas'] = teclas
     manifest['limits'][1] = 'Local login/endpoints plus selected, reversible display profile.'
@@ -168,9 +232,10 @@ def main():
     parser.add_argument("copy", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--server-ip", default="127.0.0.1", help="IPv4 del servidor privado (por defecto, este PC)")
+    parser.add_argument("--server-port", type=int, default=PUERTO_DE_FABRICA, help="puerto de login del servidor (por defecto, 16101)")
     parser.add_argument("--musica", choices=MUSICA, default="cifrada", help="plana: el .snb es un Ogg completo, sin llaves ni 158 (documentacion/MUSICA_SIN_LLAVES.md)")
     args = parser.parse_args()
-    manifest = patch(args.original, args.copy, server_ip=args.server_ip, musica=args.musica)
+    manifest = patch(args.original, args.copy, server_ip=args.server_ip, musica=args.musica, server_port=args.server_port)
     if args.manifest:
         args.manifest.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(json.dumps({"patched_sha256": manifest["patched_sha256"], "changes": len(manifest["changes"]), "original_modified": False}))

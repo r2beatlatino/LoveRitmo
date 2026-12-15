@@ -87,12 +87,22 @@ class Rankings:
         return creation[:20].split(b"\0", 1)[0] if creation else b"?"
 
     def sex(self, account):
-        """1 chico, 2 chica (con otro valor el icono sale al azar)."""
-        from servidor.juego.avatar_inventory import character_gender
-        try:
-            return 2 if character_gender(self.characters.current_appearance(account)) == "Female" else 1
-        except (OSError, ValueError, KeyError):
-            return 1
+        """1 chico, 2 chica (con otro valor el icono sale al azar: el cliente deja el flag sin
+        inicializar, analisis/paquetes/ranking.md). Se mira primero el cuerpo elegido y, si no se sabe,
+        las prendas puestas y las de creacion: con ropa que no este en el catalogo local (otra PC con
+        otras tablas, o un conjunto de clases mezcladas) character_form() devuelve None y antes salia
+        siempre el rostro de chico."""
+        from servidor.juego.avatar_inventory import character_gender, selected_form
+        for resolver in (lambda: selected_form(self.characters, account),
+                         lambda: character_gender(self.characters.current_appearance(account)),
+                         lambda: character_gender(self.characters.profile(account)["appearance"])):
+            try:
+                forma = resolver()
+            except (OSError, ValueError, KeyError):
+                continue
+            if forma:
+                return 2 if str(forma).endswith("Female") else 1
+        return 1
 
     def users(self, kind):
         rows = self.connection.execute(
