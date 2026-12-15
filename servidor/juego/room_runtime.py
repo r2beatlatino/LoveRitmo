@@ -11,6 +11,8 @@ import struct
 import uuid
 from pathlib import Path
 
+from servidor.juego import scoring
+
 GAMEINFO = struct.Struct("<BBI6BHHBBI")
 # Modos con los botones de dos equipos (rojo 1 y azul 2, tabla 0x00d5d084): batalla en equipos (2),
 # trampas en equipo (7), supervivencia (8), batalla de puntaje (12), baile 1:1 (16), escalera (21),
@@ -31,19 +33,23 @@ BOMB_PENALTY = 0.2       # la explosion quita el 20 % de la puntuacion
 SURVIVAL_MISSES = 10     # Sobrevivencia (8): Miss seguidos para quedar eliminado
 # Tercera tanda (reglas propias):
 DUEL_NOTES = 4           # Batalla de puntaje (12): frases/compases de los duelistas por cruce (~5-6 s)
-BPP_BEAT_WOWS = 3        # Mucho Beat (13): WOW seguidos para activar Hora Beat; cualquier otro juicio la corta
-# Mucho Beat (13): Beat por cada WOW en Hora Beat, al azar entre estos dos (ambos incluidos), con el generador de la
-# sala. Lo pidio el equipo (antes el Beat lo decia el cliente con su formula, unos pocos por nota). Se cambian
-# con beat_reward_min / beat_reward_max de server.json o LR_BEAT_MIN / LR_BEAT_MAX.
-BEAT_REWARD_MIN = 10
-BEAT_REWARD_MAX = 29
+BPP_BEAT_WOWS = 3        # Mucho Beat (13): WOW que llenan la barra y activan Hora Beat (0x0095b4fa)
+# Mucho Beat (13): Beat de cada WOW y de cada BIEN, al azar entre los dos valores (ambos incluidos), con el generador
+# de la sala, y tope de Beat por cancion. Regla pedida por el equipo: en el juego original solo se ganaba Beat en Hora
+# Beat y lo calculaba el cliente. Se cambian en server.json o con LR_BEAT_* (servidor/comun/server_config.py).
+BEAT_REWARD_MIN = 20
+BEAT_REWARD_MAX = 30
+BEAT_GOOD_MIN = 10
+BEAT_GOOD_MAX = 15
 FIGHT_NOTES = 30         # Baile 1:1 (16): notas del luchador que dura cada pelea
 # Rodolfo (20), PARAM\EventModeRoundCount.slk: TOTAL_ROUND = 4 y ROUNDRATE_1..4. La barra de cada ronda se
 # llena con los WOW de todos; su objetivo es max(1, (compases - 2) * ROUNDRATE * jugadores / 100) (0x0086d697).
 # Sin parar (17) y Sin parar de locura (18), CGameController_Classic: los puntos de cada nota pasan por la
 # regla del modo (0x0086d9ec). La del 17 (5) es puntos * (ronda + 1) (0x009030b7): el 186 ya llega con x1/x2/x3.
 # La del 18 (6) los deja igual (0x009030b0) aunque el 18 dibuja siempre "x3" (0x008a75fa), y su contador propio
-# solo cambia con el total del 187 (0x008a8664): el x3 lo pone el servidor (inferido).
+# solo cambia con el total del 187 (0x008a8664): el x3 lo pone el servidor (inferido). Sobre cada flecha el cliente
+# dibuja sus puntos seguidos de "x3" (0x008a6dbc, 0x00779533), igual que en el 17, donde si los multiplica. En el 17
+# el bono de combo queda fuera del multiplicador (se suma despues, 0x00903216); en el 18 llega junto y va dentro.
 NONSTOP_FACTOR = {17: 1, 18: 3}
 ROUND_TOTAL = 4
 ROUND_RATES = (30, 30, 40, 40)
@@ -99,12 +105,14 @@ def encode_chat(body, character_name, slot=0, group=0):
 
 
 class RoomSession:
-    def __init__(self, catalog, mode=1, songs_path=None, character_name=b"Jugador", level=1, results=None, experience=1, room_name=b"Sala local", password=bytes(8), theme_id=0, bot_count=0, bot_profiles=None, account=1, beat_reward=None):
+    def __init__(self, catalog, mode=1, songs_path=None, character_name=b"Jugador", level=1, results=None, experience=1, room_name=b"Sala local", password=bytes(8), theme_id=0, bot_count=0, bot_profiles=None, account=1, beat_reward=None, score_config=None, beat_good=None, beat_cap=None):
         self.account = account
-        low, high = beat_reward or (BEAT_REWARD_MIN, BEAT_REWARD_MAX)
-        if not 0 <= low <= high:
+        self.scoring = score_config or scoring.NEUTRAL
+        self.beat_reward = tuple(beat_reward or (BEAT_REWARD_MIN, BEAT_REWARD_MAX))
+        self.beat_good = tuple(beat_good or (BEAT_GOOD_MIN, BEAT_GOOD_MAX))
+        if not all(0 <= low <= high for low, high in (self.beat_reward, self.beat_good)):
             raise ValueError("Beat por evento: el minimo no puede ser mayor que el maximo")
-        self.beat_reward = (low, high)
+        self.beat_cap = BONUS_BEAT_MAX if beat_cap is None else beat_cap
         from servidor.comun.rutas import tabla
         path = songs_path or tabla("songs.json")
         songs = json.loads(path.read_text(encoding="utf-8"))
@@ -145,6 +153,7 @@ class RoomSession:
         self.scores = {0: 0}
         self.human_combos = {0: 0}
         self.judgement_counts = {0: 0}
+        self.reset_scoring()
         if mode in PAIR_MODES:
             self.teams[0] = 1
         # Estado de cada pareja durante la partida: {equipo: {"gauge": 0..100, "hearts": n, ...}}.
@@ -209,6 +218,7 @@ class RoomSession:
             raise ValueError("La partida ya empezó")
         self.humans[slot] = {"account": account, "name": name, "level": level, "experience": experience}
         self.scores[slot] = 0
+        self.forget_scoring(slot)
         self.human_combos[slot] = 0
         self.judgement_counts[slot] = 0
         # En los modos por equipos quien entra va al equipo con menos gente.
@@ -245,12 +255,29 @@ class RoomSession:
     def remove_human(self, slot):
         self.humans.pop(slot, None)
         self.scores.pop(slot, None)
+        self.forget_scoring(slot)
         self.human_combos.pop(slot, None)
         self.judgement_counts.pop(slot, None)
         self.teams.pop(slot, None)
 
     def slot_score(self, slot):
         return self.scores[slot] if slot in self.humans else self.bot_scores.get(slot, 0)
+
+    def base_score(self, slot):
+        """Puntos de la cancion sin el aumento de scoring.py: los que cuentan para la Exp, el Beat y el daño al jefe."""
+        score = self.scores.get(slot, 0) if slot in self.humans else self.bot_scores.get(slot, 0)
+        return max(0, score - self.score_boost.get(slot, 0))
+
+    def reset_scoring(self):
+        # score_boost: parte del total que puso el aumento; score_rest: resto de la division (sin el, cada nota
+        # perderia decimales); note: (puesto, juicio, locura) del paquete que se esta atendiendo.
+        self.score_boost, self.score_rest = {}, {}
+        self.score_streak, self.fever_level, self.in_fever = {}, {}, {}
+        self.note = None
+
+    def forget_scoring(self, slot):
+        for table in (self.score_boost, self.score_rest, self.score_streak, self.fever_level, self.in_fever):
+            table.pop(slot, None)
 
     def info(self):
         if self.request is None:
@@ -319,6 +346,7 @@ class RoomSession:
         self.bot_wows = dict.fromkeys(self.bots, 0)
         self.started = True
         self.scores = dict.fromkeys(self.humans, 0)
+        self.reset_scoring()
         self.human_combos = dict.fromkeys(self.humans, 0)
         self.judgement_counts = dict.fromkeys(self.humans, 0)
         self.match_id = uuid.uuid4().hex
@@ -336,9 +364,43 @@ class RoomSession:
         self.started_at = None
 
     def add_score(self, slot, delta, judged=True):
-        self.scores[slot] = min(0xffffffff, self.scores[slot] + delta)
+        """Suma los puntos de una nota y devuelve el total que se enseña. Es el unico sitio que aplica el aumento de
+        scoring.py: los modos no multiplican por su cuenta. judged=False son los puntos sin juicio (74)."""
+        judge, fever = self.note[1:] if self.note is not None and self.note[0] == slot else (None, False)
         self.judgement_counts[slot] += int(judged)
-        return self.scores[slot]
+        return self.count_points(self.scores, slot, delta, judge, fever, bonus=not judged)
+
+    def add_bot_score(self, slot, delta, judge):
+        """Como add_score, para un bot: el mismo aumento que los jugadores, para no cambiar la competencia."""
+        return self.count_points(self.bot_scores, slot, delta, judge)
+
+    def count_points(self, table, slot, delta, judge=None, fever=False, bonus=False):
+        if judge is not None and judge <= 4:
+            self.score_streak[slot] = self.score_streak.get(slot, 0) + 1 if judge >= scoring.COMBO_JUDGE else 0
+        base = min(scoring.U32, self.base_score(slot) + delta)
+        points = self.scoring.points(delta, judge, self.score_streak.get(slot, 0), fever, bonus)
+        gained, self.score_rest[slot] = divmod(points * self.scoring.rate(self.mode) + self.score_rest.get(slot, 0), 10000)
+        table[slot] = min(scoring.U32, table[slot] + gained)
+        self.score_boost[slot] = table[slot] - base
+        return table[slot]
+
+    def cut_score(self, slot, fraction):
+        """Quita una parte de los puntos (la bomba del 4), del total que se enseña y de los de los premios."""
+        base = int(self.base_score(slot) * (1 - fraction))
+        self.scores[slot] = int(self.scores[slot] * (1 - fraction))
+        self.score_boost[slot] = self.scores[slot] - base
+
+    def read_note(self, identifier, body, slot):
+        """Juicio y locura del paquete, para los bonos opcionales de scoring.py. La locura esta activa desde que el
+        nivel cae a 0 hasta que vuelve a subir: mientras dura, el cliente no lo carga (0x009031be)."""
+        judge, level = scoring.read_note(identifier, body)
+        if level is not None:
+            if level:
+                self.in_fever[slot] = False
+            elif self.fever_level.get(slot, 0):
+                self.in_fever[slot] = True
+            self.fever_level[slot] = level
+        self.note = (slot, judge, level is not None and self.in_fever.get(slot, False))
 
     def judgement(self, body, bonus=False, slot=0):
         expected = 5 if bonus else 18
@@ -366,7 +428,8 @@ class RoomSession:
         self.rewards = {}
         base = {}
         if self.played_s >= MIN_REWARD_S:
-            base = {slot: song_rewards(self.scores[slot], 1 + sum(score > self.scores[slot] for score in everyone), len(self.humans))
+            # Los premios salen de los puntos sin aumentar; el puesto, del marcador que ven todos.
+            base = {slot: song_rewards(self.base_score(slot), 1 + sum(score > self.scores[slot] for score in everyone), len(self.humans))
                     for slot in self.humans}
         self.base_exp = {slot: exp for slot, (exp, _) in base.items()}
         power = self.song_power(header)
@@ -476,6 +539,7 @@ class RoomSession:
         del self.bots[slot]
         for table in (self.bot_scores, self.bot_combos, self.bot_wows, self.teams):
             table.pop(slot, None)
+        self.forget_scoring(slot)
         self.bot_count = len(self.bots)
 
     def couple_judgement(self, slot, body):
@@ -492,6 +556,7 @@ class RoomSession:
             # El receptor lee [tabla + nota*4 - 4] sin comprobar (0x00884c5a, 0x0087b64e): el cliente manda
             # indice + 1, y una nota 0 haria leer fuera de la tabla a toda la sala.
             raise ValueError("Juicio de pareja con nota 0")
+        self.read_note(147, body, slot)
         total = self.add_score(slot, value)
         pairs = b""
         team = self.teams.get(slot, 0)
@@ -532,7 +597,8 @@ class RoomSession:
         # atacados, aqui 0); receptor 0x8f11fe. El cliente toma la vida de cada registro: daño en 22 y
         # vida maxima en 26 (vida = maxima - daño, 0x008f12ea). Con vida 0 al acabar la cancion gana.
         hp = self.mode_state.get("hp", 0) if self.mode == 30 else 0
-        damage = min(hp, sum(self.scores.get(s, 0) for s in self.humans))
+        # El daño son los puntos sin el aumento de scoring.py: si no, subir la puntuacion abarataria al jefe y sus cartas.
+        damage = min(hp, sum(self.base_score(s) for s in self.humans))
         attack, targets, combo = 0, (), 0
         if self.mode == 30:
             attack, targets, combo = self.monster_turn(judge, dance, hp - damage)
@@ -589,7 +655,7 @@ class RoomSession:
         """186 {30, 4|5, carta} -> 187: carta de premio. El cliente lee lista[carta - 1] sin comprobar
         (0x007a3097): la carta siempre 1..8. Sub 4 = primera carta, sub 5 = segunda."""
         state = self.mode_state
-        if state.get("hp") is None or sum(self.scores.get(s, 0) for s in self.humans) < state["hp"]:
+        if state.get("hp") is None or sum(self.base_score(s) for s in self.humans) < state["hp"]:
             raise ValueError("Cartas de premio sin haber vencido al jefe")
         taken = state["cards"].setdefault(sub, {})
         if slot not in taken:
@@ -689,9 +755,8 @@ class RoomSession:
                 return [(187, struct.pack("<HBB", 13, 1, len(self.occupied())))]
             if sub == 2 and len(body) == 20 and body[13] in (0, 1, 2, 3, 4, 255):
                 # 0x00876af3 (22 bytes): ... | u8 tiempo de Beat (1 activo, 0 inactivo) | u16 Beat acumulado.
-                beat, = struct.unpack_from("<H", body, 18)
                 beat_time = self.bpp_step(body[13], slot)
-                self.bpp_add_beat(slot, body[13], beat_time, beat)
+                self.bpp_add_beat(slot, body[13])
                 return [(187, relay(18, bytes((beat_time,)) + struct.pack("<H", self.pair_beat.get(slot, 0))))]
         elif mode == 20:
             if sub == 1 and len(body) == 18:
@@ -809,30 +874,31 @@ class RoomSession:
         return []
 
     def bpp_step(self, judge, slot=0):
-        """Hora Beat en Mucho Beat (13): entra con BPP_BEAT_WOWS WOW seguidos y sale ante cualquier no-WOW."""
+        """Barra de WOW y Hora Beat de Mucho Beat (13), con la regla del cliente. La barra la dibuja el solo: sube un
+        tercio con cada WOW y los demas juicios no la bajan (0x0092b258, 0x0095b675); llena, empieza Hora Beat en esa
+        misma nota; durante Hora Beat el primer juicio que no sea WOW la apaga y vacia la barra (0x0076943b)."""
         state = self.mode_state
         if not state:
             return 0
         if judge == 255:
             return state["beat_time"].get(slot, 0)
         if judge == 4:
-            wows = state["wows"].get(slot, 0) + 1
-            state["wows"][slot] = wows
-            beat_time = 1 if wows >= BPP_BEAT_WOWS else 0
-        else:
+            state["wows"][slot] = state["wows"].get(slot, 0) + 1
+        elif state["beat_time"].get(slot, 0):
             state["wows"][slot] = 0
-            beat_time = 0
+        beat_time = int(state["wows"].get(slot, 0) >= BPP_BEAT_WOWS)
         state["beat_time"][slot] = beat_time
         return beat_time
 
-    def bpp_add_beat(self, slot, judge, beat_time, client_beat=0):
-        """Beat de un evento de Hora Beat (un WOW con Hora Beat activa): al azar entre beat_reward (ambos incluidos).
-        Lo decide el servidor: el cliente asigna el acumulado del 187 sub 2 (0x00876bd3) y muestra la diferencia
-        (0x008754c2), asi que el u16 que manda el cliente no se usa. Fuera de Hora Beat no hay Beat (el cliente
-        tampoco gana: 0x00873d85)."""
-        gained = self.rng.randint(*self.beat_reward) if beat_time and judge == 4 else 0
+    def bpp_add_beat(self, slot, judge):
+        """Beat de una frase de Mucho Beat (13): un WOW da beat_reward y un BIEN beat_good, en Hora Beat o fuera de
+        ella (regla pedida). El cliente asigna el acumulado del 187 sub 2 (0x00876bd3) y enseña la diferencia sobre
+        cada puesto sin mirar si hay Hora Beat (0x008754ce). El u16 que manda el cliente (lo que el habria ganado en
+        Hora Beat, 0x00873d43) no se usa."""
+        low_high = {4: self.beat_reward, 3: self.beat_good}.get(judge)
+        gained = self.rng.randint(*low_high) if low_high else 0
         if gained:
-            self.pair_beat[slot] = min(BONUS_BEAT_MAX, self.pair_beat.get(slot, 0) + gained)
+            self.pair_beat[slot] = min(self.beat_cap, self.pair_beat.get(slot, 0) + gained)
         return gained
 
     def team_total(self, team):
@@ -863,7 +929,7 @@ class RoomSession:
         if self.mode == 16:
             return {"notes": 0, "points": {1: 0, 2: 0}}
         if self.mode == 27:
-            return {"npc": 0, "balance": 50, "last_npc": 2, "mision": 0, "last_base": 5000}
+            return {"npc": 0, "balance": 50, "last_npc": 2, "mision": 0, "last_base": self.scoring.scale(5000, self.mode)}
         if self.mode == 25:
             return {team: {"state": 0, "wows": 0, "left": 0, "streak": 0} for team in (1, 2)}
         if self.mode == 23:
@@ -1057,9 +1123,11 @@ class RoomSession:
             raise ValueError("Juicio de Torneo inválido")
         value, = struct.unpack_from("<I", body, 3)
         mision, judge = struct.unpack_from("<HB", body, 9)
+        before = self.scores.get(slot, 0)
         total = self.add_score(slot, value)
         self.mode_state["mision"] = mision
-        npc = self.tournament_step(value, judge, total / max(1, self.judgement_counts.get(slot, 1)))
+        # El rival suma segun lo que valio la nota del jugador: la misma escala que el marcador.
+        npc = self.tournament_step(total - before, judge, total / max(1, self.judgement_counts.get(slot, 1)))
         return [(187, self.tournament_packet(slot, total, body[7:16], npc))]
 
     def tournament_step(self, value, judge, fallback_base):
@@ -1155,7 +1223,7 @@ class RoomSession:
                 moment, = struct.unpack_from("<f", body, 14)
                 for bot, profile in self.bots.items():
                     bot_judge = 4 if self.rng.randrange(100) < profile["accuracy"] else self.rng.randrange(4)
-                    self.bot_scores[bot] = min(0xffffffff, self.bot_scores[bot] + (0, 300, 600, 850, 1000)[bot_judge])
+                    self.add_bot_score(bot, (0, 300, 600, 850, 1000)[bot_judge], bot_judge)
                     state["wows"] += bot_judge == 4
                     packets.insert(0, (187, struct.pack("<HBBIHhHBf", 20, 1, bot, self.bot_scores[bot], 0, 1, bar,
                                                         bot_judge, moment)))
@@ -1327,10 +1395,11 @@ class RoomSession:
             return [(187, struct.pack("<HB", 22, 2))]
         if sub == 3 and len(body) == 18:
             value, = struct.unpack_from("<I", body, 3)
+            before = self.scores.get(slot, 0)
             total = self.add_score(slot, value)
             team = self.teams.get(slot, 0)
             if team in (1, 2):
-                state["points"][team] = min(0xffffffff, state["points"][team] + value)
+                state["points"][team] = min(0xffffffff, state["points"][team] + total - before)
             # 0x008d2cdc: ronda completa (0) | puntos rojo | puntos azul | victorias | n | registro de 17
             # bytes (puesto, total, combo, baile, mision, juicio, tiempo, 0 = sigue igual).
             return [(187, struct.pack("<HBBIIBBB", 22, 3, 0, state["points"][1], state["points"][2], state["wins"][1], state["wins"][2], 1)
@@ -1467,7 +1536,7 @@ class RoomSession:
         if slot == carrier and judge != 255:
             if judge == 4:
                 return self.bomb_give(self.next_human(carrier), carrier)
-            self.scores[slot] = int(self.scores[slot] * (1 - BOMB_PENALTY))
+            self.cut_score(slot, BOMB_PENALTY)
             state["exploded"] = now
             return []
         if now - state["since"] >= BOMB_PASS_S:
@@ -1518,7 +1587,7 @@ class RoomSession:
                 self.bot_wows[slot] = self.bot_wows.get(slot, 0) + 1 if judge == 4 else 0
                 points = (0, 300, 600, 850, 1000)[judge]
                 before = self.bot_scores[slot]
-                self.bot_scores[slot] = min(0xffffffff, before + points)
+                points = self.add_bot_score(slot, points, judge) - before
                 # Dance 1 aparece en juicios capturados del cliente; en Batalla Grupal note_id es base 1 (0x008b4f75).
                 tail = struct.pack("<HhhBf", 0, 1, 1 if self.mode in (2, 7) else 0, judge, moment)
                 if self.mode == 30:
@@ -1537,7 +1606,7 @@ class RoomSession:
                         0, 1, 0, judge, moment, marca, title_pts)))
                 elif self.mode == 13:
                     beat_time = self.bpp_step(judge, slot)
-                    self.bpp_add_beat(slot, judge, beat_time)
+                    self.bpp_add_beat(slot, judge)
                     packets.append((187, struct.pack("<HBBIHHHBfBH", 13, 2, slot, self.bot_scores[slot],
                         0, 1, 0, judge, moment, beat_time, self.pair_beat.get(slot, 0))))
                 elif self.mode == 12:
@@ -1600,6 +1669,7 @@ class RoomSession:
 
     def handle(self, identifier, body, slot=0):
         self.only_sender = []
+        self.read_note(identifier, body, slot)
         if identifier == 186:
             return self.mode_score(body, slot)
         if identifier == 111:

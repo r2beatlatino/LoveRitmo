@@ -37,13 +37,23 @@ services:
       R2_CUENTAS_URL: ${R2_CUENTAS_URL:-}
       LR_PERMISOS_URL: ${LR_PERMISOS_URL:-}
       LR_GM_ENENOS: ${LR_GM_ENENOS:-}
-      # Mucho Beat: Beat por cada WOW en Hora Beat, al azar entre los dos (vacías = 10 y 29)
+      # Mucho Beat: Beat por cada WOW y por cada BIEN, al azar entre los dos, y tope por canción (vacías = 20 y 30, 10 y 15, 500)
       LR_BEAT_MIN: ${LR_BEAT_MIN:-}
       LR_BEAT_MAX: ${LR_BEAT_MAX:-}
+      LR_BEAT_BIEN_MIN: ${LR_BEAT_BIEN_MIN:-}
+      LR_BEAT_BIEN_MAX: ${LR_BEAT_BIEN_MAX:-}
+      LR_BEAT_TOPE: ${LR_BEAT_TOPE:-}
       # bonos (documentacion/BONOS.md): % de un superpoder y topes de EXP y Beat (vacías = 100, 300 y 150)
       LR_BONO_SUPERPODER: ${LR_BONO_SUPERPODER:-}
       LR_BONO_TOPE_EXP: ${LR_BONO_TOPE_EXP:-}
       LR_BONO_TOPE_BEAT: ${LR_BONO_TOPE_BEAT:-}
+      # puntuación en % (documentacion/SERVIDOR.md, «Puntuación»; vacías = 150 para todos y sin cambio el resto)
+      LR_PUNTOS: ${LR_PUNTOS:-}
+      LR_PUNTOS_MODO: ${LR_PUNTOS_MODO:-}
+      LR_PUNTOS_COMBO: ${LR_PUNTOS_COMBO:-}
+      LR_PUNTOS_LOCURA: ${LR_PUNTOS_LOCURA:-}
+      LR_PUNTOS_BONO: ${LR_PUNTOS_BONO:-}
+      LR_PUNTOS_JUICIO: ${LR_PUNTOS_JUICIO:-}
     ports:
       # login y juego: abiertos (el juego anuncia LR_IP_PUBLICA con estos mismos números)
       - "${LR_PUERTO_LOGIN:-16101}:${LR_PUERTO_LOGIN:-16101}"

@@ -48,7 +48,8 @@ class Clock:
 
 
 def public_config(**overrides):
-    return server_config.validate({"mode": "public", "bind_address": "127.0.0.1", "public_address": "198.51.100.20", **overrides})
+    # Puntos sin aumento: estas pruebas miran los paquetes de cada modo (el aumento, en test_gameplay_motor).
+    return server_config.validate({"score_percent": 100, "mode": "public", "bind_address": "127.0.0.1", "public_address": "198.51.100.20", **overrides})
 
 
 class AccountTests(unittest.TestCase):
@@ -1131,8 +1132,9 @@ class RoomTests(LobbyTests):
             21: [(struct.pack("<HBB5B", 21, 2, 0, 1, 2, 3, 4, 5)[:8], [(187, struct.pack("<HBB", 21, 2, 0))])],
         }
         beat = struct.pack("<HBIHHHBfH", 13, 2, 200, 1, 2, 3, 4, 0.5, 30)
-        # Fuera de Hora Beat no hay Beat: el 30 que dice el cliente no cuenta.
-        cases[13].append((beat, [(187, struct.pack("<HBBI", 13, 2, 0, 200) + beat[7:18] + b"\0" + struct.pack("<H", 0))]))
+        # El WOW da el Beat del servidor (aqui fijo en 25): el 30 que dice el cliente no cuenta.
+        self.server.config["beat_reward_min"] = self.server.config["beat_reward_max"] = 25
+        cases[13].append((beat, [(187, struct.pack("<HBBI", 13, 2, 0, 200) + beat[7:18] + b"\0" + struct.pack("<H", 25))]))
         for mode in (20, 21):
             note = struct.pack("<HBIHhHBf", mode, 1 if mode == 20 else 5, 10, 0, -1, 5, 4, 0.5)
             cases[mode].insert(0, (note, [(187, note[:3] + b"\0" + struct.pack("<I", 10) + note[7:18])]))
@@ -1306,9 +1308,9 @@ class RoomTests(LobbyTests):
         profile["beat"], profile["hearts"] = beat, hearts
         self.server.characters.update_profile(profile, account)
 
-    def mucho_beat_session(self, beat_reward=None):
+    def mucho_beat_session(self, beat_reward=None, beat_good=(0, 0)):
         from servidor.juego import room_runtime
-        session = room_runtime.RoomSession({}, mode=13, bot_count=0, songs_path=self.server.songs_path, beat_reward=beat_reward)
+        session = room_runtime.RoomSession({}, mode=13, bot_count=0, songs_path=self.server.songs_path, beat_reward=beat_reward, beat_good=beat_good)
         session.songs = {1: {"BPM": 120.0, "StartDelayTime": 0.0, "Second": 60.0}}
         session.song_id = 1
         session.start()
@@ -1319,19 +1321,18 @@ class RoomTests(LobbyTests):
         (identifier, body), = session.handle(186, struct.pack("<HBIHHHBfH", 13, 2, 10, 0, 1, 2, judge, 0.5, client_beat), slot=0)
         return body[19], struct.unpack_from("<H", body, 20)[0]
 
-    def test_mucho_beat_reward_is_random_between_10_and_29(self):
+    def test_mucho_beat_reward_is_random_between_20_and_30(self):
         from servidor.juego import room_runtime
-        self.assertEqual((room_runtime.BEAT_REWARD_MIN, room_runtime.BEAT_REWARD_MAX), (10, 29))
+        self.assertEqual((room_runtime.BEAT_REWARD_MIN, room_runtime.BEAT_REWARD_MAX), (20, 30))
         session = self.mucho_beat_session()
-        self.assertEqual(session.beat_reward, (10, 29))
-        # Fuera de Hora Beat (los 2 primeros WOW) no hay Beat, diga lo que diga el cliente.
-        self.assertEqual([self.mucho_beat_note(session, 4, 7) for _ in range(2)], [(0, 0), (0, 0)])
-        # Cada WOW con Hora Beat suma un valor entre 10 y 29; el acumulado va en el 187 (el cliente lo asigna).
+        self.assertEqual(session.beat_reward, (20, 30))
+        # Cada WOW suma un valor entre 20 y 30, tambien antes de Hora Beat y diga lo que diga el cliente; el
+        # acumulado va en el 187 (el cliente lo asigna).
         total = 0
-        for _ in range(15):
+        for step in range(15):
             beat_time, shown = self.mucho_beat_note(session, 4, client_beat=7)
-            self.assertEqual(beat_time, 1)
-            self.assertTrue(10 <= shown - total <= 29, shown - total)
+            self.assertEqual(beat_time, int(step >= 2))
+            self.assertTrue(20 <= shown - total <= 30, shown - total)
             total = shown
         # El juicio sin nota (255) no suma; otro juicio corta Hora Beat y tampoco suma.
         self.assertEqual(self.mucho_beat_note(session, 255), (1, total))
@@ -1341,13 +1342,13 @@ class RoomTests(LobbyTests):
 
     def test_mucho_beat_reward_generator_10000_times(self):
         # Prueba aislada del generador: 10 000 eventos, siempre en [10, 29], aparecen los 20 valores, y ninguno
-        # se aleja de la media esperada (500 por valor) mas de lo razonable para una uniforme.
-        session = self.mucho_beat_session()
+        # se aleja de la media esperada (500 por valor, con 20 valores) mas de lo razonable para una uniforme.
+        session = self.mucho_beat_session((10, 29))
         # Semilla fija: sin ella, la prueba de chi cuadrado a p = 0.001 falla por azar 1 de cada 1000 veces.
         session.rng = random.Random(20261214)
         counts = {}
         for _ in range(10000):
-            gained = session.bpp_add_beat(0, 4, 1)
+            gained = session.bpp_add_beat(0, 4)
             counts[gained] = counts.get(gained, 0) + 1
         self.assertEqual(set(counts), set(range(10, 30)))
         self.assertEqual(sum(counts.values()), 10000)
@@ -1356,19 +1357,19 @@ class RoomTests(LobbyTests):
         # Chi cuadrado con 19 grados de libertad: por debajo de 43.8 (p = 0.001).
         chi = sum((seen - 500) ** 2 / 500 for seen in counts.values())
         self.assertLess(chi, 43.8)
-        # Sin Hora Beat o sin WOW: nada.
-        self.assertEqual((session.bpp_add_beat(0, 4, 0), session.bpp_add_beat(0, 3, 1)), (0, 0))
+        # NORMAL, MAL, UY y los tramos sin juicio: nada.
+        self.assertEqual([session.bpp_add_beat(0, judge) for judge in (2, 1, 0, 255)], [0, 0, 0, 0])
 
     def test_mucho_beat_reward_is_configurable(self):
         from servidor.comun import server_config
         session = self.mucho_beat_session((3, 3))
         for _ in range(3):
             beat_time, shown = self.mucho_beat_note(session, 4)
-        self.assertEqual((beat_time, shown), (1, 3))
+        self.assertEqual((beat_time, shown), (1, 9))
         with self.assertRaises(ValueError):
             self.mucho_beat_session((30, 10))
         config = server_config.validate({})
-        self.assertEqual((config["beat_reward_min"], config["beat_reward_max"]), (10, 29))
+        self.assertEqual((config["beat_reward_min"], config["beat_reward_max"]), (20, 30))
         config = server_config.validate(server_config.env_overrides({"LR_BEAT_MIN": "12", "LR_BEAT_MAX": "40"}))
         self.assertEqual((config["beat_reward_min"], config["beat_reward_max"]), (12, 40))
         for raw in ({"beat_reward_min": 30, "beat_reward_max": 10}, {"beat_reward_min": -1}, {"beat_reward_max": "29"}):
