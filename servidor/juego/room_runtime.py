@@ -29,6 +29,10 @@ BOMB_PASS_S = 8.0        # Revientate bomba (4): sin nota del portador en este t
 BOMB_RESPAWN_S = 2.0     # tras explotar, la bomba vuelve a salir pasado este tiempo
 BOMB_PENALTY = 0.2       # la explosion quita el 20 % de la puntuacion
 SURVIVAL_MISSES = 10     # Sobrevivencia (8): Miss seguidos para quedar eliminado
+# Ultimo byte de cada registro del 180 (8, 0x008b83a7) y del 187 sub 3 (22, 0x008d2fd5): con 1 el cliente escribe
+# "생존" (sigue vivo) y dibuja el juicio; con 2, "탈락" (eliminado), lo tumba y dibuja el juicio de esa nota. Con
+# cualquier otro valor NO dibuja el juicio de nadie, ni el propio.
+SURVIVAL_ALIVE, SURVIVAL_OUT = 1, 2
 # Tercera tanda (reglas propias):
 DUEL_NOTES = 4           # Batalla de puntaje (12): frases/compases de los duelistas por cruce (~5-6 s)
 BPP_BEAT_WOWS = 3        # Mucho Beat (13): WOW seguidos para activar Hora Beat; cualquier otro juicio la corta
@@ -1325,16 +1329,16 @@ class RoomSession:
                 return []
             state["ready"].clear()
             return [(187, struct.pack("<HB", 22, 2))]
-        if sub == 3 and len(body) == 18:
+        if sub == 3 and len(body) == 18 and (body[13] <= 4 or body[9:11] == b"\xff\xff"):
             value, = struct.unpack_from("<I", body, 3)
             total = self.add_score(slot, value)
             team = self.teams.get(slot, 0)
             if team in (1, 2):
                 state["points"][team] = min(0xffffffff, state["points"][team] + value)
             # 0x008d2cdc: ronda completa (0) | puntos rojo | puntos azul | victorias | n | registro de 17
-            # bytes (puesto, total, combo, baile, mision, juicio, tiempo, 0 = sigue igual).
+            # bytes (puesto, total, combo, baile, mision, juicio, tiempo, 1 = vivo: sin el no se ve el juicio).
             return [(187, struct.pack("<HBBIIBBB", 22, 3, 0, state["points"][1], state["points"][2], state["wins"][1], state["wins"][2], 1)
-                     + bytes((slot,)) + struct.pack("<I", total) + body[7:18] + b"\0")]
+                     + bytes((slot,)) + struct.pack("<I", total) + body[7:18] + bytes((SURVIVAL_ALIVE,)))]
         if sub == 4 and len(body) == 3:
             # Notas de la ronda terminadas. Cuando terminan todos gana la ronda el equipo con mas puntos
             # (regla propia). En la ultima ronda un empate se lo lleva quien tenga mas puntos en total.
@@ -1433,15 +1437,17 @@ class RoomSession:
         return min(255, sum(wows.get(s, 0) for s, t in self.teams.items() if t == team))
 
     def survival_state(self, slot, judge):
-        """1 la primera vez que un jugador queda eliminado (Miss seguidos, regla propia); si no, 0."""
-        state = self.mode_state if self.mode == 8 else None
-        if state is None or slot in state["out"]:
-            return 0
+        """SURVIVAL_OUT desde que un jugador queda eliminado (Miss seguidos, regla propia); si no, SURVIVAL_ALIVE."""
+        state = self.mode_state
+        if slot in state["out"]:
+            return SURVIVAL_OUT
+        if judge > 4:
+            return SURVIVAL_ALIVE            # sin nota que juzgar: ni falla ni corta la racha de fallos
         state["misses"][slot] = state["misses"].get(slot, 0) + 1 if judge == 0 else 0
         if state["misses"][slot] < SURVIVAL_MISSES:
-            return 0
+            return SURVIVAL_ALIVE
         state["out"].add(slot)
-        return 1
+        return SURVIVAL_OUT
 
     def next_human(self, slot):
         humans = sorted(self.humans)
@@ -1474,7 +1480,7 @@ class RoomSession:
             return self.bomb_give(self.next_human(carrier), carrier)
         return []
 
-    def survival_score(self, slot, score, tail, alive_state=0):
+    def survival_score(self, slot, score, tail, alive_state=SURVIVAL_ALIVE):
         # 0x8b8133: cabecera 12 y registros de 17 bytes (máximo 8).
         # u8 0 | u32 puntos rojo | u32 puntos azul | u8 WOW rojo | u8 WOW azul | u8 registros. Los WOW van al
         # contador CRndTeamSurvival::TeamWow (0x00901ff3; lo lee 0x0075f286), el cliente lanza su efecto
@@ -1482,7 +1488,6 @@ class RoomSession:
         # puntos (0x008b6c7f). Es un u8: se manda hasta 255.
         header = struct.pack("<BIIBBB", 0, self.team_total(1), self.team_total(2),
                              self.team_wows(1), self.team_wows(2), 1)
-        # Ultimo byte: 1 = eliminado (0x009025c6), 0 = sin cambios.
         return header + bytes((slot,)) + struct.pack("<I",score) + tail[:11] + bytes((alive_state,))
 
     def tick_bots(self, now=None):
@@ -1613,11 +1618,19 @@ class RoomSession:
             self.teams[slot] = body[0]
             return [(112, bytes((slot, body[0])))]
         if identifier == 179:
-            if len(body) != 15 or not self.started:
+            # El juicio indexa sin comprobar las tablas del receptor (0x008b835f, 0x008b838a): solo 0..4, salvo con
+            # baile -1, que el receptor no dibuja.
+            if len(body) != 15 or not self.started or self.mode != 8 or (body[10] > 4 and body[6:8] != b"\xff\xff"):
                 raise ValueError("Juicio de supervivencia inválido")
             total = self.add_score(slot, struct.unpack_from("<I",body)[0])
             self.survival_wow(slot, body[10])
-            return [(180, self.survival_score(slot, total, body[4:], self.survival_state(slot, body[10])))]
+            tail = body[4:]
+            if slot in self.mode_state["out"]:
+                # Ya eliminado: sigue mandando notas (0x008b612c no mira si esta vivo) pero su avatar se queda en la
+                # animacion de derrota (CGameEvent_TeamSurvival_Suffer). Con baile -1 el receptor se salta el
+                # registro entero (0x008b82f3): ni baila ni sale su juicio. Los puntos del equipo van en la cabecera.
+                tail = tail[:2] + b"\xff\xff" + tail[4:]
+            return [(180, self.survival_score(slot, total, tail, self.survival_state(slot, body[10])))]
         if identifier == 134:
             if len(body) != 17 or not self.started:
                 raise ValueError("Juicio de equipo inválido")
