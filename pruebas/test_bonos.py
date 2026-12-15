@@ -9,7 +9,7 @@ from unittest import mock
 from pruebas import test_private_server as base
 from servidor import main
 from servidor.comun import server_config
-from servidor.juego import bonuses, couple, random_boxes, rewards
+from servidor.juego import avatar_inventory, bonuses, couple, random_boxes, rewards
 
 SCORE = 40180   # 60 de Exp y 300 de Beat a solas; 72 y 360 con el 20 % del primer puesto
 
@@ -28,8 +28,10 @@ class BoostTests(unittest.TestCase):
 
     def test_single_doublers_bring_100_songs(self):
         self.assertEqual([random_boxes.resolve_pack(8, sn) for sn in (9, 10)], [(9, 100), (10, 100)])
-        # Los paquetes llegan ya al SN real, con los usos de la tabla del cliente.
-        self.assertEqual(random_boxes.resolve_pack(8, 166, {"server_sn": 9, "single_quantity": 20}), (9, 20))
+        # Los paquetes llegan al SN real con sus canciones, aunque la tabla de la tienda sea vieja (sin single_quantity).
+        for real, packs in ((9, {166: 20, 203: 50, 204: 150, 205: 200, 206: 1000}), (10, {167: 20, 207: 50, 208: 150, 209: 200, 210: 1000})):
+            for sn, songs in packs.items():
+                self.assertEqual(random_boxes.resolve_pack(8, sn, {"server_sn": real}), (real, songs))
 
     def test_configuration(self):
         names = ("power_percent", "exp_bonus_cap", "beat_bonus_cap")
@@ -52,6 +54,10 @@ class BonusRoomTests(base.RoomTests):
         self.addCleanup(patch.stop)
         # La subida de nivel sale de LevelTable, que es de la instalacion del juego.
         patch = mock.patch.object(rewards, "level_for_experience", lambda total: 1)
+        patch.start()
+        self.addCleanup(patch.stop)
+        # El 24 (inventario) necesita la tabla de ropa del juego, que no esta en el repositorio: aqui basta con que salga.
+        patch = mock.patch.object(avatar_inventory, "event_inventory", lambda store, account: b"")
         patch.start()
         self.addCleanup(patch.stop)
         self.events = []
