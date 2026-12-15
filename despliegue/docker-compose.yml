@@ -37,6 +37,9 @@ services:
       R2_CUENTAS_URL: ${R2_CUENTAS_URL:-}
       LR_PERMISOS_URL: ${LR_PERMISOS_URL:-}
       LR_GM_ENENOS: ${LR_GM_ENENOS:-}
+      # Mucho Beat: Beat por cada WOW en Hora Beat, al azar entre los dos (vacías = 10 y 29)
+      LR_BEAT_MIN: ${LR_BEAT_MIN:-}
+      LR_BEAT_MAX: ${LR_BEAT_MAX:-}
     ports:
       # login y juego: abiertos (el juego anuncia LR_IP_PUBLICA con estos mismos números)
       - "${LR_PUERTO_LOGIN:-16101}:${LR_PUERTO_LOGIN:-16101}"

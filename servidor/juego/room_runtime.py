@@ -32,6 +32,11 @@ SURVIVAL_MISSES = 10     # Sobrevivencia (8): Miss seguidos para quedar eliminad
 # Tercera tanda (reglas propias):
 DUEL_NOTES = 4           # Batalla de puntaje (12): frases/compases de los duelistas por cruce (~5-6 s)
 BPP_BEAT_WOWS = 3        # Mucho Beat (13): WOW seguidos para activar Hora Beat; cualquier otro juicio la corta
+# Mucho Beat (13): Beat por cada WOW en Hora Beat, al azar entre estos dos (ambos incluidos), con el generador de la
+# sala. Lo pidio el equipo (antes el Beat lo decia el cliente con su formula, unos pocos por nota). Se cambian
+# con beat_reward_min / beat_reward_max de server.json o LR_BEAT_MIN / LR_BEAT_MAX.
+BEAT_REWARD_MIN = 10
+BEAT_REWARD_MAX = 29
 FIGHT_NOTES = 30         # Baile 1:1 (16): notas del luchador que dura cada pelea
 # Rodolfo (20), PARAM\EventModeRoundCount.slk: TOTAL_ROUND = 4 y ROUNDRATE_1..4. La barra de cada ronda se
 # llena con los WOW de todos; su objetivo es max(1, (compases - 2) * ROUNDRATE * jugadores / 100) (0x0086d697).
@@ -94,8 +99,12 @@ def encode_chat(body, character_name, slot=0, group=0):
 
 
 class RoomSession:
-    def __init__(self, catalog, mode=1, songs_path=None, character_name=b"Jugador", level=1, results=None, experience=1, room_name=b"Sala local", password=bytes(8), theme_id=0, bot_count=0, bot_profiles=None, account=1):
+    def __init__(self, catalog, mode=1, songs_path=None, character_name=b"Jugador", level=1, results=None, experience=1, room_name=b"Sala local", password=bytes(8), theme_id=0, bot_count=0, bot_profiles=None, account=1, beat_reward=None):
         self.account = account
+        low, high = beat_reward or (BEAT_REWARD_MIN, BEAT_REWARD_MAX)
+        if not 0 <= low <= high:
+            raise ValueError("Beat por evento: el minimo no puede ser mayor que el maximo")
+        self.beat_reward = (low, high)
         from servidor.comun.rutas import tabla
         path = songs_path or tabla("songs.json")
         songs = json.loads(path.read_text(encoding="utf-8"))
@@ -760,10 +769,11 @@ class RoomSession:
         return beat_time
 
     def bpp_add_beat(self, slot, judge, beat_time, client_beat=0):
-        """Suma el Beat de Hora Beat por puesto (el cliente manda 0 si juega solo o trunca a entero)."""
-        gained = min(client_beat, BEAT_PER_PACKET_MAX) if client_beat > 0 else 0
-        if beat_time and judge == 4:
-            gained = max(1, gained)
+        """Beat de un evento de Hora Beat (un WOW con Hora Beat activa): al azar entre beat_reward (ambos incluidos).
+        Lo decide el servidor: el cliente asigna el acumulado del 187 sub 2 (0x00876bd3) y muestra la diferencia
+        (0x008754c2), asi que el u16 que manda el cliente no se usa. Fuera de Hora Beat no hay Beat (el cliente
+        tampoco gana: 0x00873d85)."""
+        gained = self.rng.randint(*self.beat_reward) if beat_time and judge == 4 else 0
         if gained:
             self.pair_beat[slot] = min(BONUS_BEAT_MAX, self.pair_beat.get(slot, 0) + gained)
         return gained

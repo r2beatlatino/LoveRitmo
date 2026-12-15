@@ -30,5 +30,7 @@
   "ticket_ttl_s": 300,
   "ticket_length": 10,
   "backup_interval_s": 3600,
-  "backup_keep": 48
+  "backup_keep": 48,
+  "beat_reward_min": 10,
+  "beat_reward_max": 29
 }

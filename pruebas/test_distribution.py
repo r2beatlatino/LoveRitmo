@@ -367,6 +367,8 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             catalog = SimpleNamespace(entries={"0:2124": {}})
             session = room_runtime.RoomSession(catalog, mode=13, songs_path=songs_path, bot_count=1)
             session.start()
+            # Un Beat por evento para seguir la cuenta (el valor real sale al azar de beat_reward).
+            session.beat_reward = (1, 1)
 
             def send_phrase(judge, client_beat=0, slot=0):
                 pkt = bytearray(bytes.fromhex("0d000280100000000029000000040000403f0000"))
