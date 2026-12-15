@@ -73,6 +73,11 @@ DEFAULTS = {
     # Mucho Beat (13): Beat por cada WOW en Hora Beat, al azar entre estos dos (ambos incluidos).
     "beat_reward_min": 10,
     "beat_reward_max": 29,
+    # Bonos por objeto (servidor/juego/bonuses.py, documentacion/BONOS.md): % que da un superpoder y tope de la suma
+    # de porcentajes de EXP y de Beat. Los dobladores van despues del tope.
+    "power_percent": 100,
+    "exp_bonus_cap": 300,
+    "beat_bonus_cap": 150,
 }
 
 # Variable de entorno -> (opcion, tipo). LR_CLAVE_PUBLICA gana a R2_CUENTAS_CLAVE_PUBLICA (el
@@ -100,6 +105,9 @@ ENVIRONMENT = (
     ("LR_GM_ENENOS", "gm_enenos", list),
     ("LR_BEAT_MIN", "beat_reward_min", int),
     ("LR_BEAT_MAX", "beat_reward_max", int),
+    ("LR_BONO_SUPERPODER", "power_percent", int),
+    ("LR_BONO_TOPE_EXP", "exp_bonus_cap", int),
+    ("LR_BONO_TOPE_BEAT", "beat_bonus_cap", int),
 )
 ENVIRONMENTS = ("", "prod", "prueba")
 # Audiencia del pase (aud) cuando no se elige con LR_PASE_JUEGO o enenos_game.
@@ -251,6 +259,9 @@ def validate(raw, environ=None):
         _integer(config[field], field, low, high)
     _integer(config["beat_reward_min"], "beat_reward_min (LR_BEAT_MIN)", 0, 1000)
     _integer(config["beat_reward_max"], "beat_reward_max (LR_BEAT_MAX)", 0, 1000)
+    _integer(config["power_percent"], "power_percent (LR_BONO_SUPERPODER)", 0, 1000)
+    _integer(config["exp_bonus_cap"], "exp_bonus_cap (LR_BONO_TOPE_EXP)", 0, 1000)
+    _integer(config["beat_bonus_cap"], "beat_bonus_cap (LR_BONO_TOPE_BEAT)", 0, 1000)
     if config["beat_reward_min"] > config["beat_reward_max"]:
         raise ValueError("beat_reward_min (LR_BEAT_MIN) no puede ser mayor que beat_reward_max (LR_BEAT_MAX)")
     for field in ("allow_registration", "capture_login_layout"):

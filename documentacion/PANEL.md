@@ -50,7 +50,7 @@ dos servicios `R2_CUENTAS_URL: "http://cuentas:48195"`: ahí se pregunta quién 
 
 | método y ruta | respuesta |
 |---|---|
-| `GET capacidades` | `{"juego": "loveritmo", "version": 1, "acciones": ["ver","aviso","echar","moneda","nivel","apodo","borrar","bots","item/dar","item/quitar","personajes"], "monedas": [{"id","nombre"}], "entorno": "live"\|"test"}` (prod = `live`) |
+| `GET capacidades` | `{"juego": "loveritmo", "version": 1, "acciones": ["ver","aviso","echar","moneda","nivel","apodo","borrar","bots","item/dar","item/quitar","personajes","horario"], "monedas": [{"id","nombre"}], "entorno": "live"\|"test"}` (prod = `live`) |
 | `GET salud` | `{"en_linea": true, "jugando": n, "detalle": [{"nombre","valor"}]}`: versión, entorno, salas abiertas y en partida, bots en salas, tiempo activo |
 | `GET conectados` | `{"filas": [{"id","nick","enenos_id","ranura","donde","desde","ip"}]}`. `donde`: `lobby`, `sala 3`, `sala 3 (jugando)`, `sala 3 (mirando)` |
 | `GET buscar?q=` | `{"filas": [{"id","nick","enenos_id","ranura","conectado","resumen"}]}`: apodo (parte, sin mayúsculas), id del juego o Eñeños ID (`10000231`, `e10000231` o `#10000231`; salen sus dos ranuras). Tope 50. Las cuentas Eñeños sin personaje también salen («Sin personaje»); las archivadas no (están en `archivados`) |
@@ -154,6 +154,22 @@ motivo:
 Lo puesto vuelve a las prendas básicas del cuerpo nuevo (como al crear el personaje). Los cuerpos comprados
 en la tienda (objetos generales) se siguen eligiendo en el juego.
 
+## El horario de bonos
+
+Los bonos semanales de EXP y Beat ([BONOS.md](BONOS.md#horario-semanal-propia)). Sirve para una cuadrícula como la de
+«Eventos x2» de R2Beat, con cuatro pinceles en lugar de tres.
+
+| método y ruta | qué hace | respuesta | acción |
+|---|---|---|---|
+| `GET horario` | el horario vigente | `{"activo", "tipos": {"exp": {"nombre","exp","beat"}, "beat", "golden", "finde"}, "dias": {"lunes": [[21, 23, "golden"]], …}, "maximos": {"exp": 300, "beat": 150}, "de_fabrica", "por", "cuando", "ahora": null o {"tipo","nombre","exp","beat","hasta"}, "hora", "zona", "horas": {"exp","beat","evento"}}` | `ver` |
+| `POST horario {activo?, tipos?, dias?}` | guarda lo que venga; lo que falte queda como estaba. Se aplica al momento y avisa a los jugadores si cambia el bono de ahora. 400 con el motivo si algo no vale | `{"ok": true, …lo mismo que GET}` | `horario` |
+| `POST horario {"restablecer": true}` | vuelve al horario de fábrica | igual | `horario` |
+
+- `dias`: los siete días sin tilde, de `lunes` a `domingo`. Un día que falte dentro de `dias` queda **sin bonos**. Cada
+  franja es `[desde, hasta, tipo]`, en hora de Perú, con horas enteras (`0` a `24`) o `"HH:MM"`, sin pisarse.
+- `tipos`: los cuatro, con sus porcentajes enteros de `exp` y `beat`. `nombre` se ignora al guardar.
+- `cuando`: hora Unix. `por`: quien lo guardó (`X-Coordinador-Quien`). Los dos son `null` con el de fábrica.
+
 ## Cambios en vivo
 
 | qué | si el jugador está conectado |
@@ -161,7 +177,7 @@ en la tienda (objetos generales) se siguen eligiendo en el juego.
 | cash, cash adicional, Beat, puntos R, corazones | le llegan **al momento** (el 136 con los saldos, como la tienda): `en_vivo: true` |
 | experiencia | si **suma** y el jugador está en la sala de espera, la ve al momento (el 254 de la caja de la suerte). Si no, queda guardada: `nota` «se verá al volver a entrar» |
 | nivel, apodo | quedan guardados al momento (la próxima canción y los premios ya parten de ellos; la sala actualiza su nivel), pero el juego los muestra **al volver a entrar**: `nota` |
-| aviso, echar, bots | al momento |
+| aviso, echar, bots, `horario` | al momento (la canción en curso conserva el bono con que empezó) |
 | `item/dar` | **al momento**: el 2006 (`NetComponent_ListenAddInventoryItem`, receptor global 0x005d72a6, el que ya entrega los anillos) le mete el objeto en el inventario: `en_vivo: true` |
 | `item/quitar` de algo que **no** tiene puesto | **al momento**: el 128 (`SC_ITEM_DELETE <1,1,tipo,uid>`, receptor 0x0046ab46, el mismo borrado que la venta): `en_vivo: true` |
 | `item/quitar` de algo puesto, `ropa/poner` | quedan guardados al momento, pero el juego no tiene un paquete conocido que le cambie la ropa puesta al propio jugador: `nota` «Quedó guardado: se verá al volver a entrar.» (si en el juego guarda otro conjunto antes de salir, gana el suyo) |
@@ -170,7 +186,7 @@ en la tienda (objetos generales) se siguen eligiendo en el juego.
 ## Auditoría
 
 Cada acción que cambia algo (aviso, echar, moneda, nivel, apodo, archivar —por `borrar` o por
-`personajes/archivar`—, restaurar, bots, `item/dar`, `item/quitar`, `ropa/poner` y `cuerpo`, por panel, launcher o chat) queda en
+`personajes/archivar`—, restaurar, bots, `item/dar`, `item/quitar`, `ropa/poner`, `cuerpo` y `horario`, por panel, launcher o chat) queda en
 la tabla `gestion_auditoria` de `characters.sqlite` (entra en las copias de seguridad) con cuándo, **quién**
 (`X-Coordinador-Quien`, o `gm:<Eñeños ID>` desde el chat), el origen (`panel`/`chat`), la cuenta y qué cambió
 (antes y después). También sale en el registro del servidor (evento `gestion`). La ficha muestra los últimos
@@ -215,6 +231,7 @@ ASIGNABLES = {
     # …lo que ya está («apodo» ya existe: «Cambiar el apodo»)…
     "nivel": ("Cambiar el nivel", None),                        # contrato1: POST nivel {id, nivel}
     "bots": ("Poner o sacar bots en una sala", None),           # contrato1: POST bots {sala, cantidad, precision?}
+    "horario": ("Cambiar el horario de bonos", None),           # contrato1: POST horario {activo?, tipos?, dias?}
 }
 SOLO_ADMIN = {
     # …lo que ya está…
@@ -222,7 +239,7 @@ SOLO_ADMIN = {
 }
 ASIGNABLES_DE = {
     # …
-    "contrato1": ("moneda", "nivel", "apodo", "bots", "item/dar", "item/quitar"),
+    "contrato1": ("moneda", "nivel", "apodo", "bots", "item/dar", "item/quitar", "horario"),
 }
 RUTAS_CONTRATO1 = [
     # …las ocho de hoy…
@@ -231,6 +248,9 @@ RUTAS_CONTRATO1 = [
     ("POST", r"apodo", "apodo"),
     ("POST", r"borrar", "borrar"),
     ("POST", r"bots", "bots"),
+    # el horario de bonos (El horario de bonos)
+    ("GET", r"horario", "ver"),
+    ("POST", r"horario", "horario"),
     # la ropa («item/dar» e «item/quitar» ya existen en ASIGNABLES)
     ("GET", r"catalogo", "ver"),
     ("POST", r"item/dar", "item/dar"),          # {id, item_sn, dias?}: item_sn tal como viene en la fila del catálogo

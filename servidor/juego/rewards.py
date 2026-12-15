@@ -17,39 +17,6 @@ BASE_BEAT, SCORE_PER_BEAT = 100, 200
 WINNER_BONUS = 1.2  # primer puesto con dos o más personas en la sala
 FIELD_MAX = 32767   # int16 del paquete
 
-# Poderes especiales de la sala de espera (SpecialtemInfo.slk, tipo 8 -> 1504/1505):
-# cada SN da multiplicadores (EXP, Beat, EXP de pareja) para la siguiente cancion terminada.
-POWER_EFFECTS = {
-    244: (1, 2, 1),   # Super poder beat
-    255: (1, 2, 1),   # Super Beat(5+1)
-    256: (1, 2, 1),   # Super Beat(10+3)
-    245: (2, 1, 1),   # Super poder Envolven (EXP)
-    257: (2, 1, 1),   # Super Exp(5+1)
-    258: (2, 1, 1),   # Super Exp(10+3)
-    246: (2, 2, 1),   # Super doble poder (EXP + Beat)
-    259: (2, 2, 1),   # Doble poder(5+1)
-    260: (2, 2, 1),   # Doble poder(10+3)
-    261: (1, 1, 2),   # Super love power
-    351: (1, 1, 2),   # Super Love Power
-    352: (1, 1, 2),   # Love Power (5+1)
-    353: (1, 1, 2),   # Love Power (10+3)
-    363: (1, 1, 2),   # Love Power(x10)
-    364: (1, 1, 2),   # Love Power(x15)
-    365: (1, 1, 2),   # Love Power(x20)
-    380: (1, 1, 2),   # Love Power(x5)
-}
-
-
-def is_power_item(sn):
-    return sn in POWER_EFFECTS
-
-
-def combine_powers(current, item_sn):
-    """Combina el multiplicador activo (exp, beat, love) con el nuevo poder activado."""
-    cur = current or (1, 1, 1)
-    eff = POWER_EFFECTS.get(item_sn, (1, 1, 1))
-    return max(cur[0], eff[0]), max(cur[1], eff[1]), max(cur[2], eff[2])
-
 
 def song_rewards(score, rank=1, humans=1):
     """(exp, beat) por una canción con esa puntuación. Sin puntuación no hay premio."""

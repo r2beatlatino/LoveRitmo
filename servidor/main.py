@@ -32,6 +32,8 @@ from servidor.juego.bots import load_settings as load_bots
 from servidor.juego.match_results import MatchResults
 from servidor.juego.lobby_replies import is_notice, lobby_reply
 from servidor.juego import attendance
+from servidor.juego import bonuses
+from servidor.juego.bonus_schedule import BonusSchedule
 from servidor.juego import manito
 from servidor.juego import fam_quickmatch
 from servidor.juego.manito import ManitoStore
@@ -49,7 +51,13 @@ from servidor.juego import fam
 from servidor.gestion import comandos as gm_comandos
 from servidor.gestion.operaciones import Gestion
 CS_HOROSCOPE, SC_HOROSCOPE, HOROSCOPE_HEARTS = 298, 299, 1
+# El nombre del contrato (SNEMOTION) engaña: es el superpoder de la sala de espera (servidor/juego/bonuses.py).
 CS_SN_EMOTION, SC_SN_EMOTION = 1504, 1505
+# Espera tras salir de los resultados para poner al dia la sala de espera si el cliente no pide la musica.
+RETURN_REFRESH_S = 5.0
+# Horario de bonos: cada cuanto se mira si empezo o termino uno, y espera para avisar a quien acaba de entrar.
+SCHEDULE_CHECK_S = 15.0
+SCHEDULE_WELCOME_S = 5.0
 CS_EVENT_REWARD, SC_EVENT_REWARD = 211, 212
 CS_VISIT_FRIEND, SC_VISIT_FRIEND, VISIT_NO_ROOM = 562, 563, 303
 from servidor.juego.couple import CoupleStore
@@ -147,6 +155,18 @@ class LabServer:
         self.messenger = MessengerStore(self.characters.connection)
         self.couples = CoupleStore(self.characters.connection)
         self.rings = RingStore(self.characters.connection)
+        self.bonuses = bonuses.BonusStore(self.characters, **{field: self.config[name] for field, name in (
+            ("power_percent", "power_percent"), ("exp_cap", "exp_bonus_cap"), ("beat_cap", "beat_bonus_cap")) if name in self.config})
+        self.schedule = BonusSchedule(self.characters.connection)
+        self.bonuses.event = self.schedule.current
+        # Cuentas que ya vieron el aviso del bono de ahora (cambiar de canal vuelve a entrar: no se repite).
+        self.welcomed = set()
+        self.welcomes = set()
+        self.bonuses.partner, self.bonuses.couple_exp = self.couples.partner, self.couples.game_exp
+        # Quien termino una cancion con bonos -> si hay que volver a mandarle la sala (39), y quien ya salio de los
+        # resultados (84). Se pone al dia al volver a la sala de espera: refresh_after_song.
+        self.after_song = {}
+        self.returned = set()
         self.gardens = garden.GardenStore(self.characters, self.couples)
         self.mail = mail.MailStore(self.characters, self.messenger, self.item_prices)
         self.gardens.mail = self.mail
@@ -261,6 +281,7 @@ class LabServer:
     async def song_rewards(self, room):
         """Guarda la Exp y el Beat que el paquete 81 acaba de mostrar (el cliente ya los sumo)."""
         from servidor.juego.rewards import level_for_experience
+        self.note_bonuses(room)
         for slot, (experience, beat) in room.session.rewards.items():
             human = room.session.humans.get(slot)
             if human is None or self.characters.get(human["account"]) is None:
@@ -284,6 +305,90 @@ class LabServer:
                 if seat is not None and self.characters.get(human["account"]) is not None:
                     await room.deliver([seat], [(136, self.characters.economic(human["account"]))])
 
+    async def announce_bonus(self):
+        """Avisa a todos con el rotulo del altavoz si el bono del horario empezo, cambio o termino."""
+        text = self.schedule.change()
+        if text is None:
+            return
+        self.event("bonus_schedule", text=text)
+        self.welcomed = set(self.lobby.members)
+        await self.push_all(*self.gestion.paquete_aviso(text))
+
+    async def run_schedule(self):
+        while True:
+            await asyncio.sleep(SCHEDULE_CHECK_S)
+            try:
+                await self.announce_bonus()
+            except Exception as error:  # noqa: BLE001 - un aviso que falla no para el horario
+                self.event("bonus_schedule_failed", detail=type(error).__name__)
+
+    async def welcome_bonus(self, account):
+        """A quien entra con un bono en marcha, el mismo aviso, una vez por bono."""
+        await asyncio.sleep(SCHEDULE_WELCOME_S)
+        text = self.schedule.active_text()
+        if text is not None and account in self.lobby.members and account not in self.welcomed:
+            self.welcomed.add(account)
+            await self.push(account, *self.gestion.paquete_aviso(text))
+
+    def note_bonuses(self, room):
+        """Apunta a quien hay que ponerle al dia el inventario o el superpoder de la sala tras la cancion."""
+        for seat in room.members():
+            if room.session.power_spent or seat.account in self.bonuses.changed:
+                self.after_song[seat.account] = room.session.power_spent or self.after_song.get(seat.account, False)
+
+    def left_results(self, account):
+        """84: sale de los resultados. El cliente rehace la sala de espera con el superpoder que recordaba
+        (0x0058f7c6) y no vuelve a pedir el 39: se le manda cuando pide la musica de la sala (157) y, si no la
+        pide (cancion sin llaves), RETURN_REFRESH_S despues."""
+        if account in self.after_song:
+            self.returned.add(account)
+            asyncio.get_running_loop().call_later(
+                RETURN_REFRESH_S, lambda: asyncio.ensure_future(self.refresh_after_song(account)))
+
+    async def refresh_after_song(self, account):
+        if account not in self.returned:
+            return
+        self.returned.discard(account)
+        stale_room = self.after_song.pop(account, False)
+        packets = self.bonuses.inventory_packets(account)
+        room = next((r for r in self.rooms.rooms.values() if r.seat_of(account) is not None), None)
+        if stale_room and room is not None and room.session.started:
+            self.after_song[account] = True   # ya empezo otra cancion: al volver de ella
+        elif stale_room and room is not None:
+            packets.append(room.info_packet())
+        for identifier, payload in packets:
+            await self.push(account, identifier, payload)
+
+    async def use_superpower(self, account, body, room, seat, send, event):
+        """1504 <u32 SN> -> 1505: enciende un superpoder en la sala de espera, para todos y por una cancion."""
+        sn = struct.unpack("<I", body)[0]
+        if sn in shop.HEART_PACKS and room is not None and seat is not None:
+            # Un "Corazon xN" gastado desde la sala vale igual que con el 184. Sin 1505: ese SN no esta en la tabla
+            # de poderes del cliente y lo cerraria a toda la sala.
+            packets, detail = shop.use_item(self.characters, body, account, mail=self.mail)
+            event("item_use", **detail)
+            for packet in packets:
+                await send(*packet)
+            return
+        reason = ("desconocido" if sn not in bonuses.SUPERPOWERS else
+                  "fuera_de_la_sala" if room is None or seat is None or seat.group != 0 else
+                  "partida_en_curso" if room.session.started else
+                  "ya_hay_uno" if room.session.power_sn else None)
+        if reason is None and bonuses.SUPERPOWERS[sn] == bonuses.POWER_COUPLE and self.couples.partner(account) not in {s.account for s in room.seats.values()}:
+            reason = "sin_pareja_en_la_sala"   # solo da Exp de pareja: sin ella se perderia
+        packets = self.bonuses.spend_power(account, sn) if reason is None else None
+        if reason is None and packets is None:
+            reason = "sin_objeto"
+        event("superpower", item_sn=sn, result=reason or "encendido", room_id=room.id if room is not None else None)
+        if reason is not None:
+            await send(SC_SN_EMOTION, b"\x00")
+            return
+        room.session.power_sn = sn
+        for packet in packets:
+            await send(*packet)
+        await room.deliver(room.members(), [(SC_SN_EMOTION, struct.pack("<BIII", 1, account, sn, 0))])
+        await self.rooms.refresh(room)
+
     async def couple_results(self, room):
         """Experiencia de pareja cuando los dos terminan una partida en la misma sala."""
         present = {seat.account: seat for seat in room.seats.values()}
@@ -293,12 +398,10 @@ class LabServer:
             if partner not in present or account in done:
                 continue
             done.update((account, partner))
-            rewards = getattr(room.session, "rewards", {})
-            song_exp = sum(rewards.get(present[member].slot, (0, 0))[0] for member in (account, partner))
-            powers = getattr(room, "match_powers", {})
-            love_mult = max(powers.get(account, (1, 1, 1))[2], powers.get(partner, (1, 1, 1))[2])
-            gain = (couple.EXP_PER_GAME + couple.EXP_SONG_FACTOR * song_exp) * love_mult
-            old, new, exp = self.couples.add_exp(account, gain)
+            # Sin los bonos por objeto de la cancion: la pareja solo sube mas con su propio superpoder.
+            song_exp = sum(room.session.base_exp.get(present[member].slot, 0) for member in (account, partner))
+            power = room.session.couple_power.get(present[account].slot, 0)
+            old, new, exp = self.couples.add_exp(account, self.couples.game_exp(song_exp) + power)
             self.event("couple_exp", room_id=room.id, level=new, exp=exp)
             packets = [(couple.SC_SEND_NEWCOUPLE, couple.encode_exp(old, new, exp))]
             if new != old:
@@ -1505,6 +1608,8 @@ class LabServer:
                             event("room_request_rejected", identifier=identifier, detail="Longitud, estado o permiso no admitidos")
                         else:
                             event("room_request_handled", room_id=room.id, identifier=identifier, music_id=room_session.song_id, started=room_session.started, score=room_session.slot_score(seat.slot))
+                            if identifier == 84:
+                                self.left_results(account)
                             if room is not None:
                                 await self.rooms.refresh(room)
                 elif identifier == 30 and logged_in and not body:
@@ -1536,40 +1641,7 @@ class LabServer:
                     event("horoscope", ok=ok)
                     await send(SC_HOROSCOPE, bytes((1, body[0], body[1])) + struct.pack("<I", self.characters.profile(account)["hearts"]) if ok else b"\x00")
                 elif identifier == CS_SN_EMOTION and logged_in and len(body) == 4:
-                    # Emocion especial o poder de la sala de espera: gasta 1 unidad (tipo 8) y activa su efecto.
-                    sn = struct.unpack("<I", body)[0]
-                    connection = self.characters.connection
-                    consume_packets = []
-                    with connection:
-                        row = connection.execute(
-                            "SELECT uid, quantity FROM character_shop_items WHERE account = ? AND item_type = 8 AND item_sn = ? "
-                            "AND (expires = 0 OR expires > ?) ORDER BY uid LIMIT 1",
-                            (account, sn, int(time.time())),
-                        ).fetchone()
-                        if row is not None and room is not None and seat is not None:
-                            shop._consume_general_row(connection, account, row[0], row[1])
-                    if row is not None and room is not None and seat is not None:
-                        # Fuera de la transaccion, como en shop.use_item (event_inventory confirma la suya).
-                        consume_packets = shop._consumed_packets(self.characters, account, row[0], row[1])
-                    event("sn_emotion", item_sn=sn, ok=row is not None and room is not None)
-                    if row is None or room is None or seat is None:
-                        await send(SC_SN_EMOTION, b"\x00")
-                    else:
-                        from servidor.juego import rewards as _rewards
-                        if _rewards.is_power_item(sn):
-                            room.activate_power(account, sn)
-                        for packet in consume_packets:
-                            await send(*packet)
-                        # Un "Corazon xN" gastado por aqui se consumia sin dar nada: se suma igual que en
-                        # shop.use_item (184) y se reenvian los saldos con el 136.
-                        hearts = shop.HEART_PACKS.get(sn)
-                        if hearts is not None:
-                            with connection:
-                                connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (?)", (account,))
-                                connection.execute("UPDATE character_settings SET hearts = MIN(2147483647, hearts + ?) WHERE account = ?",
-                                                   (hearts, account))
-                            await send(136, self.characters.economic(account))
-                        await room.deliver(room.members(), [(SC_SN_EMOTION, struct.pack("<BIII", 1, account, sn, 0))])
+                    await self.use_superpower(account, body, room, seat, send, event)
                 elif identifier == CS_EVENT_REWARD and logged_in and len(body) == 5:
                     # Tienda de evento: no hay eventos activos (nunca se envia 208), asi que falta cantidad (texto 244).
                     await send(SC_EVENT_REWARD, b"\x01")
@@ -1652,8 +1724,13 @@ class LabServer:
                         self.event("musicdata_unavailable", kind=kind, music_id=music_id)
                     else:
                         await send(SC_SEND_MUSICDATA, encode_musicdata_body(kind, music_id, *metadata))
+                    await self.refresh_after_song(account)
                 elif identifier == CS_SEND_GOLDENTIME and logged_in and body == b"\x01":
                     await send(SC_SEND_GOLDENTIME, encode_goldentime_empty())
+                    if self.schedule.current() is not None:
+                        welcome = asyncio.ensure_future(self.welcome_bonus(account))
+                        self.welcomes.add(welcome)
+                        welcome.add_done_callback(self.welcomes.discard)
                 elif identifier == CS_SEND_ITEMONOFF and logged_in and body == b"\x01":
                     await send(SC_SEND_ITEMONOFF, encode_itemonoff_empty())
                 elif identifier == CS_REQ_MUSIC_HOT and logged_in and not body:
@@ -1785,6 +1862,10 @@ class LabServer:
                 event("room_cleanup_failed", detail=str(error))
             if account is not None and self.online.get(account) is writer:
                 del self.online[account]
+                # Al volver a entrar el inventario se carga entero: no queda nada por poner al dia.
+                self.returned.discard(account)
+                self.after_song.pop(account, None)
+                self.bonuses.changed.pop(account, None)
                 if self.public and logged_in and writer.get_extra_info("sockname")[1] == self.game_port:
                     # El cliente vuelve a entrar al game server al cambiar de canal: la sesion de su IP
                     # sigue valida unos minutos despues de cada desconexion.
@@ -1877,6 +1958,7 @@ async def run(args, stop=None):
 
     make_backups("arranque")
     backup_task = asyncio.create_task(periodic_backups())
+    schedule_task = asyncio.create_task(implementation.run_schedule()) if args.role != "login" else None
     loop = asyncio.get_running_loop()
     handled = []
     if stop is None:
@@ -1968,6 +2050,8 @@ async def run(args, stop=None):
         implementation.voice.close()
         implementation.event("stopped", connections_closed=closed)
         backup_task.cancel()
+        if schedule_task is not None:
+            schedule_task.cancel()
         make_backups("cierre")
         implementation.characters.close()
         implementation.tutorials.close()

@@ -32,5 +32,8 @@
   "backup_interval_s": 3600,
   "backup_keep": 48,
   "beat_reward_min": 10,
-  "beat_reward_max": 29
+  "beat_reward_max": 29,
+  "power_percent": 100,
+  "exp_bonus_cap": 300,
+  "beat_bonus_cap": 150
 }

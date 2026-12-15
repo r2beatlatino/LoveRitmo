@@ -170,6 +170,16 @@ class RoomSession:
         self.started_at = None
         self.played_s = 0.0
         self.rewards = {}
+        # Exp de la cancion sin bonos y Exp de pareja del superpoder, por puesto (las usa couple_results).
+        self.base_exp = {}
+        self.couple_power = {}
+        # Dobladores y superpoderes (servidor/juego/bonuses.py); None = sin bonos por objeto.
+        self.bonuses = None
+        # SN del superpoder encendido en la sala (0 = ninguno) y si ya se gasto en la ultima cancion.
+        self.power_sn = 0
+        self.power_spent = False
+        # Bono del horario (bonus_schedule.py) con que empezo la cancion: cuenta la hora de inicio.
+        self.song_event = None
         if self.song_id is not None:
             # 18 bytes del emisor 0x00531e78; selector 0 = cancion concreta.
             self.request = struct.pack("<BBI6BHHBB", mode, 1, self.song_id,
@@ -313,6 +323,8 @@ class RoomSession:
         self.judgement_counts = dict.fromkeys(self.humans, 0)
         self.match_id = uuid.uuid4().hex
         self.final_result = None
+        self.power_spent = False
+        self.song_event = self.bonuses.event() if self.bonuses is not None else None
         self.started_at = time.monotonic()
         # 0x00538116 confirma; 0x0053e3ed comienza la carga con la cancion sincronizada.
         return [(43, b"\x01"), *extra, (44, b"")]
@@ -337,7 +349,7 @@ class RoomSession:
         total = self.add_score(slot, struct.unpack_from("<I", body)[0], not bonus)
         return bytes((slot,)) + struct.pack("<I", total) + body[4:]
 
-    def finish(self, multipliers=None):
+    def finish(self):
         if self.final_result is not None:
             return self.final_result
         if not self.started:
@@ -345,28 +357,36 @@ class RoomSession:
         # Receptor 0x00860284: cabecera 27 bytes y un registro de jugador de 78 bytes: slot en 0,
         # puntuacion en 1, Exp ganada (int16) en 5 y Beat ganado (int16) en 7. El byte 69 es una pieza
         # de puzzle y el uint32 en 70 puntos de gremio: a cero, o el cliente muestra premios falsos.
+        from servidor.juego.bonus_schedule import result_fields
         from servidor.juego.rewards import FIELD_MAX, MIN_REWARD_S, song_rewards
         self.played_s = time.monotonic() - self.started_at if self.started_at is not None else 0.0
         header = bytearray(27)
         header[26] = len(self.humans) + self.bot_count
         everyone = [self.scores[slot] for slot in self.humans] + list(self.bot_scores.values())
         self.rewards = {}
+        base = {}
+        if self.played_s >= MIN_REWARD_S:
+            base = {slot: song_rewards(self.scores[slot], 1 + sum(score > self.scores[slot] for score in everyone), len(self.humans))
+                    for slot in self.humans}
+        self.base_exp = {slot: exp for slot, (exp, _) in base.items()}
+        power = self.song_power(header)
+        event_flags = result_fields(header, self.song_event) if any(self.base_exp.values()) else 0
         players = bytearray()
         for slot, human in sorted(self.humans.items()):
             player = bytearray(78)
             player[0] = slot
             struct.pack_into("<I", player, 1, self.scores[slot])
             if self.played_s >= MIN_REWARD_S:
-                self.rewards[slot] = song_rewards(self.scores[slot], 1 + sum(score > self.scores[slot] for score in everyone), len(self.humans))
+                (experience, beat), (power_exp, power_beat) = self.with_bonuses(human["account"], base[slot], power)
                 if self.mode in BONUS_BEAT_MODES and self.pair_beat.get(slot):
                     # Beat de los tiempos de Beat: el cliente lo suma a su saldo con el resto del 81.
-                    experience, beat = self.rewards[slot]
-                    self.rewards[slot] = (experience, min(FIELD_MAX, beat + self.pair_beat[slot]))
-                if multipliers and slot in multipliers:
-                    exp_mult, beat_mult, _ = multipliers[slot]
-                    experience, beat = self.rewards[slot]
-                    self.rewards[slot] = (min(FIELD_MAX, experience * exp_mult), min(FIELD_MAX, beat * beat_mult))
-                struct.pack_into("<hh", player, 5, *self.rewards[slot])
+                    beat = min(FIELD_MAX, beat + self.pair_beat[slot])
+                self.rewards[slot] = (experience, beat)
+                # El cliente suma al nivel la Exp de 5 mas la de 29 (0x008067d0), pero al saldo solo el Beat de 7
+                # (0x008607bb): la Exp del superpoder va aparte y el Beat de 25 solo se muestra.
+                struct.pack_into("<hh", player, 5, experience - power_exp, beat)
+                struct.pack_into("<I", player, 21, event_flags if any(base[slot]) else 0)
+                struct.pack_into("<III", player, 25, power_beat, power_exp, self.couple_power.get(slot, 0))
             players.extend(player)
         for slot, score in self.bot_scores.items():
             record = bytearray(78)
@@ -383,6 +403,39 @@ class RoomSession:
                 self.results.save(match, self.song_id, self.mode, self.scores[slot], self.judgement_counts[slot], human["account"])
         self.started = False
         return self.final_result
+
+    def song_power(self, header):
+        """Superpoder de la sala para esta cancion: (% Exp, % Beat). Se gasta si la cancion da premio; si no, sigue
+        encendido. Escribe su SN en la cabecera del 81 (u32 en 12: sin el, el cliente no enseña el panel)."""
+        from servidor.juego.bonuses import SUPERPOWERS, power_bonus
+        self.couple_power = {}
+        if self.bonuses is None or self.power_sn not in SUPERPOWERS or not any(self.base_exp.values()):
+            return 0, 0
+        experience, beat, love = power_bonus(SUPERPOWERS[self.power_sn], self.bonuses.power_percent)
+        if love:
+            slots = {human["account"]: slot for slot, human in self.humans.items()}
+            for account, slot in slots.items():
+                partner = slots.get(self.bonuses.partner(account))
+                if partner is not None:
+                    amount = self.bonuses.couple_exp(self.base_exp.get(slot, 0) + self.base_exp.get(partner, 0))
+                    self.couple_power[slot] = amount * love // 100
+        struct.pack_into("<I", header, 12, self.power_sn)
+        self.power_sn, self.power_spent = 0, True
+        return experience, beat
+
+    def with_bonuses(self, account, base, power):
+        """((Exp, Beat) con sus bonos, (Exp, Beat) que pone el superpoder). Gasta una cancion de cada doblador."""
+        from servidor.juego.bonuses import boost
+        from servidor.juego.rewards import FIELD_MAX
+        if self.bonuses is None or not any(base):
+            return base, (0, 0)
+        caps = self.bonuses.exp_cap, self.bonuses.beat_cap
+        doubles = self.bonuses.spend_doublers(account)
+        event = (self.song_event["exp"], self.song_event["beat"]) if self.song_event else (0, 0)
+        totals = tuple(min(FIELD_MAX, boost(amount, extra + percent, cap, double))
+                       for amount, extra, percent, cap, double in zip(base, event, power, caps, doubles))
+        plain = tuple(min(FIELD_MAX, boost(*values)) for values in zip(base, event, caps, doubles))
+        return totals, tuple(total - without for total, without in zip(totals, plain))
 
     def bot_join_packets(self, appearance):
         from servidor.comun.protocol import encode_room_player
@@ -1527,7 +1580,7 @@ class RoomSession:
 
     def room_info(self):
         from servidor.comun.protocol import encode_room_info
-        return encode_room_info(1, self.room_name, int(any(self.password)), self.password, self.theme_id)
+        return encode_room_info(1, self.room_name, int(any(self.password)), self.password, self.theme_id, map_id=self.power_sn)
 
     def update_room(self, body):
         # Emisores 0x0053289a, 0x00535ac1 y 0x005371fd: selector 2,

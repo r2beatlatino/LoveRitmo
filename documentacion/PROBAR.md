@@ -19,6 +19,16 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Archivar un personaje desde el launcher: desaparece de la lista, la ranura queda vacía y el nombre se
   puede usar con otro personaje. Restaurarlo desde el panel lo devuelve con su ropa, monedas y amigos.
 
+### Bonos ([BONOS.md](BONOS.md))
+- [ ] Comprar «Dobla tu EXP»: el inventario muestra 100 usos. Tras una canción de más de 30 s, la EXP sale doble y al
+  volver a la sala quedan 99.
+- [ ] En la sala de espera, tocar el personaje y usar un superpoder: se ve el efecto y el icono. Con uno encendido no deja
+  usar otro.
+- [ ] Al terminar la canción sale el panel «Super poder» con su EXP o Beat. Al volver a la sala, el icono se apaga.
+- [ ] Con dos jugadores: el superpoder de uno sube el premio de los dos.
+- [ ] Al llegar la hora de un bono del horario sale el aviso grande. Una canción empezada en esa hora enseña el panel
+  Golden Time o BONUS y el premio sube. Al terminar la hora sale el aviso de fin.
+
 ### Tienda e inventario
 - [ ] **Duración de lo comprado:** comprar una prenda, un accesorio y un conjunto por 1 día y otro indefinido.
   - El de 1 día muestra el tiempo que le queda («0 día(s) 23 hora(s)»); el indefinido, «Período indefinido» o «Ilimitado».

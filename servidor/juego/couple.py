@@ -231,6 +231,11 @@ class CoupleStore:
                                     (deco, title, flag, message, couple["idx"]))
         return True
 
+    @staticmethod
+    def game_exp(song_exp):
+        """Exp de una partida juntos, segun la Exp de cancion (sin bonos) que sacaron los dos."""
+        return EXP_PER_GAME + EXP_SONG_FACTOR * song_exp
+
     def add_exp(self, account, amount=EXP_PER_GAME):
         """Devuelve (nivel anterior, nivel nuevo, exp) o None si no tiene pareja."""
         couple = self.couple_of(account)

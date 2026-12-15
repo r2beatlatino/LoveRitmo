@@ -13,6 +13,12 @@ XMAS_BOX_BODIES = {
 
 # Paquetes (limit_single_quantity > 1 con ServerSendSN apuntando al objeto real).
 PACK_ITEMS = {
+    9: (9, 100),       # Dobla tu EXP -> 100 canciones (la cantidad son usos, servidor/juego/bonuses.py)
+    10: (10, 100),     # Dobla tus Beats -> 100 canciones
+    # Sus paquetes, con las canciones de limit_single_quantity. Van escritos porque un shop-items.json generado antes
+    # de que se guardara single_quantity no trae el dato (misma VERSION) y cada paquete daria una sola cancion.
+    166: (9, 20), 203: (9, 50), 204: (9, 150), 205: (9, 200), 206: (9, 1000),        # EXP Bonus (N)
+    167: (10, 20), 207: (10, 50), 208: (10, 150), 209: (10, 200), 210: (10, 1000),   # Beat Bonus (N)
     1428: (1422, 11),  # X-mas Box M (10+1)
     1429: (1423, 11),  # X-mas Box M3 (10+1)
     1430: (1424, 11),  # X-mas Box M4 (10+1)

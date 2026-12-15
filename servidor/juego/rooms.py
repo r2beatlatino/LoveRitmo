@@ -168,16 +168,8 @@ class Room:
         self.lucky = lucky_box.LuckyBox()
         # Partida rapida de Fam: equipo fijo de cada cuenta (1 la Fam del creador, 2 la otra).
         self.fixed_teams = {}
-        # Poderes activos para la siguiente partida (cuenta -> (exp_mult, beat_mult, love_mult)).
-        self.active_powers = {}
-        self.match_powers = {}
         self.lucky_task = None
         self.title_task = None
-
-    def activate_power(self, account, item_sn):
-        from servidor.juego.rewards import combine_powers
-        self.active_powers[account] = combine_powers(self.active_powers.get(account), item_sn)
-        return self.active_powers[account]
 
     # --- consulta -------------------------------------------------------------------------------
     def seat_of(self, account):
@@ -221,7 +213,8 @@ class Room:
     def info_packet(self):
         # El uint32 de SC_SEND_ROOMINFO es el numero de sala (el cliente lo compara con 301/302).
         return 39, encode_room_info(self.id, self.session.room_name, int(self.has_password()),
-                                    self.session.password, self.session.theme_id, slots=self.slot_bytes())
+                                    self.session.password, self.session.theme_id, slots=self.slot_bytes(),
+                                    map_id=self.session.power_sn)
 
     def occupied(self):
         return set(self.session.occupied()) | set(self.seats)
@@ -362,7 +355,8 @@ class Room:
                 icons[offset + slot] = ICON_GIRL if female else ICON_BOY
         name = bytes(self.session.room_name).split(b"\0", 1)[0][:19]
         return struct.pack("<IBB20sBIBB24sIIII", self.id, int(bool(self.session.started)), int(self.has_password()),
-                           name, self.session.room_mode, self.session.theme_id, len(occupied), self.open_count(), bytes(icons), 0, 0, 0, 0)
+                           name, self.session.room_mode, self.session.theme_id, len(occupied), self.open_count(), bytes(icons),
+                           self.session.power_sn, 0, 0, 0)   # SN del superpoder: su icono en la lista (0x00516c92)
 
     # --- entrar y salir ---------------------------------------------------------------------------
     def join(self, seat, password=bytes(CREATE_ROOM_PASSWORD_SIZE)):
@@ -412,7 +406,6 @@ class Room:
         seat = self.seat_of(account)
         if seat is None:
             return []
-        self.active_powers.pop(account, None)
         was_master = self.is_master(seat)
         if seat.group == 1:
             del self.watchers[seat.slot]
@@ -931,14 +924,9 @@ class Room:
     async def publish_results(self):
         if self.session.final_result is None and not self.session.started:
             return
-        multipliers = {slot: self.active_powers[seat.account] for slot, seat in self.seats.items() if seat.account in self.active_powers}
-        result = self.session.finish(multipliers=multipliers)
+        result = self.session.finish()
         self.finished.clear()
         self.cancel_finish_timer()
-        rewarded = self.session.played_s >= MIN_REWARD_S
-        self.match_powers = ({seat.account: self.active_powers.pop(seat.account)
-                              for seat in self.seats.values() if seat.account in self.active_powers}
-                             if rewarded else {})
         self.event("room_results", room_id=self.id, players=len(self.seats), song=self.session.song_id)
         extras = self._apply_title_award(self.session.result_extras)
         await self.deliver(self.members(), extras + [(81, result)])
@@ -1015,6 +1003,7 @@ class RoomRegistry:
         room.on_title_award = self.on_title_award
         room.resolve_theme = self.resolve_theme
         room.wallet = self.wallet
+        session.bonuses = getattr(self.wallet, "bonuses", None)
         room.start_lucky()
         self.rooms[room_id] = room
         return room

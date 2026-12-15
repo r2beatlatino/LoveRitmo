@@ -274,6 +274,9 @@ class ServerTestCase(unittest.IsolatedAsyncioTestCase):
         self.bob = self.accounts.create("bob_2", "secret2")
         self.server = LabServer(REGISTRY, database=":memory:", config=self.config, accounts=self.accounts, base=self.directory.name)
         self.server.event = lambda *args, **kwargs: None
+        # Un lunes a las 3:00 de Peru: sin bono del horario, sea cual sea la hora a la que corran las pruebas.
+        self.server.schedule.clock = lambda: 1796630400
+        self.server.schedule.announced = None
         # El catalogo de ropa sale de la instalacion del juego, que no esta en GitHub: la ropa de
         # creacion se comprueba aparte (CreationAndShopTests) con un catalogo de prueba.
         creation_check = mock.patch("servidor.main.creation_problem", lambda body: None)
@@ -2778,6 +2781,7 @@ class RoomTests(LobbyTests):
         saldos = [body for pid, body in await drain(alice) if pid == 136]
         self.assertEqual(self.server.characters.profile(self.alice)["hearts"], 60)
         self.assertEqual(struct.unpack("<5I", saldos[0])[3], 60)
+        self.assertEqual([body for pid, body in await drain(bob) if pid == 1505], [])   # ese SN cerraria su cliente
         # 37 "Corazon" a secas: sin numero en el nombre, se le pusieron 50 por el precio (igual que el x50).
         self.assertEqual(detail["result"], comprar(37, "Corazon")[1]["result"])
         await alice.send(184, struct.pack("<I", 37))
@@ -3385,7 +3389,7 @@ class RoomTests(LobbyTests):
         bob.close()
         carol.close()
 
-    async def test_horoscope_event_shop_and_special_emotion(self):
+    async def test_horoscope_event_shop_and_superpower(self):
         alice = await self.enter("alice", "secret1", "Alicia")
         await drain(alice)
         await alice.send(298, bytes((2, 7)))
@@ -3397,15 +3401,15 @@ class RoomTests(LobbyTests):
         self.assertEqual(await alice.receive(), (299, bytes((1, 2, 7)) + struct.pack("<I", 4)))
         await alice.send(211, bytes((1,)) + struct.pack("<I", 1))
         self.assertEqual(await alice.receive(), (212, b"\x01"))
-        # Emocion especial: sin sala u objeto, 1505 = 0; en la sala, gasta el objeto y la sala ve el efecto.
-        await alice.send(1504, struct.pack("<I", 77))
+        # Superpoder (1504): sin sala u objeto, 1505 = 0; en la sala, gasta el objeto y la sala ve el efecto (test_bonos.py).
+        await alice.send(1504, struct.pack("<I", 244))
         self.assertEqual(await alice.receive(), (1505, b"\x00"))
         await alice.send(25, create_room_body())
         await drain(alice)
-        self.server.characters.connection.execute("INSERT INTO character_shop_items VALUES (3000050, ?, 8, 77, 4, 0, 0, 0, 'cash', 1)", (self.alice,))
-        await alice.send(1504, struct.pack("<I", 77))
+        self.server.characters.connection.execute("INSERT INTO character_shop_items VALUES (3000050, ?, 8, 244, 4, 0, 0, 0, 'cash', 1)", (self.alice,))
+        await alice.send(1504, struct.pack("<I", 244))
         self.assertEqual(await drain_until(alice, lambda p: len(p) >= 2),
-                         [(128, struct.pack("<BBBI", 1, 1, 8, 3000050)), (1505, struct.pack("<BIII", 1, self.alice, 77, 0))])
+                         [(128, struct.pack("<BBBI", 1, 1, 8, 3000050)), (1505, struct.pack("<BIII", 1, self.alice, 244, 0))])
         alice.close()
 
     async def test_shout_megaphone_and_visit_friend(self):
@@ -3548,7 +3552,7 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
-    async def test_power_items_multiply_exp_beat_and_couple_rewards(self):
+    async def test_power_item_of_a_pile_helps_the_whole_room_and_couple_exp_stays_the_same(self):
         self._sin_tablas_del_juego()
         from servidor.juego import couple, rewards
         alice = await self.enter("alice", "secret1", "Alicia")
@@ -3579,13 +3583,14 @@ class RoomTests(LobbyTests):
             "SELECT quantity FROM character_shop_items WHERE uid = 4100001"
         ).fetchone()[0]
         self.assertEqual(qty_246, 2)
-        # Activar 351 (Super Love Power) para Roberto (cantidad 1 -> se borra).
+        # La sala solo lleva un superpoder por cancion: el 351 de Roberto no entra ni se gasta.
         await bob.send(1504, struct.pack("<I", 351))
-        bob_pkts = await drain(bob)
-        self.assertIn((128, struct.pack("<BBBI", 1, 1, 8, 4100002)), bob_pkts)
-        self.assertIn((1505, struct.pack("<BIII", 1, self.bob, 351, 0)), bob_pkts)
+        bob_pkts = await drain_until(bob, lambda batch: any(cmd == 1505 for cmd, _ in batch))
+        self.assertIn((1505, b"\x00"), bob_pkts)
+        self.assertEqual(self.server.characters.connection.execute(
+            "SELECT quantity FROM character_shop_items WHERE uid = 4100002").fetchone()[0], 1)
         await drain(alice)
-        # Jugar cancion por encima de MIN_REWARD_S: Alicia gana x2 EXP y x2 Beat; pareja gana x2 Love EXP.
+        # Cancion por encima de MIN_REWARD_S: los dos ganan el doble de EXP y Beat; la pareja, lo de siempre.
         base_exp, base_beat = rewards.song_rewards(10000, rank=1, humans=2)
         bob_base_exp, bob_base_beat = rewards.song_rewards(5000, rank=2, humans=2)
         await alice.send(42, b"")
@@ -3603,15 +3608,15 @@ class RoomTests(LobbyTests):
         await bob.send(80, b"")
         pkts = await drain_until(alice, lambda batch: any(cmd == 273 for cmd, _ in batch))
         result_pkt = next(body for cmd, body in pkts if cmd == 81)
-        alice_r_exp, alice_r_beat = struct.unpack_from("<hh", result_pkt, 27 + 5)
-        bob_r_exp, bob_r_beat = struct.unpack_from("<hh", result_pkt, 27 + 78 + 5)
-        self.assertEqual((alice_r_exp, alice_r_beat), (base_exp * 2, base_beat * 2))
-        self.assertEqual((bob_r_exp, bob_r_beat), (bob_base_exp, bob_base_beat))
+        # La Exp del superpoder va aparte (29): el cliente suma las dos.
+        for record, (exp, beat) in ((27, (base_exp, base_beat)), (27 + 78, (bob_base_exp, bob_base_beat))):
+            self.assertEqual(struct.unpack_from("<hh", result_pkt, record + 5), (exp, beat * 2))
+            self.assertEqual(struct.unpack_from("<III", result_pkt, record + 25), (beat, exp, 0))
         self.assertEqual(self.server.characters.profile(self.alice)["experience"], exp_before + base_exp * 2)
         self.assertEqual(self.server.characters.profile(self.alice)["beat"], beat_before + base_beat * 2)
-        expected_couple_gain = (couple.EXP_PER_GAME + couple.EXP_SONG_FACTOR * (base_exp * 2 + bob_base_exp)) * 2
+        expected_couple_gain = couple.EXP_PER_GAME + couple.EXP_SONG_FACTOR * (base_exp + bob_base_exp)
         self.assertEqual(self.server.couples.couple_of(self.alice)["exp"], couple_before + expected_couple_gain)
-        self.assertEqual(room.active_powers, {})
+        self.assertEqual(room.session.power_sn, 0)
         alice.close()
         bob.close()
 
