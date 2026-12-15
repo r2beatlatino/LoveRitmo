@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pefile
 
-from cliente.apply_lab_patch import ORIGINAL_SHA256, patch
+from cliente.apply_lab_patch import ORIGINAL_SHA256, PUERTO_DE_FABRICA, patch
 
 CREATE_SUSPENDED = 0x00000004
 PAGE_EXECUTE_READWRITE = 0x40
@@ -42,7 +42,7 @@ class PROCESS_INFORMATION(ctypes.Structure):
     _fields_ = [("hProcess", w.HANDLE), ("hThread", w.HANDLE), ("dwProcessId", w.DWORD), ("dwThreadId", w.DWORD)]
 
 
-def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz="wide", ventana=None, musica="cifrada", teclas=None):
+def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz="wide", ventana=None, musica="cifrada", teclas=None, server_port=PUERTO_DE_FABRICA):
     """Lista [(VA, bytes)] = diferencia entre el original y lo que produce apply_lab_patch.py."""
     data = original.read_bytes()
     with tempfile.TemporaryDirectory() as carpeta:
@@ -50,7 +50,7 @@ def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz
         shutil.copyfile(original, copia)
         fin = pefile.PE(data=data, fast_load=True).OPTIONAL_HEADER.SizeOfImage
         rva_64k = (fin + 0xFFFF) & ~0xFFFF  # VirtualAllocEx reserva en bloques de 64 KB
-        manifest = patch(original, copia, resolution=resolucion, server_ip=server_ip, fps=fps, hud_section_rva=rva_64k, interface=interfaz, window=ventana, musica=musica, teclas=teclas)
+        manifest = patch(original, copia, resolution=resolucion, server_ip=server_ip, fps=fps, hud_section_rva=rva_64k, interface=interfaz, window=ventana, musica=musica, teclas=teclas, server_port=server_port)
         parcheado = copia.read_bytes()
     pe = pefile.PE(data=data, fast_load=True)
     base = pe.OPTIONAL_HEADER.ImageBase
@@ -235,6 +235,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cliente", type=Path, required=True, help="carpeta con el LoveRitmo.exe ORIGINAL")
     parser.add_argument("--server-ip", default="127.0.0.1")
+    parser.add_argument("--server-port", type=int, default=PUERTO_DE_FABRICA,
+                        help="puerto de login (por defecto 16101; el juego no usa el PORT de NetSetup.ini)")
     parser.add_argument("--fps", choices=("libre", "vsync"), default="vsync")
     parser.add_argument("--resolucion", default="original", help="clave de display_adapter.SIZES (original, 1080p, ...)")
     parser.add_argument("--interfaz", choices=("wide", "centered", "libre"), default="wide",
@@ -290,7 +292,7 @@ def main():
         except ValueError as error:
             raise SystemExit(f"--teclas: {error}")
     tramos, nuevas, manifest = parches_en_memoria(exe, args.server_ip, args.fps, args.resolucion, args.interfaz, inicial,
-                                                  musica=args.musica, teclas=teclas)
+                                                  musica=args.musica, teclas=teclas, server_port=args.server_port)
 
     linea = subprocess.list2cmdline([str(exe)] + args.argumentos)
     si = STARTUPINFO(); si.cb = ctypes.sizeof(si)

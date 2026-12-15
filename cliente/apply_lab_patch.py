@@ -83,12 +83,20 @@ CLIENT_FIXES = (
 )
 
 
+# Puerto de login: en el arranque normal (modo 2 o 3) CLogin (0x0060be00) NO lee el PORT de NetSetup.ini, lo lleva
+# escrito: mov word ptr [ebp-0x14], 16101. Sin esto, un servidor en otro puerto (prueba: 17101) recibe el canje del
+# ticket pero el juego entra al 16101, y ese otro servidor contesta "Revise su contrasena".
+PUERTO_DE_FABRICA = 16101
+PUERTO_ADDRESS = 0x0060be3c
+PUERTO_BEFORE = bytes.fromhex("66c745ece53e")
 MUSICA = ("cifrada", "plana")   # plana: cliente/musica_plana.py (documentacion/MUSICA_SIN_LLAVES.md)
 
 
-def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=None, hud_section_rva=None, interface='wide', window=None, musica="cifrada", teclas=None):
+def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=None, hud_section_rva=None, interface='wide', window=None, musica="cifrada", teclas=None, server_port=PUERTO_DE_FABRICA):
     import ipaddress
     server_ip = str(ipaddress.IPv4Address(server_ip))
+    if isinstance(server_port, bool) or not isinstance(server_port, int) or not 1 <= server_port <= 65535:
+        raise ValueError("Puerto de login fuera de rango")
     original = original.resolve(strict=True)
     destination = destination.resolve(strict=True)
     if original == destination or original.samefile(destination):
@@ -113,6 +121,13 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
             raise ValueError("Client fix bytes do not match at " + hex(fix_address))
         output[fix_offset:fix_offset + len(after)] = after
         changes.append({"address": hex(fix_address), "file_offset": fix_offset, "before": before.hex(), "after": after.hex(), "meaning": meaning})
+    offset = image.get_offset_from_rva(PUERTO_ADDRESS - image.OPTIONAL_HEADER.ImageBase)
+    if data[offset:offset + len(PUERTO_BEFORE)] != PUERTO_BEFORE:
+        raise ValueError("Login port instruction does not match")
+    if server_port != PUERTO_DE_FABRICA:
+        after = PUERTO_BEFORE[:4] + server_port.to_bytes(2, "little")
+        output[offset:offset + len(after)] = after
+        changes.append({"address": hex(PUERTO_ADDRESS), "file_offset": offset, "before": PUERTO_BEFORE.hex(), "after": after.hex(), "meaning": f"Built-in login port {PUERTO_DE_FABRICA} replaced with {server_port}"})
     if musica not in MUSICA:
         raise ValueError("Modo de musica no admitido")
     if musica == "plana":
@@ -203,6 +218,7 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
     manifest['display'] = display
     manifest['fps'] = fps
     manifest['server_ip'] = server_ip
+    manifest['server_port'] = server_port
     manifest['musica'] = musica
     manifest['teclas'] = teclas
     manifest['limits'][1] = 'Local login/endpoints plus selected, reversible display profile.'
@@ -216,9 +232,10 @@ def main():
     parser.add_argument("copy", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--server-ip", default="127.0.0.1", help="IPv4 del servidor privado (por defecto, este PC)")
+    parser.add_argument("--server-port", type=int, default=PUERTO_DE_FABRICA, help="puerto de login del servidor (por defecto, 16101)")
     parser.add_argument("--musica", choices=MUSICA, default="cifrada", help="plana: el .snb es un Ogg completo, sin llaves ni 158 (documentacion/MUSICA_SIN_LLAVES.md)")
     args = parser.parse_args()
-    manifest = patch(args.original, args.copy, server_ip=args.server_ip, musica=args.musica)
+    manifest = patch(args.original, args.copy, server_ip=args.server_ip, musica=args.musica, server_port=args.server_port)
     if args.manifest:
         args.manifest.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(json.dumps({"patched_sha256": manifest["patched_sha256"], "changes": len(manifest["changes"]), "original_modified": False}))

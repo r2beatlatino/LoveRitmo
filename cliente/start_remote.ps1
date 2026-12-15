@@ -24,7 +24,7 @@ if (-not (Test-Path -LiteralPath $ClientRoot)) {
 }
 Get-CimInstance Win32_Process -Filter "Name = 'LoveRitmo.exe'" | Where-Object { $_.ExecutablePath -eq $labExe } | ForEach-Object { Stop-Process -Id $_.ProcessId }
 & (Join-Path $PSScriptRoot 'activate_audio_overlay.ps1') -GameRoot $GameRoot -ClientRoot $ClientRoot
-& $python (Join-Path $PSScriptRoot 'apply_lab_patch.py') (Join-Path $GameRoot 'LoveRitmo.exe') $labExe --server-ip $ServerIp
+& $python (Join-Path $PSScriptRoot 'apply_lab_patch.py') (Join-Path $GameRoot 'LoveRitmo.exe') $labExe --server-ip $ServerIp --server-port $LoginPort
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el ejecutable para ese servidor.' }
 
 # El cliente de laboratorio entra con login directo: solo envia el ID de NetSetup.ini, sin clave.

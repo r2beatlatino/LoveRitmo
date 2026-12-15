@@ -16,12 +16,12 @@ EXE = Path(os.environ.get("LOVERITMO_EXE") or BASE / "client-firmado" / "LoveRit
 
 @unittest.skipUnless(EXE.is_file(), "sin el LoveRitmo.exe original")
 class IpEnReservaTests(unittest.TestCase):
-    def parchear(self, ip):
+    def parchear(self, ip, **otros):
         from cliente.apply_lab_patch import patch
         with tempfile.TemporaryDirectory() as carpeta:
             copia = Path(carpeta) / "LoveRitmo.exe"
             shutil.copyfile(EXE, copia)
-            manifest = patch(EXE, copia, resolution="original", server_ip=ip, fps="vsync")
+            manifest = patch(EXE, copia, resolution="original", server_ip=ip, fps="vsync", **otros)
             return EXE.read_bytes(), copia.read_bytes(), manifest
 
     def test_una_ip_larga_no_corre_el_archivo(self):
@@ -78,6 +78,59 @@ class IpEnReservaTests(unittest.TestCase):
         salida_libre, details_libre = install_libre(fuente)
         self.assertEqual(details_libre["resolution_key"], "libre")
         self.assertGreater(len(salida_libre), len(fuente))
+
+    def puerto_que_usa(self, exe, modo, puerto_ini):
+        """Emula 0x0060be1f..0x0060be6c (CLogin: de donde salen IP y puerto) y devuelve el puerto que arma."""
+        try:
+            import unicorn as u
+            from unicorn import x86_const as x
+        except ImportError:
+            self.skipTest("sin unicorn")
+        import pefile
+        uc = u.Uc(u.UC_ARCH_X86, u.UC_MODE_32)
+        pe = pefile.PE(data=exe, fast_load=True)
+        uc.mem_map(0x400000, (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFFF) & ~0xFFFF)
+        uc.mem_write(0x401000, exe[pe.get_offset_from_rva(0x1000):][:pe.sections[0].SizeOfRawData])
+        uc.mem_map(0x10000000, 0x10000)
+        esi, ini, ebp, esp = 0x10001000, 0x10002000, 0x10008000, 0x10007000
+        uc.mem_write(esi + 8, modo.to_bytes(4, "little"))
+        uc.mem_write(ini + 0x48, puerto_ini.to_bytes(2, "little"))
+        for reg, valor in ((x.UC_X86_REG_ESI, esi), (x.UC_X86_REG_EBP, ebp), (x.UC_X86_REG_ESP, esp)):
+            uc.reg_write(reg, valor)
+        # Lo que llama (leer el .ini, copiar textos, soltar) se saltea: solo importa que puerto queda en [ebp-0x14].
+        saltear = {0x0060be2e: 5, 0x0060be37: 5, 0x0060be49: 5, 0x0060be58: 5, 0x0060be67: 5}
+
+        def paso(uc, direccion, tamano, _):
+            if direccion in saltear:
+                uc.reg_write(x.UC_X86_REG_EAX, ini)
+                uc.reg_write(x.UC_X86_REG_EIP, direccion + saltear[direccion])
+        uc.hook_add(u.UC_HOOK_CODE, paso)
+        uc.emu_start(0x0060be1f, 0x0060be6c, count=200)
+        return int.from_bytes(uc.mem_read(ebp - 0x14, 2), "little")
+
+    def test_el_original_ignora_el_puerto_de_netsetup(self):
+        original, _, _ = self.parchear("127.0.0.1")
+        for modo in (2, 3):
+            self.assertEqual(self.puerto_que_usa(original, modo, 17101), 16101)
+        self.assertEqual(self.puerto_que_usa(original, 4, 17101), 17101)
+
+    def test_el_puerto_elegido_se_usa_en_todos_los_modos(self):
+        _, parcheado, manifest = self.parchear("198.51.100.200", server_port=17101)
+        for modo in (1, 2, 3, 4):
+            self.assertEqual(self.puerto_que_usa(parcheado, modo, 17101), 17101)
+        self.assertEqual(manifest["server_port"], 17101)
+
+    def test_con_el_puerto_de_fabrica_no_cambia_nada(self):
+        _, sin, _ = self.parchear("127.0.0.1")
+        _, con, _ = self.parchear("127.0.0.1", server_port=16101)
+        _, otro, _ = self.parchear("127.0.0.1", server_port=17101)
+        self.assertEqual(sin, con)
+        self.assertEqual([i for i in range(len(sin)) if sin[i] != otro[i]], [0x20be40, 0x20be41])
+
+    def test_un_puerto_invalido_se_rechaza(self):
+        for puerto in (0, 65536, -1, "17101", True):
+            with self.assertRaises(ValueError):
+                self.parchear("127.0.0.1", server_port=puerto)
 
 
 if __name__ == "__main__":

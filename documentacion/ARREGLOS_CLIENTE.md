@@ -54,6 +54,16 @@ memoria.
 - Estado: falta comprobar en el juego si el cierre normal sin guardar era intencionado (probar y quitar) y dejar la
   decisión al equipo.
 
+## Puerto de login (`0x0060be3c`, opción `server_port`)
+- Qué hace el original (R 0x0060be1f–0x0060be6c): en el modo de arranque 2 o 3 (`[CLogin+8]`) escribe el puerto
+  fijo, `mov word ptr [ebp-0x14], 16101`. Solo en los demás modos lee `PORT` de `NetSetup.ini`.
+- Síntoma: con el servidor en otro puerto (prueba, 17101) el pase se canjea ahí, pero el juego entra al 16101. Ese
+  otro servidor no conoce el ticket (`ticket_invalido`) y el juego muestra «Revise su contraseña».
+- Parche: los 2 bytes del número (`0x0060be40`). No está en `CLIENT_FIXES` porque depende del servidor:
+  `patch(..., server_port=17101)` o `lanzar_firmado.py --server-port 17101`. Con 16101 no se escribe nada.
+- FF: no hay. El puerto se usa antes de que exista ninguna conexión.
+- Estado: probado con el emulador (`pruebas/test_lab_patch_ip.py`). Falta entrar a un servidor de prueba en el juego.
+
 ## Pendiente
 - Pruebas con el emulador (unicorn) de los cuatro, como las de `pruebas/test_teclas.py`. Las actuales solo
   comprueban que los bytes estén.
