@@ -290,5 +290,70 @@ class ChartBackupTests(SyntheticServerTest):
         self.assertEqual(len(list((root / "backups/charts").iterdir())), 1)
 
 
+class ImportLovespaceTests(SyntheticServerTest):
+    """Hallazgo 6: el importador de LoveSpace usa el camino de music_porter (codificacion, escape, nombres, copias)."""
+
+    def setUp(self):
+        super().setUp()
+        from herramientas import import_lovespace_song as ils
+        self.ils = ils
+        for name, fake in (
+            ("collect_donors", lambda _root: [(Path("donador.ogg"), [b"", b"", b""])]),
+            ("reconstruct_ogg_from_snb", lambda *_a, **_k: (OGG, "donador.ogg", "matching_setup_suffix")),
+        ):
+            patcher = patch.object(mp, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.root = self.tmp / "srv"
+        # Tabla del cliente en cp1252 con caracteres fuera de latin-1 (U+2013, U+2019), como la real.
+        self.overlay = make_server(self.root, [song_row(3001, "Canción – It’s", "cancion_its")])
+        self.source = self.tmp / "LoveSpace"
+        (self.source / "MediaPath/PARAM").mkdir(parents=True)
+        (self.source / "MediaPath/Sound/BKG").mkdir(parents=True)
+        (self.source / "LoveSpace.exe").write_bytes(b"exe")
+        self.ffmpeg = self.tmp / "ffmpeg.exe"
+        self.ffmpeg.write_bytes(b"")
+        rows = [
+            song_row(4001, "Nueva – canción; ya", "nueva_ls"),
+            song_row(4002, "Ruta mala", "..\\..\\evil"),
+            song_row(4003, "BPM malo", "bpm_malo", BPM="999"),
+        ]
+        text = musictable_text(rows).replace("C;X5;K999", "C;X5;Kabc")
+        (self.source / "MediaPath/PARAM/musictable.slk.spak").write_bytes(text.encode("cp1252"))
+        for name in ("nueva_ls", "bpm_malo"):
+            (self.source / f"MediaPath/Sound/BKG/{name}.snb").write_bytes(b"SNB-origen")
+        self.mt = self.overlay / "PARAM/musictable.slk.spak"
+        self.mt_before = self.mt.read_bytes()
+
+    def run_import(self, song_id):
+        return self.ils.import_songs(self.source, ffmpeg_path=self.ffmpeg, song_id=song_id, server_root=self.root)
+
+    def test_keeps_cp1252_and_escapes_semicolons(self):
+        res = self.run_import(4001)
+        self.assertEqual([(r["id"], r["status"]) for r in res], [(4001, "imported")])
+        raw = self.mt.read_bytes()
+        self.assertEqual(mp.decode_table_text(raw)[1], "cp1252")
+        self.assertIn('K"Nueva – canción;; ya"'.encode("cp1252"), raw)
+        rows = read_rows(self.overlay)
+        self.assertEqual(rows[3001]["Title"], "Canción – It’s")
+        self.assertEqual(rows[4001]["Title"], "Nueva – canción; ya")
+        self.assertEqual((self.overlay / "Sound/BKG/nueva_ls.snb").read_bytes(), b"SNB" + OGG)
+        backup = Path(res[0]["backup"])
+        self.assertEqual(backup.parent, (self.root / "backups/lovespace").resolve())
+        self.assertEqual((backup / "overlay/PARAM/musictable.slk.spak").read_bytes(), self.mt_before)
+
+    def test_filename_with_path_is_rejected_without_writing(self):
+        with self.assertRaisesRegex(ValueError, "Nombre de audio no permitido"):
+            self.run_import(4002)
+        self.assertEqual(self.mt.read_bytes(), self.mt_before)
+        self.assertEqual(list(self.tmp.rglob("evil*")), [])
+
+    def test_non_numeric_column_is_rejected_before_writing_audio(self):
+        with self.assertRaisesRegex(ValueError, "numerica"):
+            self.run_import(4003)
+        self.assertEqual(self.mt.read_bytes(), self.mt_before)
+        self.assertFalse((self.overlay / "Sound/BKG/bpm_malo.snb").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
