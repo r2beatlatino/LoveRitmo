@@ -295,7 +295,8 @@ class VoiceAudioEngine:
         self._queues = {}  # sender_id -> deque[array('h')]
         self._primed = set()
 
-        self.mic_on = True
+        # Microfono cerrado al empezar: el jugador lo abre con el boton (antes hablaba a desconocidos sin pedirlo).
+        self.mic_on = False
         self.spk_on = True
         self.ptt_mode = False
         self.mic_available = True
@@ -729,6 +730,12 @@ class VoiceOverlayApp:
         self.sock.setblocking(False)
         self.sock.bind(("0.0.0.0", 0))
         self.server_addr = (self.server_ip, self.voice_port)
+        # Solo se aceptan datagramas del relay: el socket escucha en todas las interfaces y cualquiera que llegue
+        # a su puerto podria abrir el microfono con un STATE falso o meter audio con otro remitente.
+        try:
+            self.server_peer = (socket.gethostbyname(self.server_ip), self.voice_port)
+        except OSError:
+            self.server_peer = self.server_addr
 
         self.audio = VoiceAudioEngine(self._send_audio_frame, self._is_ptt_held)
         self.gdip = _GdipCanvas()
@@ -862,11 +869,13 @@ class VoiceOverlayApp:
     def _poll_network(self):
         while True:
             try:
-                data, _addr = self.sock.recvfrom(2048)
+                data, addr = self.sock.recvfrom(2048)
             except BlockingIOError:
                 break
             except OSError:
                 break
+            if addr[:2] != self.server_peer:
+                continue
             parsed = unpack_packet(data)
             if not parsed:
                 continue

@@ -332,6 +332,13 @@ class VoiceRelayRoomGatingTests(unittest.TestCase):
 
 
 class VoiceOverlayUiTests(unittest.TestCase):
+    def test_microphone_starts_closed(self):
+        # El jugador abre el microfono con el boton: no se manda su voz a la sala sin pedirlo.
+        from cliente.voice_overlay import VoiceAudioEngine
+        engine = VoiceAudioEngine(lambda *_args: None, lambda: False)
+        self.assertFalse(engine.mic_on)
+        self.assertFalse(engine.is_speaking)
+
     def test_logical_rect_mapping(self):
         # 4:3 exacto en 1024x768 -> coincide exacto con el recuadro verde
         self.assertEqual(map_logical_rect(1024, 768, "original"), DOCK_LOGICAL_RECT)
