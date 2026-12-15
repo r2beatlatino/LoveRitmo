@@ -2329,18 +2329,18 @@ class RoomTests(LobbyTests):
         alice.close()
 
     async def test_couple_play_relays_notes_and_earns_experience(self):
-        alice, bob, _, _ = await self.two_players_in_a_room()
+        # El 147 solo lo mandan la Fiesta de parejas (3) y el Escenario amistoso (9): se juega en el 3.
+        alice, bob = await self.started_pair_room(3)
         self.server.couples.propose(self.alice, self.bob)
         self.server.couples.answer(self.bob, self.alice, True)
-        await alice.send(42, b"")
-        # Margen amplio: con el juego abierto el inicio de partida puede tardar mas de 0,3 s.
-        await drain(alice, 1.5)
-        await drain(bob, 1.5)
-        # Cada nota del juego en pareja llega a toda la sala con el puesto de quien la toco.
-        note = struct.pack("<HIHBf", 7, 99, 2, 1, 0.5)
+        # Cada nota del juego en pareja llega a toda la sala con el puesto de quien la toco y el marcador de
+        # su pareja (equipo 1: los dos puntos, medidor 3 por el WOW y 0 corazones).
+        note = struct.pack("<HIHBf", 7, 99, 2, 4, 0.5)
         await bob.send(147, note)
+        expected = (struct.pack("<HB", 7, 1) + struct.pack("<BIHh", 1, 99, 3, 0) + b"\x01\x01"
+                    + struct.pack("<I", 99) + note[6:])
         for client in (alice, bob):
-            self.assertEqual(await client.receive(), (148, note[:2] + b"\x00\x01\x01" + note[2:]))
+            self.assertEqual(await client.receive(), (148, expected))
         for client in (alice, bob):
             await client.send(80, b"")
         for client in (alice, bob):
