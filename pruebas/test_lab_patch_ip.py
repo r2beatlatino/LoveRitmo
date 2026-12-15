@@ -60,12 +60,69 @@ class IpEnReservaTests(unittest.TestCase):
         self.assertIn(bytes.fromhex("6a008bcee85b6952006a01"), parcheado)
         self.assertIn(bytes.fromhex("51e81c0000005951e8bc84adff596a01e8c48cadffc3"), parcheado)
 
-    def test_mailbox_recibir_visible_en_regalo(self):
+    def botones_del_buzon(self, exe, pestanas):
+        """Emula el selector de pestana del buzon (0x004322e8) y devuelve, por cada una, que controles quedan
+        habilitados y cuales visibles. Las cuatro funciones de los controles solo se anotan."""
+        try:
+            import unicorn as u
+            from unicorn import x86_const as x
+        except ImportError:
+            self.skipTest("sin unicorn")
+        import pefile
+        uc = u.Uc(u.UC_ARCH_X86, u.UC_MODE_32)
+        pe = pefile.PE(data=exe, fast_load=True)
+        uc.mem_map(0x400000, (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFFF) & ~0xFFFF)
+        uc.mem_write(0x401000, exe[pe.get_offset_from_rva(0x1000):][:pe.sections[0].SizeOfRawData])
+        uc.mem_map(0x10000000, 0x10000)
+        buzon, pila = 0x10001000, 0x10008000
+        nombres = {0x69: "regalo", 0x6d: "cartas", 0x71: "recompensa", 0x75: "notas", 0x79: "recibir", 0x7d: "borrar"}
+        for campo in nombres:
+            uc.mem_write(buzon + campo, campo.to_bytes(4, "little"))  # el "puntero" es el propio campo
+        habilitado, visible = set(), set(nombres.values())
+        funciones = {0x0041b237: habilitado.discard, 0x004234be: habilitado.add,
+                     0x00403ccf: visible.discard, 0x00403c92: visible.add}
+
+        def paso(uc, direccion, tamano, _):
+            if direccion in funciones:
+                funciones[direccion](nombres[uc.reg_read(x.UC_X86_REG_ECX)])
+                esp = uc.reg_read(x.UC_X86_REG_ESP)
+                uc.reg_write(x.UC_X86_REG_EIP, int.from_bytes(uc.mem_read(esp, 4), "little"))
+                uc.reg_write(x.UC_X86_REG_ESP, esp + 4)
+                for reg in (x.UC_X86_REG_EAX, x.UC_X86_REG_ECX, x.UC_X86_REG_EDX):
+                    uc.reg_write(reg, 0xDEADBEEF)  # una llamada real no los conserva
+        uc.hook_add(u.UC_HOOK_CODE, paso)
+        estados = []
+        for pestana in pestanas:
+            uc.mem_write(buzon + 0x4d, pestana.to_bytes(4, "little"))
+            uc.reg_write(x.UC_X86_REG_ECX, buzon)
+            uc.reg_write(x.UC_X86_REG_ESP, pila)
+            uc.emu_start(0x004322e8, 0x004323aa, count=300)
+            self.assertEqual(uc.reg_read(x.UC_X86_REG_EIP), 0x004323aa)
+            self.assertEqual(uc.reg_read(x.UC_X86_REG_ESP), pila - 8)  # push esi; push edi
+            estados.append((set(habilitado), set(visible)))
+        return estados
+
+    def test_recibir_se_ve_en_regalo_y_recompensa_pero_no_en_cartas(self):
         original, parcheado, _ = self.parchear("127.0.0.1")
-        self.assertIn(bytes.fromhex("e8a58efeff8b4e79e83519fdff"), original)
-        self.assertIn(bytes.fromhex("e82c11ffff8b4e79e8f818fdff"), parcheado)
-        self.assertIn(bytes.fromhex("e85465feff8b4b79e8e4effcff"), original)
-        self.assertIn(bytes.fromhex("e8dbe7feff8b4b79e8a7effcff"), parcheado)
+        regalo, cartas, recompensa, notas = range(4)
+        # todas las idas y vueltas entre las cuatro pestanas
+        camino = [b for a in range(4) for c in range(4) for b in (a, c)]
+        antes, ahora = self.botones_del_buzon(original, camino), self.botones_del_buzon(parcheado, camino)
+        for pestana, (hab_antes, vis_antes), (hab, vis) in zip(camino, antes, ahora):
+            with self.subTest(pestana=pestana):
+                con_recibir = {"recibir"} if pestana in (regalo, recompensa) else set()
+                self.assertEqual(hab & {"recibir"}, con_recibir)
+                self.assertEqual(vis & {"recibir"}, con_recibir)
+                # lo demas (las cuatro pestanas y Borrar) queda igual que en el original
+                self.assertEqual(hab - {"recibir"}, hab_antes - {"recibir"})
+                self.assertEqual(vis - {"recibir"}, vis_antes - {"recibir"})
+                self.assertEqual("recibir" in vis_antes, pestana == recompensa)
+
+    def test_los_arreglos_no_se_pisan(self):
+        from cliente.apply_lab_patch import CLIENT_FIXES
+        tramos = sorted((direccion, direccion + len(despues) // 2) for direccion, _, despues, _ in CLIENT_FIXES)
+        for (uno, fin), (otro, _) in zip(tramos, tramos[1:]):
+            self.assertLessEqual(fin, otro, (hex(uno), hex(otro)))
 
     def test_intro_estira_en_todas_las_resoluciones_panoramicas(self):
         import struct
