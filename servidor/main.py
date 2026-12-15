@@ -1453,10 +1453,12 @@ class LabServer:
                     if len(body) == 11 and body[:8] == bytes((1, 0, 0, 0, 1, 0, 0, 0)):
                         await room.deliver(room.members(), [(2010, bytes(body))])
                     elif len(body) == 248 and body[:8] == bytes((0, 0, 0, 0, 2, 0, 0, 0)):
-                        if struct.unpack_from("<I", body, 8)[0] == account:
+                        from servidor.juego.avatar_inventory import minishop_preview_problem
+                        problem = "otra_cuenta" if struct.unpack_from("<I", body, 8)[0] != account else minishop_preview_problem(body)
+                        if problem is None:
                             await room.deliver(room.members(), [(2010, bytes(body))])
                         else:
-                            event("room_request_rejected", identifier=identifier, detail="minishop_otra_cuenta")
+                            event("room_request_rejected", identifier=identifier, detail="minishop_" + problem)
                     elif len(body) >= 41 and body[:8] == bytes((0, 0, 0, 0, 3, 0, 0, 0)):
                         from servidor.juego.avatar_inventory import encode_minishop_equip, equip_minishop, equipped_extra
                         saved, detail = equip_minishop(self.characters, body, account)

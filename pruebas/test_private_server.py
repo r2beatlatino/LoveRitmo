@@ -3119,6 +3119,27 @@ class CreationAndShopTests(unittest.TestCase):
         self.assertEqual(coupons(), [])
         self.assertEqual(store.profile(1)["beat"], 0)
 
+    def test_minishop_preview_only_relays_items_that_exist(self):
+        # La vista previa (2009 sel 2) se reenvia a toda la sala: con un SN que no esta en las tablas, el
+        # cliente de los demas lo buscaria fuera de su PARAM. Se descarta.
+        from servidor.juego import avatar_inventory, shop_catalog
+        clothing = {str(sn): {} for sn in (1, 2, 3, 4, 5)}
+        shop_items = {"9:608": {}, "7:110": {}}
+        preview = lambda parts, whole_set=0xFFFFFFFF, accessories=(): (
+            struct.pack("<10I", 0, 2, 1, 4, *parts, whole_set)
+            + struct.pack("<52I", *accessories, *([0xFFFFFFFF] * (52 - len(accessories)))))
+        with mock.patch.object(avatar_inventory, "avatar_items", lambda: clothing), \
+                mock.patch.object(shop_catalog, "catalog", lambda: shop_items):
+            problem = avatar_inventory.minishop_preview_problem
+            self.assertIsNone(problem(preview((1, 2, 3, 4, 5), 608, (110,))))
+            self.assertEqual(problem(preview((1, 2, 3, 4, 99999))), "prenda_desconocida")
+            self.assertEqual(problem(preview((1, 2, 3, 4, 5), 77777)), "set_desconocido")
+            self.assertEqual(problem(preview((1, 2, 3, 4, 5), accessories=(0x41414141,))), "accesorio_desconocido")
+            self.assertEqual(problem(preview((1, 2, 3, 4, 5))[:247]), "tamano")
+            bad_form = bytearray(preview((1, 2, 3, 4, 5)))
+            bad_form[12:16] = struct.pack("<I", 0)
+            self.assertEqual(problem(bytes(bad_form)), "cuerpo")
+
     def test_granted_experience_never_lowers_a_level_set_by_hand(self):
         # Asistencia y correo suman experiencia con grant_experience: un nivel puesto por el GM no baja.
         from servidor.juego.characters import CharacterStore

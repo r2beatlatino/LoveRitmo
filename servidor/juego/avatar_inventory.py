@@ -272,6 +272,33 @@ def encode_minishop_equip(account, appearance, whole_set=0xFFFFFFFF, accessories
     return struct.pack("<10IB", 0, 3, account, form, face, head, top, bottom, shoes, whole_set, len(acc_list)) + b"".join(struct.pack("<I", sn) for sn in acc_list)
 
 
+MINISHOP_PREVIEW_SIZE = 248   # 2009/2010 selector 2: <10I> (tag, 2, cuenta, cuerpo, cara, cabeza, top, pantalon, zapatos, set) + 52 acc
+
+
+def minishop_preview_problem(body):
+    """Motivo para no reenviar una vista previa (2009 selector 2) a la sala, o None si se puede.
+    Los SN de la vista previa son prendas de la tienda que el jugador se prueba sin tenerlas: el servidor no
+    puede exigir que sean suyas, pero si que existan en las tablas del juego. Se reenvian tal cual a toda la sala,
+    y la busqueda de SN en el PARAM del cliente no comprueba el rango (0x005e86d9 / 0x005e8bdb, anotado en
+    purchased_inventory; sin confirmar en el receptor del selector 2, 0x0054588e)."""
+    if len(body) != MINISHOP_PREVIEW_SIZE:
+        return "tamano"
+    _tag, _sel, _account, body_form, *parts, whole_set = struct.unpack_from("<10I", body)
+    accessories = struct.unpack_from("<52I", body, 40)
+    if not 1 <= body_form <= len(AVATAR_FORMS):
+        return "cuerpo"
+    from servidor.juego.shop_catalog import catalog, key
+    clothing, shop_items = avatar_items(), catalog()
+    if clothing and any(str(sn) not in clothing for sn in parts):
+        return "prenda_desconocida"
+    empty = (0, 0xFFFFFFFF)
+    if shop_items and whole_set not in empty and key(9, whole_set) not in shop_items:
+        return "set_desconocido"
+    if shop_items and any(sn not in empty and key(7, sn) not in shop_items for sn in accessories):
+        return "accesorio_desconocido"
+    return None
+
+
 def equip_minishop(store, body, account=1):
     """Resuelve los SN enviados por CUIContent_MiniShop (2009, selector 3) a UIDs propios y los equipa."""
     if len(body) < 41 or body[40] > 52 or len(body) != 41 + body[40] * 4:
