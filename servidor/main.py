@@ -1194,6 +1194,12 @@ class LabServer:
                 raise ConnectionError("Conexion cerrada")
             writer.write(codec.encode(identifier, body))
             last_sent = identifier
+            contract = self.records.get(identifier, {})
+            size = contract.get("client_size")
+            if size is not None and (len(body) != size if contract["client_size_exact"] else len(body) > size):
+                # El juego compara el largo con el suyo y, si no cuadra, corta la conexion (PE_BADSIZE, 0x006aefca).
+                event("packet_size_mismatch", identifier=identifier, payload_bytes=len(body), client_size=size, exact=contract["client_size_exact"],
+                      room_id=room.id if room is not None else None, mode=room.session.mode if room is not None else None)
             extra = diagnostic_body(identifier, body, in_room)
             event("sent", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra)
             waiting = writer.transport.get_write_buffer_size()
@@ -1697,12 +1703,12 @@ class LabServer:
                         (HOROSCOPE_HEARTS, account, HOROSCOPE_HEARTS)).rowcount == 1
                     self.characters.connection.commit()
                     event("horoscope", ok=ok)
-                    await send(SC_HOROSCOPE, bytes((1, body[0], body[1])) + struct.pack("<I", self.characters.profile(account)["hearts"]) if ok else b"\x00")
+                    await send(SC_HOROSCOPE, bytes((1, body[0], body[1])) + struct.pack("<I", self.characters.profile(account)["hearts"]) if ok else bytes(7))   # 7 bytes exactos (client_size)
                 elif identifier == CS_SN_EMOTION and logged_in and len(body) == 4:
                     await self.use_superpower(account, body, room, seat, send, event)
                 elif identifier == CS_EVENT_REWARD and logged_in and len(body) == 5:
                     # Tienda de evento: no hay eventos activos (nunca se envia 208), asi que falta cantidad (texto 244).
-                    await send(SC_EVENT_REWARD, b"\x01")
+                    await send(SC_EVENT_REWARD, b"\x01\x00")   # 2 bytes exactos (client_size)
                 elif identifier == 2018 and logged_in and len(body) == 6:
                     # Barra de tiempo de un evento: el boton espera el 2019. 3 = "No es tiempo del evento".
                     await send(2019, bytes((body[5], 3)))

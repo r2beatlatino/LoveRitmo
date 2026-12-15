@@ -51,8 +51,8 @@ Una partida real hasta los resultados y la vuelta a la sala. Si volviera a salir
   cliente por un paquete que no acepta. `rate_limited`, `send_stalled`, `protocol_error` o `server_error` es un corte del servidor.
 - **Cliente**: su registro de red dice `<Shutdown>` y el motivo (`PE_BADSIZE`, `PE_BADTYPE`…).
 
-## El mismo fallo en otros sitios (sin tocar)
+## El mismo fallo en otros sitios (corregido al integrar)
 Dos respuestas de error, fuera de las partidas, también van con un largo que el cliente rechaza (R registro; efecto I, no
 visto en el juego):
-- **299** (horóscopo sin corazones suficientes): se manda 1 byte y exige 7.
-- **212** (compra en la tienda de evento): se manda 1 byte y exige 2.
+- **299** (horóscopo sin corazones suficientes): se mandaba 1 byte y exige 7.
+- **212** (compra en la tienda de evento): se mandaba 1 byte y exige 2.

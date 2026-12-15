@@ -71,6 +71,25 @@ class TraceTests(_Game):
         self.assertFalse([kind for kind, _ in self.events if kind.startswith("match_")])
 
 
+class PacketSizeTests(_Game):
+    async def test_a_wrong_size_is_logged(self):
+        # 151 (bomba): 7 bytes exactos; con otro largo el cliente corta la conexion.
+        (client,) = await self.waiting_room(1, mode=4)
+        self.room.seats[0].send.post(151, bytes(8))
+        self.room.seats[0].send.post(151, bytes(7))
+        sizes = [(fields["identifier"], fields["payload_bytes"], fields["client_size"], fields["mode"])
+                 for kind, fields in self.events if kind == "packet_size_mismatch"]
+        self.assertEqual(sizes, [(151, 8, 7, 4)])
+
+    async def test_refusals_outside_the_rooms_have_the_size_of_the_client(self):
+        client = await self.enter(0)
+        self.server.characters.connection.execute("UPDATE character_settings SET hearts = 0")
+        await client.send(298, bytes(2))
+        self.assertEqual(await self.only(client, 299, 0.3), [bytes(7)])
+        await client.send(211, bytes(5))
+        self.assertEqual(await self.only(client, 212, 0.3), [b"\x01\x00"])
+
+
 del _Game
 
 if __name__ == "__main__":
