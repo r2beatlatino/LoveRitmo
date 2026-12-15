@@ -176,6 +176,18 @@ class ChartKeepsOriginalColumnsTests(SyntheticServerTest):
         self.assertEqual((fresh[8], fresh[9], fresh[10], fresh[23]), ("Dance", "0", "1", "50000"))
 
 
+class ChartSemicolonTests(SyntheticServerTest):
+    """Al reescribir la musictable, un ';' de otra cancion no debe duplicarse en cada guardado."""
+
+    def test_semicolons_in_other_rows_survive_repeated_saves(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "A;B", "a_b"), song_row(3002, "Otra", "otra")])
+        self.assertEqual(cc.sylk_rows_aware('C;Y1;X1;K"A;;B"'), [{1: "A;B"}])
+        for _ in range(2):
+            cc.save_chart_to_overlay(root, chart_meta(3002, "Otra", "otra"), BARS)
+        self.assertEqual(read_rows(overlay)[3001]["Title"], "A;B")
+
+
 class ChartAudioReplacementTests(SyntheticServerTest):
     """Hallazgo 3: cambiar el audio de una cancion existente sin pisar audios ajenos y con su fila de hash."""
 

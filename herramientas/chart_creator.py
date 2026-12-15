@@ -145,7 +145,8 @@ def sylk_rows_aware(text: str) -> list[dict[int, str]]:
             if f.startswith("K"):
                 val = f[1:]
                 if len(val) >= 2 and val[0] == val[-1] == '"':
-                    val = val[1:-1].replace('""', '"')
+                    # En SYLK un ';' dentro del texto se escribe ';;' (format_musictable_row lo escapa asi).
+                    val = val[1:-1].replace('""', '"').replace(";;", ";")
                 table.setdefault(y, {})[x] = val
                 break
     return [row for _, row in sorted(table.items())]
