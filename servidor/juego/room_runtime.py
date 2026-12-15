@@ -64,7 +64,8 @@ FIGHT_NOTES = 8
 # La del 18 (6) los deja igual (0x009030b0) aunque el 18 dibuja siempre "x3" (0x008a75fa), y su contador propio
 # solo cambia con el total del 187 (0x008a8664): el x3 lo pone el servidor (inferido). Sobre cada flecha el cliente
 # dibuja sus puntos seguidos de "x3" (0x008a6dbc, 0x00779533), igual que en el 17, donde si los multiplica. En el 17
-# el bono de combo queda fuera del multiplicador (se suma despues, 0x00903216); en el 18 llega junto y va dentro.
+# el bono de combo queda fuera del multiplicador (se suma despues, 0x00903216); en el 18 llega junto y va dentro. El
+# cartel «Puntajes x3» que sale un momento en cada parte es solo una imagen (0x008a7311): el x3 vale toda la partida.
 NONSTOP_FACTOR = {17: 1, 18: 3}
 ROUND_TOTAL = 4
 ROUND_RATES = (30, 30, 40, 40)
