@@ -1636,6 +1636,12 @@ class LabServer:
                         event("room_request_rejected", identifier=identifier, detail=str(error))
                         fallback = [room.info_packet()] if identifier == 38 else ([(69, room_session.info())] if identifier == 68 and room_session.info() is not None else [])
                         await room.deliver([seat], fallback)
+                    except (LookupError, struct.error) as error:
+                        if identifier not in rooms.SCORES:
+                            raise
+                        # Un juicio que el servidor no entiende no echa a nadie de la partida: se descarta y queda anotado.
+                        event("judgement_failed", room_id=room.id, identifier=identifier, mode=room_session.mode, body_hex=body[:64].hex(),
+                              detail=f"{type(error).__name__}: {error}", traceback=traceback.format_exc())
                     else:
                         if not handled:
                             event("room_request_rejected", identifier=identifier, detail="Longitud, estado o permiso no admitidos")

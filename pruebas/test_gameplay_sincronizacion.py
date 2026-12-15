@@ -16,7 +16,7 @@ from pruebas import test_private_server as base
 from servidor import main
 from servidor.comun import registro
 from servidor.juego import room_runtime, rooms
-from servidor.login.auth_protocol import ConnectionGuard
+from servidor.login.auth_protocol import ConnectionGuard, PacketRate
 
 MS = struct.Struct("<I")
 
@@ -224,6 +224,50 @@ class DeliveryTests(GameTests):
             packets = await base.drain_until(client, lambda batch: any(i == 81 for i, _ in batch))
             self.assertEqual(sum(i == 81 for i, _ in packets), 1)
         self.assertFalse(self.room.session.started)
+
+
+class StabilityTests(GameTests):
+    async def test_a_broken_judgement_is_logged_and_expels_nobody(self):
+        alice, bob = await self.playing(await self.waiting_room(2))
+        note = DeliveryTests.note(0)
+        for error in (KeyError(0), IndexError("fuera"), struct.error("corto")):
+            with self.subTest(error=error), mock.patch.object(self.room.session, "add_score", side_effect=error):
+                await alice.send(72, note)
+                self.assertEqual(await self.only(alice, 73), [])
+                logged = self.logged("judgement_failed")[-1]
+                self.assertEqual((logged["identifier"], logged["mode"], logged["body_hex"]), (72, 1, note.hex()))
+                self.assertIn("Traceback", logged["traceback"])
+        # Longitud imposible y fuera de una partida: rechazados, tambien anotados.
+        await alice.send(72, b"\x01")
+        await alice.send(72, note)
+        for client in (alice, bob):
+            self.assertEqual(len(await self.only(client, 73)), 1)
+        self.assertEqual([fields["identifier"] for fields in self.logged("room_request_rejected")], [72])
+        self.assertEqual(self.room.session.scores, {0: 100, 1: 0})
+
+    async def test_latency_burst_does_not_disconnect(self):
+        # Reloj parado: todos los paquetes de la conexion caen en el mismo segundo, vaya como vaya el PC.
+        rate = mock.patch.object(main, "PacketRate", lambda limit: PacketRate(limit, clock=lambda: 0.0))
+        rate.start()
+        self.addCleanup(rate.stop)
+        self.server.config["max_packets_per_second"] = limit = 40
+        alice, bob = await self.playing(await self.waiting_room(2))
+        for _ in range(limit + 50):
+            alice.writer.write(alice.codec.encode(901, b""))
+        await alice.writer.drain()
+        answers = await base.drain_until(alice, lambda batch: sum(i == 902 for i, _ in batch) >= limit + 50, timeout=20)
+        self.assertEqual(sum(i == 902 for i, _ in answers), limit + 50)
+        self.assertEqual(self.logged("rate_limited"), [])
+
+    async def test_other_floods_are_still_cut(self):
+        alice, bob = await self.playing(await self.waiting_room(2))
+        with mock.patch.object(main.PacketRate, "exceeded", autospec=True,
+                               side_effect=lambda rate: rate.limit == self.config["max_packets_per_second"]):
+            await alice.send(901, b"")
+            self.assertEqual((await base.drain_until(alice, lambda batch: bool(batch)))[0][0], 902)
+            await alice.send(49, bytes(20))
+            self.assertTrue(await base.wait_for_condition(lambda: self.room.seat_of(self.alice) is None))
+        self.assertEqual([fields["identifier"] for fields in self.logged("rate_limited")], [49])
 
 
 class BotMomentTests(unittest.TestCase):
