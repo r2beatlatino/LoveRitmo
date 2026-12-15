@@ -141,6 +141,9 @@ class FamStore:
             self.connection.execute("""CREATE TABLE IF NOT EXISTS fam_board (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, fam INTEGER NOT NULL, author INTEGER NOT NULL,
                 text BLOB NOT NULL, written REAL NOT NULL)""")
+            self.connection.execute("""CREATE TABLE IF NOT EXISTS fam_items (
+                uid INTEGER PRIMARY KEY AUTOINCREMENT, fam INTEGER NOT NULL, sn INTEGER NOT NULL,
+                duration INTEGER NOT NULL, expires INTEGER NOT NULL, purchased INTEGER NOT NULL)""")
 
     # --- datos ----------------------------------------------------------------------------------
     def name_of(self, account):
@@ -165,6 +168,12 @@ class FamStore:
         fam = dict(zip(keys, row))
         names = [fam["ranks"][i * NAME:(i + 1) * NAME].split(b"\0", 1)[0] for i in range(RANK_NAMES)]
         fam["rank_names"] = [name or default for name, default in zip(names, DEFAULT_RANKS)] if fam["ranks"] else list(DEFAULT_RANKS)
+        if fam["skin"] != SKIN_BASIC:
+            owned = {item_sn for _, item_sn, _, _ in self.inventory(fam["id"])}
+            if fam["skin"] not in owned:
+                fam["skin"] = SKIN_BASIC
+                with self.connection:
+                    self.connection.execute("UPDATE fams SET skin = ? WHERE id = ?", (SKIN_BASIC, fam["id"]))
         return fam
 
     def fam_by_name(self, name):
@@ -196,6 +205,34 @@ class FamStore:
         from servidor.juego.avatar_inventory import avatar_body
         appearance = self.characters.current_appearance(account)
         return avatar_body(appearance)[0] if appearance and len(appearance) == 5 else 0
+
+    def inventory(self, fam_id, now=None):
+        """[(serie, sn, duracion, caducidad)] con el skin basico (1) y los comprados vigentes."""
+        now = int(self.clock() if now is None else now)
+        bought = self.connection.execute(
+            "SELECT uid, sn, duration, expires FROM fam_items WHERE fam = ? AND (expires = 0 OR expires > ?) ORDER BY uid",
+            (fam_id, now)).fetchall()
+        items = [(1, SKIN_BASIC, 4, 0)] if all(row[1] != SKIN_BASIC for row in bought) else []
+        items.extend(tuple(row) for row in bought)
+        return items
+
+    def buy_item(self, account, sn, duration, expires, pay):
+        """Compra un skin de Fam para la Fam del lider. pay() cobra dentro de la misma transaccion."""
+        member = self.membership(account)
+        if member is None or member["class"] != MASTER:
+            return "solo_lider", None
+        fam_id = member["fam"]
+        now = int(self.clock())
+        if sn in {item[1] for item in self.inventory(fam_id, now)}:
+            return "ya_lo_tienen", None
+        with self.connection:
+            if not pay():
+                return "saldo_insuficiente", None
+            uid = self.connection.execute("SELECT MAX(COALESCE(MAX(uid), 1) + 1, 2) FROM fam_items").fetchone()[0]
+            self.connection.execute(
+                "INSERT INTO fam_items (uid, fam, sn, duration, expires, purchased) VALUES (?, ?, ?, ?, ?, ?)",
+                (uid, fam_id, sn, duration, expires, now))
+        return "comprado", uid
 
     def tag(self, account):
         """(marca, nombre) para el 34 de la sala, o None sin Fam."""
@@ -370,7 +407,7 @@ class FamStore:
                 reply(SC_DISSOLVE, b"\x02")
             else:
                 with self.connection:
-                    for table, column in (("fam_members", "fam"), ("fam_requests", "fam"), ("fam_board", "fam"), ("fams", "id")):
+                    for table, column in (("fam_members", "fam"), ("fam_requests", "fam"), ("fam_board", "fam"), ("fam_items", "fam"), ("fams", "id")):
                         self.connection.execute(f"DELETE FROM {table} WHERE {column} = ?", (fam["id"],))
                 reply(SC_DISSOLVE, b"\x01")
         elif identifier == CS_CLASS and len(body) == 5:
@@ -571,18 +608,26 @@ class FamStore:
             reply(struct.pack("<BBI", SUB_REQUEST_ANSWER, 1, 0))
         elif sub == SUB_INVENTORY:
             if fam is not None:
-                # 29 bytes: serie, SN, caducidad (u64), u8, u8, u32, u16, 5 x u8.
-                item = struct.pack("<IIQBBIH5B", 1, fam["skin"] or SKIN_BASIC, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-                if fam["skin"] not in (0, SKIN_BASIC):
-                    item += struct.pack("<IIQBBIH5B", 2, SKIN_BASIC, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-                reply(bytes((SUB_INVENTORY, 1, len(item) // 29)) + item)
+                # 29 bytes: serie, SN, caducidad (u64), estado(2), periodo(1=indefinido/2=tiempo), cantidad(1), fecha(H5B).
+                items = []
+                for serie, item_sn, _dur, expires in self.inventory(fam["id"]):
+                    period = 2 if expires else 1
+                    moment = datetime.fromtimestamp(expires) if expires else None
+                    date = (moment.year, moment.month, moment.day, moment.hour, moment.minute, moment.second) if moment else (0,) * 6
+                    items.append(struct.pack("<IIQBBIH5B", serie, item_sn, expires, 2, period, 1, *date))
+                for offset in range(0, len(items), 200):
+                    chunk = items[offset:offset + 200]
+                    reply(bytes((SUB_INVENTORY, 1, len(chunk))) + b"".join(chunk))
             reply(bytes((SUB_INVENTORY, 1, 0)))
         elif sub == SUB_SKIN and len(body) == 9:
-            sn = struct.unpack_from("<I", body, 1)[0]
-            if fam is not None and mine == MASTER and sn in (SKIN_BASIC, fam["skin"]):
+            sn, _serie = struct.unpack_from("<II", body, 1)
+            owned = {item_sn for _, item_sn, _, _ in self.inventory(fam["id"])} if fam is not None else set()
+            if fam is not None and mine <= SUBMASTER and sn in owned:
                 with self.connection:
                     self.connection.execute("UPDATE fams SET skin = ? WHERE id = ?", (sn, fam["id"]))
                 reply(struct.pack("<BBI", SUB_SKIN, 1, 0))
+                updated = self.fam(fam["id"])
+                out.extend((a, SC_GENERIC, self.encode_newfam(updated, INFO_PUSH, online)) for a in self.accounts(fam["id"]) if online(a))
             else:
                 reply(bytes((SUB_SKIN, 0)))
         elif sub == SUB_STORY_REWARD and len(body) == 3:

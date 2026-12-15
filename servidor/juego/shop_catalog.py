@@ -12,11 +12,14 @@ from servidor.comun.sylk import rows
 
 BASE = Path(__file__).resolve().parents[2]
 # 11: objetos de pareja (pose, fondo, skin y joya), pestana General > Pareja de la tienda (0x005dbf97).
-TABLES = {1: 'itemtable', 7: 'itemtable_acc', 8: 'generalitemtable', 9: 'itemtable_set', 11: 'newcoupleiteminfotable'}
+# 12: skins de Fam (famitemtable), pestana General > Fam de la tienda (0x0046d339 / 0x0046e20a).
+TABLES = {1: 'itemtable', 7: 'itemtable_acc', 8: 'generalitemtable', 9: 'itemtable_set',
+          11: 'newcoupleiteminfotable', 12: 'famitemtable', 15: 'discountcuponiteminfo'}
 # Sube cuando cambia como se genera el catalogo: el lanzador lo rehace solo (2: el lector SYLK
 # respeta la posicion de los registros F y ya no pierde filas, como el objeto 124 "Solicitar pareja";
-# 3: objetos de pareja; 4: precios en Stars (starpointpricetable).
-VERSION = 4
+# 3: objetos de pareja; 4: precios en Stars (starpointpricetable); 5: skins de Fam (famitemtable);
+# 6: cupones de descuento (discountcuponiteminfo + discountcuponinfo)).
+VERSION = 6
 VERSION_FILE = BASE/'data/shop-items.version'
 
 
@@ -55,6 +58,32 @@ def _star_prices(game, decode_table):
     return prices
 
 
+def _coupon_rules(game, decode_table):
+    path = game/'MediaPath/PARAM/discountcuponinfo.slk.spak'
+    if not path.is_file():
+        return {}
+    table = rows(decode_table(path, game/'LoveRitmo.exe'))
+    rules = {}
+    for row in table[1:]:
+        item = {label: row.get(column, '') for column, label in table[0].items()}
+        if not item.get('iItemSN', '').isdecimal():
+            continue
+        filters = [
+            (item.get(f'Item{idx}_Type', ''), item.get(f'Item{idx}_SN', ''))
+            for idx in range(1, 6)
+            if item.get(f'Item{idx}_Type', '') not in ('', 'NoneItem')
+        ]
+        rules[int(item['iItemSN'])] = dict(
+            discount_rate=int(item.get('Discount_Rate', '0') or '0'),
+            condition_type=[p.strip() for p in item.get('Condition_Type', '').split(',') if p.strip()],
+            price_type=item.get('Price_Type', ''),
+            class_type=item.get('Class_Type', ''),
+            buy_date_type=item.get('BuyDate_Type', ''),
+            item_filters=filters,
+        )
+    return rules
+
+
 def build(game):
     from servidor.comun.dump_room_themes import decode_table
     target = BASE/'evidence/shop-audit-20261028'
@@ -62,8 +91,11 @@ def build(game):
     result, avatar = {}, {}
     provenance = {}
     stars = _star_prices(game, decode_table)
+    coupons = _coupon_rules(game, decode_table)
     for kind, name in TABLES.items():
         source = game/'MediaPath/PARAM'/f'{name}.slk.spak'
+        if not source.is_file():
+            continue
         text = decode_table(source, game/'LoveRitmo.exe')
         (target/f'{name}.slk').write_text(text, encoding='utf-8')
         provenance[name] = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -73,7 +105,7 @@ def build(game):
             if not item.get('iItemSN', '').isdecimal():
                 continue
             sn = int(item['iItemSN'])
-            columns = ('iPrice','iPrice_Week','iPrice_Month','iPrice_infinite') if kind in (8, 11) else ('iPrice_Day','iPrice_Week','iPrice_Month','iPrice_Indefinite')
+            columns = ('iPrice','iPrice_Week','iPrice_Month','iPrice_infinite') if kind in (8, 11, 12, 15) else ('iPrice_Day','iPrice_Week','iPrice_Month','iPrice_Indefinite')
             record = dict(kind=kind, sn=sn, name=item.get('strItemName',''),
                           gender=item.get('eGender',''), avatar_class=item.get('byClass',''),
                           part=item.get('ePart',''), file=item.get('strFileName',''),
@@ -89,6 +121,8 @@ def build(game):
                 record.update(couple_type=item.get('CoupleItemType',''), wedding=item.get('Wedding') == '1')
             elif kind == 8:
                 record['heart'] = item.get('Heart', 'No')
+            elif kind == 15 and sn in coupons:
+                record.update(coupons[sn])
             if (kind, sn) in stars:
                 record['star_prices'] = stars[(kind, sn)]
             # Numeric eGender in GeneralItemTable is a different enum. Use the

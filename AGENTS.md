@@ -51,9 +51,30 @@ plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también
 | **Música**: formato, llaves, importar, recuperar, publicar | [documentacion/MUSICA.md](documentacion/MUSICA.md) → [documentacion/LLAVES_MUSICA.md](documentacion/LLAVES_MUSICA.md), [documentacion/MUSICA_SIN_LLAVES.md](documentacion/MUSICA_SIN_LLAVES.md) |
 | Cualquier resolución y proporción (parche) | [documentacion/PANTALLA_LIBRE.md](documentacion/PANTALLA_LIBRE.md) |
 | Teclas de juego elegidas, como WASD (parche) | [documentacion/TECLAS.md](documentacion/TECLAS.md) |
+| Arreglos del cliente en memoria (`CLIENT_FIXES`) y su FF | [documentacion/ARREGLOS_CLIENTE.md](documentacion/ARREGLOS_CLIENTE.md) |
 | Panel del Coordinador, GM y `.bots` | [documentacion/PANEL.md](documentacion/PANEL.md) |
 | Lo hecho / lo que falta / lo que falta probar | [documentacion/HECHO.md](documentacion/HECHO.md), [documentacion/PENDIENTES.md](documentacion/PENDIENTES.md), [documentacion/PROBAR.md](documentacion/PROBAR.md) |
 | Testers | [documentacion/GUIA_TESTERS.md](documentacion/GUIA_TESTERS.md) |
+
+## Antes de tocar el cliente: buscar el FF
+
+**FF** viene del framing del protocolo del cliente: cada paquete empieza con el byte `0xFF` (`FF <cmd> <len:u16>`,
+ver `servidor/cifrado.py` del repositorio hermano R2beat-2013) y `FFxx` nombra un comando. Aquí el paquete es
+`u16 largo | u16 id` sin ese byte, pero se usa igual: un **FF existente** es un paquete que el cliente original ya
+envía o recibe, con su emisor o receptor en el exe (`analisis/paquetes/`, `analisis/modos/`).
+
+Antes de proponer cualquier cambio al cliente:
+
+1. Buscar exhaustivamente si ya hay un FF que lo resuelva desde el servidor: el receptor del paquete, sus campos,
+   otros modos o pantallas que hagan lo mismo y las tablas `.slk` / `.ini` que el juego ya lee.
+2. Distinguir y anotar con evidencia (dirección del exe, `R` o `I`): FF existente y funcional, existente pero mal
+   usado, existente pero no comprendido, sin confirmar o funcionalidad realmente ausente. No concluir que falta
+   por no encontrarlo en una primera búsqueda.
+3. Solo si de verdad hace falta el cliente: parche **en memoria** con el método de abajo. El `LoveRitmo.exe` en
+   disco nunca se modifica (sha256 `c9d6f39b…`, firma Authenticode válida). Si no se puede sin tocarlo, se
+   documenta y queda pendiente de revisión del equipo.
+
+La auditoría de 2026-12 está en [documentacion/reparacion_modos/00_AUDITORIA_GENERAL.md](documentacion/reparacion_modos/00_AUDITORIA_GENERAL.md).
 
 ## Cómo se hace un parche en memoria
 

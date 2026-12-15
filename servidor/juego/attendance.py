@@ -6,7 +6,7 @@ import struct
 import time
 
 from servidor.juego.avatar_inventory import character_form, character_gender, selected_form
-from servidor.juego.rewards import level_for_experience
+from servidor.juego.rewards import grant_experience, level_for_experience
 
 CS_REQ_ATTENDANCE = 2031
 SC_SEND_ATTENDANCE = 2032
@@ -380,23 +380,7 @@ class AttendanceStore:
                 sn_or_amount, reward_kind, reward_dur = amount, STAMP_REWARD_BEAT, 0
             elif reward[0] == "exp":
                 amount = reward[1]
-                self.connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (?)", (account,))
-                row = self.connection.execute(
-                    "SELECT experience FROM character_settings WHERE account = ?",
-                    (account,),
-                ).fetchone()
-                current_exp = row[0] if row else 0
-                new_exp = min(2147483647, current_exp + amount)
-                self.connection.execute(
-                    "UPDATE character_settings SET experience = ? WHERE account = ?",
-                    (new_exp, account),
-                )
-                if self.characters.get(account) is not None:
-                    self.connection.execute(
-                        "INSERT INTO character_levels(account, level) VALUES (?, ?) "
-                        "ON CONFLICT(account) DO UPDATE SET level = excluded.level",
-                        (account, level_for_experience(new_exp)),
-                    )
+                grant_experience(self.characters, account, amount)
                 sn_or_amount, reward_kind, reward_dur = amount, STAMP_REWARD_EXP, 0
             else:
                 _, reward_kind, sn_or_amount, reward_dur = reward

@@ -611,6 +611,23 @@ class ComandoBotsTests(BotsTestCase):
         alice.close()
         bob.close()
 
+    async def test_bots_salen_al_pasar_a_un_modo_de_parejas(self):
+        # Los modos de parejas no admiten bots (set_bots los rechaza): al cambiar a uno con el 68 se van.
+        alice, bob = await self.two_players_in_a_room()
+        await alice.send(47, base.chat(".bots 2"))
+        await base.drain_until(alice, lambda p: any(i == 48 for i, _ in p))
+        await base.drain(bob)
+        room = self.server.rooms.get(1)
+        self.assertEqual(room.session.bot_count, 2)
+        await alice.send(68, struct.pack("<BBI6BHHBB", 3, 1, room.session.song_id, 1, 1, 1, 0, 0, 0, 70, 310, 0, 0))
+        mine = await base.drain(alice)
+        self.assertEqual((room.session.mode, room.session.bot_count, room.session.bots), (3, 0, {}))
+        self.assertEqual([i for i, _ in mine], [69, 112, 112] + [35, 88] * 2)
+        self.assertEqual([i for i, _ in await base.drain(bob)], [69, 112, 112] + [35, 88] * 2)
+        self.assertEqual(room.session.teams, {0: 1, 1: 1})
+        alice.close()
+        bob.close()
+
     async def test_comando_de_quien_no_es_gm(self):
         alice, bob = await self.two_players_in_a_room()
         await bob.send(47, base.chat(".bots 2"))
@@ -749,34 +766,42 @@ class ArranquePanelTests(unittest.IsolatedAsyncioTestCase):
     """run() abre la puerta solo con LR_PUERTO_PANEL y la ficha (R2_CUENTAS_FICHA_INTERNA)."""
 
     async def arrancar(self, ficha):
-        with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as tables:
-            (Path(tables) / "music-catalog.json").write_text(json.dumps({"entries": {}}), encoding="utf-8")
-            login, game, canje, panel = free_ports(4)
-            environ = platform_env(LR_ESTADO=state, LR_TABLAS=tables, LR_PUERTO_LOGIN=str(login), LR_PUERTO_JUEGO=str(game),
-                                   LR_PUERTO_CANJE=str(canje), LR_PUERTO_PANEL=str(panel), R2_CUENTAS_FICHA_INTERNA=ficha)
-            stop = asyncio.Event()
-            with mock.patch.dict(os.environ, environ), contextlib.redirect_stdout(io.StringIO()):
-                task = asyncio.create_task(servidor_main.run(servidor_main.parse_args([]), stop))
-                try:
-                    for _ in range(100):
-                        try:
-                            reader, writer = await asyncio.open_connection("127.0.0.1", game)
-                            writer.close()
-                            break
-                        except OSError:
-                            await asyncio.sleep(0.05)
+        from servidor.juego import avatar_inventory, shop_catalog
+        caches = (shop_catalog.catalog, avatar_inventory.avatar_items, avatar_inventory.basic_body_clothing)
+        for cached in caches:
+            cached.cache_clear()
+        try:
+            with tempfile.TemporaryDirectory() as state, tempfile.TemporaryDirectory() as tables:
+                (Path(tables) / "music-catalog.json").write_text(json.dumps({"entries": {}}), encoding="utf-8")
+                login, game, canje, panel = free_ports(4)
+                environ = platform_env(LR_ESTADO=state, LR_TABLAS=tables, LR_PUERTO_LOGIN=str(login), LR_PUERTO_JUEGO=str(game),
+                                       LR_PUERTO_CANJE=str(canje), LR_PUERTO_PANEL=str(panel), R2_CUENTAS_FICHA_INTERNA=ficha)
+                stop = asyncio.Event()
+                with mock.patch.dict(os.environ, environ), contextlib.redirect_stdout(io.StringIO()):
+                    task = asyncio.create_task(servidor_main.run(servidor_main.parse_args([]), stop))
                     try:
-                        reader, writer = await asyncio.open_connection("127.0.0.1", panel)
-                    except OSError:
-                        return None
-                    writer.write(f"GET /interno/panel/capacidades HTTP/1.1\r\nX-Ficha-Interna: {ficha}\r\n\r\n".encode())
-                    await writer.drain()
-                    respuesta = await asyncio.wait_for(reader.read(), 5)
-                    writer.close()
-                    return json.loads(respuesta.partition(b"\r\n\r\n")[2])
-                finally:
-                    stop.set()
-                    await asyncio.wait_for(task, 15)
+                        for _ in range(100):
+                            try:
+                                reader, writer = await asyncio.open_connection("127.0.0.1", game)
+                                writer.close()
+                                break
+                            except OSError:
+                                await asyncio.sleep(0.05)
+                        try:
+                            reader, writer = await asyncio.open_connection("127.0.0.1", panel)
+                        except OSError:
+                            return None
+                        writer.write(f"GET /interno/panel/capacidades HTTP/1.1\r\nX-Ficha-Interna: {ficha}\r\n\r\n".encode())
+                        await writer.drain()
+                        respuesta = await asyncio.wait_for(reader.read(), 5)
+                        writer.close()
+                        return json.loads(respuesta.partition(b"\r\n\r\n")[2])
+                    finally:
+                        stop.set()
+                        await asyncio.wait_for(task, 15)
+        finally:
+            for cached in caches:
+                cached.cache_clear()
 
     async def test_abre_solo_con_ficha(self):
         capacidades = await self.arrancar(FICHA)

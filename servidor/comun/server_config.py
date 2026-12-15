@@ -27,6 +27,7 @@ DEFAULTS = {
     "login_port": 16101,
     "game_port": 16102,
     "bkg_port": 16180,
+    "voice_port": 16105,
     "accounts_database": "data/accounts.sqlite",
     "characters_database": "data/characters.sqlite",
     "allow_registration": False,
@@ -69,6 +70,9 @@ DEFAULTS = {
     "permisos_url": "",
     # Respaldo solo para el laboratorio local SIN Coordinador: Eñeños ID de los GM. Vacia = nadie.
     "gm_enenos": [],
+    # Mucho Beat (13): Beat por cada WOW en Hora Beat, al azar entre estos dos (ambos incluidos).
+    "beat_reward_min": 10,
+    "beat_reward_max": 29,
 }
 
 # Variable de entorno -> (opcion, tipo). LR_CLAVE_PUBLICA gana a R2_CUENTAS_CLAVE_PUBLICA (el
@@ -81,6 +85,7 @@ ENVIRONMENT = (
     ("LR_PUERTO_LOGIN", "login_port", int),
     ("LR_PUERTO_JUEGO", "game_port", int),
     ("LR_PUERTO_CANJE", "canje_port", int),
+    ("LR_PUERTO_VOZ", "voice_port", int),
     ("LR_AUTH", "auth", str),
     ("LR_PASE_JUEGO", "enenos_game", str),
     ("LR_PORTERO_URL", "enenos_portero_url", str),
@@ -93,6 +98,8 @@ ENVIRONMENT = (
     ("LR_PERMISOS_URL", "permisos_url", str),
     ("R2_CUENTAS_URL", "permisos_url", str),
     ("LR_GM_ENENOS", "gm_enenos", list),
+    ("LR_BEAT_MIN", "beat_reward_min", int),
+    ("LR_BEAT_MAX", "beat_reward_max", int),
 )
 ENVIRONMENTS = ("", "prod", "prueba")
 # Audiencia del pase (aud) cuando no se elige con LR_PASE_JUEGO o enenos_game.
@@ -127,7 +134,7 @@ def env_overrides(environ=None):
             continue
         if kind is int:
             if not value.isdigit():
-                raise ValueError(f"{variable}: se espera un numero de puerto")
+                raise ValueError(f"{variable}: se espera un numero entero")
             value = int(value)
         elif kind is list:
             value = [part.strip() for part in value.split(",") if part.strip()]
@@ -204,6 +211,10 @@ def validate(raw, environ=None):
             raise ValueError("panel_port (LR_PUERTO_PANEL) debe ser distinto de los demas puertos")
     elif type(config["panel_port"]) is not int:
         raise ValueError("panel_port (LR_PUERTO_PANEL): 0 (cerrada) o un puerto entre 1024 y 65535")
+    if config["voice_port"] != 0:
+        _integer(config["voice_port"], "voice_port (LR_PUERTO_VOZ)", 1024, 65535)
+    elif type(config["voice_port"]) is not int:
+        raise ValueError("voice_port (LR_PUERTO_VOZ): 0 (desactivado) o un puerto entre 1024 y 65535")
     if not isinstance(config["panel_address"], str):
         raise ValueError("panel_address (LR_PANEL_ESCUCHA): una IPv4")
     config["panel_address"] = (_address(config["panel_address"], "panel_address (LR_PANEL_ESCUCHA)")
@@ -238,6 +249,10 @@ def validate(raw, environ=None):
                              ("lockout_s", 10, 604800), ("session_ttl_s", 10, 3600),
                              ("backup_interval_s", 300, 86400), ("backup_keep", 1, 1000)):
         _integer(config[field], field, low, high)
+    _integer(config["beat_reward_min"], "beat_reward_min (LR_BEAT_MIN)", 0, 1000)
+    _integer(config["beat_reward_max"], "beat_reward_max (LR_BEAT_MAX)", 0, 1000)
+    if config["beat_reward_min"] > config["beat_reward_max"]:
+        raise ValueError("beat_reward_min (LR_BEAT_MIN) no puede ser mayor que beat_reward_max (LR_BEAT_MAX)")
     for field in ("allow_registration", "capture_login_layout"):
         if type(config[field]) is not bool:
             raise ValueError(f"{field}: debe ser true o false")

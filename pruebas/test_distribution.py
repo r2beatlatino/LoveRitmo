@@ -194,9 +194,14 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
 
             # Captura real de 18 B en modo 20 subcomando 1 (judge=4 WOW)
             pkt_wow = bytes.fromhex("140001245b00000000f9001d00042fba0043")
+            # Baile >= 0 (fin del compas 29): el bot contesta con ese mismo compas, antes que el humano.
             replies = session.mode_score(pkt_wow, slot=0)
-            self.assertEqual(len(replies), 1)
-            resp_id, resp_body = replies[0]
+            self.assertEqual(len(replies), 2)
+            bot_id, bot_body = replies[0]
+            self.assertEqual((bot_id, len(bot_body)), (187, 19))
+            self.assertEqual(struct.unpack("<HBBIHhHBf", bot_body)[2], 1)
+            self.assertEqual(struct.unpack("<HBBIHhHBf", bot_body)[6], 29)
+            resp_id, resp_body = replies[-1]
             self.assertEqual(resp_id, 187)
             self.assertEqual(len(resp_body), 19)
             mode, sub, slot, total, res16, h1, h2, judge, moment = struct.unpack("<HBBIHhHBf", resp_body)
@@ -211,11 +216,9 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             r3 = session.mode_score(bytes.fromhex("140003"), slot=0)
             self.assertEqual(r3, [(187, struct.pack("<HBB", 20, 3, 0))])
 
-            # Bots en modo 20 emiten 187 de 19 B y suman puntos
+            # En el modo 20 los bots solo contestan al compas del humano: sin reloj propio.
             session.bot_clock = 0.0
-            bot_pkts = session.tick_bots(now=30.0)
-            self.assertTrue(bot_pkts)
-            self.assertTrue(all(pid == 187 and len(payload) == 19 for pid, payload in bot_pkts))
+            self.assertEqual(session.tick_bots(now=30.0), [])
 
     def test_bomb_meeting_nonstop_and_team_modes(self):
         import json, struct
@@ -367,6 +370,8 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             catalog = SimpleNamespace(entries={"0:2124": {}})
             session = room_runtime.RoomSession(catalog, mode=13, songs_path=songs_path, bot_count=1)
             session.start()
+            # Un Beat por evento para seguir la cuenta (el valor real sale al azar de beat_reward).
+            session.beat_reward = (1, 1)
 
             def send_phrase(judge, client_beat=0, slot=0):
                 pkt = bytearray(bytes.fromhex("0d000280100000000029000000040000403f0000"))
@@ -819,6 +824,182 @@ class ClothingPorterTests(unittest.TestCase):
                 )
                 self.assertEqual(gap_res[0]["sn"], 12)
                 self.assertTrue(gap_res[0]["reassigned"])
+
+
+class ChartCreatorTests(unittest.TestCase):
+    """Calculo de MissionID, autogeneracion de compases, guardado y exportacion ZIP de charts."""
+
+    def test_mission_id_bijection_and_autogen_bars(self):
+        from herramientas import chart_creator as cc
+        seen = set()
+        for b1 in range(5):
+            for b2 in range(5):
+                for b3 in range(5):
+                    for b4 in range(5):
+                        mid = cc.mission_id_from_beats(b1, b2, b3, b4)
+                        self.assertEqual(cc.beats_from_mission_id(mid), (b1, b2, b3, b4))
+                        seen.add(mid)
+        self.assertEqual(len(seen), 625)
+        self.assertEqual(min(seen), 1)
+        self.assertEqual(max(seen), 625)
+
+        bars = cc.auto_generate_chart(60.0, 120.0, 4.0, difficulty=7, peaks=[0.2] * 400 + [0.9] * 800, peak_dt=0.05)
+        self.assertGreaterEqual(len(bars), 5)
+        times = cc.compute_bar_times(bars, 120.0, 4.0)
+        self.assertAlmostEqual(times[0][0], 4.0)
+        self.assertLessEqual(times[-1][1], 59.0)
+        cols = cc.serialize_bars_to_columns(bars)
+        reparsed = cc.parse_bars_from_record(cols)
+        self.assertEqual(len(reparsed), len(bars))
+        self.assertEqual([b["m1"] for b in reparsed], [b["m1"] for b in bars])
+
+    def test_save_update_and_export_zip_roundtrip(self):
+        from herramientas import chart_creator as cc, music_porter as mp
+        cols = (
+            "ID", "Title", "Singer", "Difficulty", "BPM", "Filename", "SoundSourceSN",
+            "Genre", "Popularity", "Newsong", "Second", "StartDelayTime",
+            "Length", "KeyPatternID", "KeySoundID", "MissionID1", "MissionID2",
+            "MissionDanceID", "MissionSuccessDanceID", "MissionFailDanceID",
+            "MissionCameraID", "DanceCameraID", "CutOff",
+        )
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            overlay = root / "overlay"
+            (overlay / "PARAM").mkdir(parents=True)
+            (overlay / "Sound/BKG").mkdir(parents=True)
+            (root / "data").mkdir()
+            (root / "evidence/tables").mkdir(parents=True)
+            (root / "client").mkdir()
+            (root / "client/LoveRitmo.exe").write_bytes(b"exe")
+            (root / "local_settings.json").write_text(json.dumps({"game_root": str(root / "client"), "playable_songs": 0}), encoding="utf-8")
+            (root / "data/music-catalog.json").write_text(json.dumps({"schema": 1, "media_root": str(overlay), "entries": {}}), encoding="utf-8")
+            (root / "evidence/songs.json").write_text("[]", encoding="utf-8")
+
+            mt_lines = ["ID;PWXL;N;E", "B;Y1;X23;D0 0 0 22"] + [
+                (f"C;Y1;X{i};" if i == 1 else f"C;X{i};") + f'K"{c}"' for i, c in enumerate(cols, 1)
+            ] + ["E"]
+            sh_lines = ["ID;PWXL;N;E", 'C;Y1;X1;K"Filename"', 'C;X2;K"MD5"', "E"]
+            (overlay / "PARAM/musictable.slk.spak").write_text("\r\n".join(mt_lines) + "\r\n", encoding="utf-8")
+            (overlay / "PARAM/soundhashtable.slk.spak").write_text("\r\n".join(sh_lines) + "\r\n", encoding="utf-8")
+
+            bars = [cc.default_bar(bar_index=0, m1_beats=(1, 1, 1, 1)), cc.default_bar(bar_index=1, m1_beats=(2, 2, 2, 2), is_last=True)]
+            meta = {"id": 5001, "title": "Tema Custom", "singer": "Tester", "difficulty": 6, "bpm": 128, "start_delay": 1.5, "second": 90, "filename": "custom_test", "sound_source_sn": 5001}
+            ogg_fake = b"OggS" + b"\x00" * 1200
+
+            with patch.object(mp, "decode_spak_table", lambda p, e: (bytearray(), Path(p).read_text(encoding="utf-8"), "utf-8")), \
+                 patch.object(mp, "encode_spak_table", lambda pfx, txt, e, enc="utf-8": txt.encode("utf-8")), \
+                 patch.object(mp, "encrypt_ogg_to_snb", lambda ogg, e: (b"SNB" + ogg, "aa" * 16, "bb" * 16)):
+                created = cc.save_chart_to_overlay(root, meta, bars, ogg_fake)
+                self.assertEqual(created["mode"], "created")
+                self.assertTrue((overlay / "Sound/BKG/custom_test.snb").is_file())
+
+                # Editar chart existente en musictable
+                bars[0]["m1"] = cc.mission_id_from_beats(3, 3, 3, 3)
+                updated = cc.save_chart_to_overlay(root, {**meta, "bpm": 140}, bars)
+                self.assertEqual(updated["mode"], "updated")
+                songs = json.loads((root / "evidence/songs.json").read_text(encoding="utf-8"))
+                self.assertEqual(len(songs), 1)
+                self.assertEqual(songs[0]["BPM"], 140.0)
+                self.assertTrue(songs[0]["MissionID1"].startswith(f"{cc.mission_id_from_beats(3, 3, 3, 3)},"))
+
+                pkg = root / "chart.zip"
+                cc.export_chart_zip(pkg, root, meta, bars, ogg_fake)
+                insp = mp.inspect_song_package(pkg)
+                self.assertEqual(len(insp["songs"]), 1)
+                self.assertEqual(insp["songs"][0]["row"]["2"], "Tema Custom")
+
+    def test_arrow_preview_bpm_recording_and_editing_helpers(self):
+        from herramientas import chart_creator as cc, music_porter as mp
+
+        bar = cc.default_bar(bar_index=0, m1_beats=(2, 0, 3, 4))
+        bar["key_pattern"] = 3
+        a4 = cc.sample_bar_arrows(bar, mode="4key", seed=42)
+        self.assertEqual([len(x) for x in a4], [2, 0, 3, 4])
+        self.assertTrue(all(1 <= code <= 4 for slot in a4 for code in slot))
+        self.assertEqual(a4, cc.sample_bar_arrows(bar, mode="4key", seed=42))
+
+        a8 = cc.sample_bar_arrows(bar, mode="8key", seed=9)
+        self.assertEqual([len(x) for x in a8], [2, 0, 3, 4])
+        self.assertTrue(all(1 <= code <= 8 for slot in a8 for code in slot))
+
+        # Simular KeyPatternTable real del cliente
+        with tempfile.TemporaryDirectory() as d:
+            media = Path(d) / "MediaPath"
+            (media / "PARAM/KeyPattern").mkdir(parents=True)
+            exe = Path(d) / "LoveRitmo.exe"
+            exe.write_bytes(b"exe")
+            (media / "PARAM/KeyPattern/keypatterntable_4key.slk.spak").write_text("dummy", encoding="utf-8")
+            (media / "PARAM/KeyPattern/keypatterntable_8key.slk.spak").write_text("dummy", encoding="utf-8")
+            slk_8 = "\r\n".join([
+                "ID;PWXL;N;E",
+                'C;Y1;X1;K"ID"', 'C;X2;K"Key"', 'C;X3;K"1st Key"', 'C;X4;K"2nd Key"', 'C;X5;K"3rd Key"', 'C;X6;K"4th Key"',
+                "C;Y2;X1;K2", "C;X2;K2", "C;X3;K7", "C;X4;K8",
+                "E",
+            ])
+            with patch.object(mp, "decode_spak_table", lambda p, e: (bytearray(), slk_8, "utf-8")):
+                pats = cc.load_key_patterns(media, exe)
+            self.assertIn([7, 8], pats["8key"][2][2])
+
+        # Deteccion aproximada de 120 BPM (pulso cada 10 pasos de 0.05s)
+        peaks = [1.0 if i % 10 == 0 else 0.05 for i in range(400)]
+        self.assertAlmostEqual(cc.estimate_bpm_from_peaks(peaks, peak_dt=0.05), 120.0, delta=3.0)
+
+        # Mapeo timestamp -> (bloque, tiempo 0..3) para grabacion en vivo
+        bars = [cc.default_bar(bar_index=0), cc.default_bar(bar_index=1)]
+        # A 120 BPM, 16 beats = 8.0s por bloque; delay=2.0s => bloque 0 en [2..10), bloque 1 en [10..18)
+        self.assertIsNone(cc.note_slot_from_timestamp(1.0, bars, 120.0, 2.0))
+        self.assertEqual(cc.note_slot_from_timestamp(2.5, bars, 120.0, 2.0), (0, 0))
+        self.assertEqual(cc.note_slot_from_timestamp(7.0, bars, 120.0, 2.0), (0, 2))
+        self.assertEqual(cc.note_slot_from_timestamp(16.5, bars, 120.0, 2.0), (1, 3))
+
+        # Dividir bloque y pegar patron en multiples bloques
+        halves = cc.split_bar(bars[0])
+        self.assertEqual([h["length"] for h in halves], [8, 8])
+        tmpl = cc.default_bar(bar_index=0, m1_beats=(3, 2, 3, 2))
+        tmpl["key_pattern"] = 4
+        changed = cc.paste_pattern_to_bars(bars, [0, 1], tmpl)
+        self.assertEqual(changed, 2)
+        self.assertTrue(all(b["m1"] == tmpl["m1"] and b["key_pattern"] == 4 for b in bars))
+
+        # Insertar chart tocando un punto exacto de la cancion (con relleno silencioso si esta despues)
+        sec_bars = [cc.default_bar(bar_index=0)]  # 2.0s..10.0s @ 120 BPM
+        idx_after, new_delay = cc.add_chart_section_at(sec_bars, 18.0, 120.0, 2.0)
+        self.assertAlmostEqual(new_delay, 2.0)
+        self.assertGreaterEqual(idx_after, 1)
+        times_after = cc.compute_bar_times(sec_bars, 120.0, new_delay)
+        self.assertAlmostEqual(times_after[idx_after][0], 18.0, delta=0.1)
+        # Antes del primer bloque (delay=4.0s @ 120 BPM -> insertar antes sin mover el resto)
+        idx_pre, d_pre = cc.add_chart_section_at(sec_bars, 0.0, 120.0, 4.0)
+        self.assertEqual(idx_pre, 0)
+        self.assertAlmostEqual(d_pre, 0.0, delta=0.1)
+
+        # Grabacion exacta de flechas desde teclado + preservacion en preview
+        kb_bar = cc.default_bar(bar_index=0, m1_beats=(0, 0, 0, 0))
+        cc.record_arrow_in_bar(kb_bar, 0, 1, mode="4key")  # Left
+        cc.record_arrow_in_bar(kb_bar, 0, 3, mode="4key")  # Right
+        cc.record_arrow_in_bar(kb_bar, 2, 2, mode="4key")  # Up
+        self.assertEqual(cc.beats_from_mission_id(kb_bar["m1"]), (2, 0, 1, 0))
+        self.assertEqual(cc.sample_bar_arrows(kb_bar, mode="4key"), [[1, 3], [], [2], []])
+
+        # Deteccion de primer pulso fuerte y auto-generacion con pausas sin flechas (0-0-0-0)
+        silent_then_beat = [0.0] * 360 + [1.0 if i % 20 == 0 else 0.1 for i in range(640)]  # 9s silencio @ 0.025s (cubre compas 0 completo)
+        d_est = cc.detect_beat_delay(silent_then_beat, peak_dt=0.025, bpm=120.0)
+        self.assertGreaterEqual(d_est, 8.4)
+        self.assertLessEqual(d_est, 9.6)
+
+        with_rest = cc.auto_generate_chart(30.0, 120.0, 0.0, difficulty=5, peaks=silent_then_beat, peak_dt=0.025, include_rests=True)
+        self.assertEqual(with_rest[0]["m1"], 1)  # Bloque intro silencioso sin flechas ni espacio
+        collapsed, c_delay = cc.collapse_intro_rests(with_rest, 120.0, 0.0)
+        self.assertGreater(c_delay, 7.5)
+        self.assertGreater(collapsed[0]["m1"], 1)
+
+        # Intro con ambiente suave (0.18 de volumen) tambien debe avanzar Delay hasta el pulso principal
+        soft_intro = [0.18] * 360 + [1.0 if i % 20 == 0 else 0.25 for i in range(640)]
+        self.assertGreaterEqual(cc.detect_beat_delay(soft_intro, peak_dt=0.025, bpm=120.0), 7.5)
+
+        no_rest = cc.auto_generate_chart(30.0, 120.0, 0.0, difficulty=5, peaks=silent_then_beat, peak_dt=0.025, include_rests=False)
+        self.assertGreater(no_rest[0]["m1"], 1)
+        self.assertTrue(len(cc.extract_game_chart_templates(None, difficulty=5)) >= 5)
 
 
 if __name__ == "__main__": unittest.main()

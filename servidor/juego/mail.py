@@ -28,12 +28,12 @@ HANDLED = {CS_CHECK_MAILITEM, CS_REQ_PRESENTITEM, CS_MSN_ADDMAIL, CS_MSN_SUBMAIL
 LETTER, GIFT, WISH, NOTE = 1, 3, 4, 9
 # 528: resultado del envio (MAIL_SEND, MAIL_NOUSER, MAIL_BLOCK, MAIL_FULL, MAIL_ITEMFAIL).
 SENT, NO_USER, BLOCKED, FULL, ITEM_FAIL = 1, 2, 3, 4, 5
-# 139: 1 recibido, 3 inventario lleno, 8 "Falla en la obtencion del item".
-TAKEN, INVENTORY_FULL, TAKE_FAILED = 1, 3, 8
-# Tipos de adjunto: los de la tienda (1 ropa, 7 accesorio, 8 general, 9 conjunto), 0 Beat, 10 corazones
-# y 17 jardin. Pago 4 = corazones (CUIContents_SendHeart: kind 10, SN = cantidad).
-BEAT, HEARTS, GARDEN = 0, 10, 17
-SHOP_KINDS = (1, 7, 8, 9)
+# 139: 1 recibido, 3 inventario lleno, 8 "Falla en la obtencion del item", 10 "No tienes pareja".
+TAKEN, INVENTORY_FULL, TAKE_FAILED, NOT_COUPLE = 1, 3, 8, 10
+# Tipos de adjunto: los de la tienda (1 ropa, 7 accesorio, 8 general, 9 conjunto, 11 pareja, 15 cupon),
+# 0 Beat, 10 corazones, 17 jardin y 101 EXP. Pago 4 = corazones (kind 10, SN = cantidad).
+BEAT, HEARTS, COUPLE, COUPON, GARDEN, EXP = 0, 10, 11, 15, 17, 101
+SHOP_KINDS = (1, 7, 8, 9, COUPON)
 PAY_HEARTS = 4
 # Estado del adjunto: 0 sin adjunto, 2 sin recoger, 1 recogido; 3 = deseo (se muestra, no se recoge).
 NONE, PENDING, COLLECTED, WISHED = 0, 2, 1, 3
@@ -222,10 +222,12 @@ class MailStore:
             notice = self.deliver(*args, item=dict(kind=HEARTS, sn=amount, duration=1), item_state=PENDING, price=amount, currency="hearts")
             extra.append((136, self.characters.economic(account)))
         elif kind == GIFT and item is not None and item["kind"] in SHOP_KINDS and self.prices is not None:
+            if request["coupon"] or request["coupon_uid"]:
+                return reply(ITEM_FAIL)
             # Mismas comprobaciones que la compra (104), pero el objeto tiene que servirle a quien lo recibe.
             entry, field, price = shop.check(self.characters, self.prices, dict(
                 payment=item["payment"], item_type=item["kind"], item_sn=item["sn"], duration=item["duration"],
-                coupon=request["coupon"], coupon_uid=request["coupon_uid"]), target)
+                coupon=0, coupon_uid=0), target)
             if entry is None:
                 return reply(ITEM_FAIL)
             with self.connection:
@@ -270,15 +272,42 @@ class MailStore:
             return failed
         kind, sn, duration, now = mail["item_kind"], mail["item_sn"], mail["item_duration"], int(clock())
         connection = self.connection
-        if kind in (BEAT, HEARTS):
-            field = "beat" if kind == BEAT else "hearts"
-            with connection:
-                connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (?)", (account,))
-                connection.execute(f"UPDATE character_settings SET {field} = MIN(2147483647, {field} + ?) WHERE account = ?", (sn, account))
-                connection.execute("UPDATE mail SET item_state = ? WHERE id = ?", (COLLECTED, mail["id"]))
-            total = self.characters.profile(account)[field]
+        if kind in (BEAT, HEARTS, EXP):
+            if kind == EXP:
+                from servidor.juego.rewards import grant_experience
+                with connection:
+                    total = grant_experience(self.characters, account, sn)
+                    connection.execute("UPDATE mail SET item_state = ? WHERE id = ?", (COLLECTED, mail["id"]))
+            else:
+                field = "beat" if kind == BEAT else "hearts"
+                with connection:
+                    connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (?)", (account,))
+                    connection.execute(f"UPDATE character_settings SET {field} = MIN(2147483647, {field} + ?) WHERE account = ?", (sn, account))
+                    connection.execute("UPDATE mail SET item_state = ? WHERE id = ?", (COLLECTED, mail["id"]))
+                total = self.characters.profile(account)[field]
             # Formato corto: el valor es el total nuevo, no lo que se suma (0x005f258b).
             return [(SC_SEND_PRESENTITEM, struct.pack("<BBII", TAKEN, kind, sn, total)), (136, self.characters.economic(account))]
+        if kind == COUPLE:
+            entry = self.prices.get(shop.key(kind, sn)) if self.prices is not None else None
+            if entry is None or duration not in (1, 2, 3, 4):
+                return failed
+            has_couples = connection.execute("SELECT 1 FROM sqlite_master WHERE name='couples'").fetchone()
+            couple = (
+                connection.execute("SELECT idx FROM couples WHERE a = ? OR b = ?", (account, account)).fetchone()
+                if has_couples else None
+            )
+            if couple is None:
+                return [(SC_SEND_PRESENTITEM, bytes((NOT_COUPLE,)))]
+            expires = shop.expiry(entry, duration, now)
+            with connection:
+                uid = connection.execute(
+                    "INSERT INTO couple_items (couple, sn, duration, expires, purchased) VALUES (?, ?, ?, ?, ?)",
+                    (couple[0], sn, duration, expires, now),
+                ).lastrowid
+                connection.execute("UPDATE mail SET item_state = ? WHERE id = ?", (COLLECTED, mail["id"]))
+            date = system_date(expires) if expires else bytes(7)
+            record = struct.pack("<IIBBQQ", uid, sn, 0, shop.period(duration, expires), expires, now) + date + struct.pack("<I", 1)
+            return [(SC_SEND_PRESENTITEM, bytes((TAKEN, COUPLE)) + record)]
         stackable = False
         if kind in SHOP_KINDS:
             entry = self.prices.get(shop.key(kind, sn)) if self.prices is not None else None
