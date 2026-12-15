@@ -742,7 +742,7 @@ class Room:
             await self.deliver([seat], replies)
             return True
         if self.session.only_sender:
-            # Respuestas que solo debe ver quien pidio (escalera: desbloqueo y resultado).
+            # Respuestas que solo debe ver quien pidio (escalera: casillas, desbloqueo y resultado).
             await self.deliver([seat], self.session.only_sender)
         if identifier == 42 and self.session.started:
             self.begin()
@@ -876,8 +876,16 @@ class Room:
             return True
         # Carga y arranque del escenario para quien observa durante una partida (mismos acuses que un jugador).
         # Y el cierre de los resultados (84), que tambien recibe: sin el 85 no volveria a la sala de espera.
+        # Su propia clave y no el puesto 0: lo que va una vez por cliente (la intro de los modos 21 y 23) se lo quitaba
+        # al jugador de ese puesto.
+        viewer = ("espectador", seat.account)
+        if identifier == 186 and self.session.mode == 21 and body in (b"\x15\x00\x01", b"\x15\x00\x04"):
+            # Escalera: el que mira tambien pide las casillas al cargar (0x00896369) y el resultado (0x00897b7a).
+            self.session.handle(identifier, body, slot=viewer)
+            await self.deliver([seat], self.session.only_sender)
+            return True
         if identifier in (45, 70, 84, 89, 201, 749):
-            direct = self.session.handle(identifier, body, slot=0)
+            direct = self.session.handle(identifier, body, slot=viewer)
             if direct is not None:
                 if identifier == 84:
                     self.leave_results(seat)

@@ -461,9 +461,10 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             lad = room_runtime.RoomSession(catalog, mode=21, songs_path=songs_path, bot_count=2)
             lad.start()
             # 186 21/1 antes del 89 se acepta sin error y el 89 siguiente no duplica el intro.
-            intro_pkts = lad.handle(186, struct.pack("<HB", 21, 1), slot=0)
-            self.assertEqual(len(intro_pkts), 1)
-            self.assertEqual(intro_pkts[0][0], 187)
+            # Va solo a quien la pide: repartida a la sala cierra a los demas (test_reparacion2_escalera).
+            self.assertEqual(lad.handle(186, struct.pack("<HB", 21, 1), slot=0), [])
+            [(intro_id, intro)] = lad.only_sender
+            self.assertEqual((intro_id, intro[:3]), (187, struct.pack("<HB", 21, 1)))
             self.assertEqual(lad.handle(89, b"", slot=0), [(90, bytes(4))])
             # Nota WOW -> habilita lapiz -> colocar peldano da tipoBonus 1 (Beat) y suma a pair_beat.
             [(pid5, body5)] = lad.handle(186, struct.pack("<HBIHHHBfBH", 21, 5, 5000, 0, 0, 0, 4, 0.5, 0, 0), slot=0)

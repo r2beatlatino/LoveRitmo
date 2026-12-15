@@ -944,7 +944,10 @@ class RoomSession:
                 return [(187, struct.pack("<HB", 20, 5))]
         elif mode == 21:
             if sub == 1 and len(body) == 3:
-                return self.ladder_intro(slot)
+                # Lo manda cada cliente al cargar (0x00896369). El 186 se reparte a toda la sala, y una segunda intro
+                # cierra el juego: solo para quien la pide.
+                self.only_sender = self.ladder_intro(slot)
+                return []
             if sub == 5 and len(body) >= 18:
                 if body[13] == 4:
                     self.mode_state["wows"][slot] = self.mode_state["wows"].get(slot, 0) + 1
@@ -970,7 +973,9 @@ class RoomSession:
         return places
 
     def ladder_intro(self, slot):
-        """187 sub 1 (0x0089a3c9): casillas de todos. Crea los avatares cada vez: una vez por cliente."""
+        """187 sub 1 (0x0089a3c9): casillas de todos, exactamente una vez por cliente (`slot`: puesto del jugador o
+        clave del espectador). Cada una añade 8 ranuras (0x00782df8 y 0x00782ec8) y solo hay 8 animaciones (0x007829a9):
+        con dos, 0x007822c4 lee la novena y se cierra. Sin ninguna, se cierra con el primer WOW (0x00899ad7)."""
         state = self.mode_state
         if slot in state["intro"]:
             return []
@@ -1023,7 +1028,8 @@ class RoomSession:
         return paths
 
     def ladder_result(self, slot):
-        """186 {21, 4} -> 187 sub 4 (0x00899bc3), una vez por cliente: el cliente suma el bonus cada vez."""
+        """186 {21, 4} -> 187 sub 4 (0x00899bc3), una vez por cliente (`slot` como en ladder_intro): suma el bonus cada
+        vez que lo recibe."""
         state = self.mode_state
         if slot in state["shown"]:
             return []
