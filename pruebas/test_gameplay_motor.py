@@ -35,8 +35,18 @@ def nonstop(mode, value):
     return struct.pack("<HBIHHfB", mode, 1, value, 0, 0, 0.0, 1)
 
 
+def bot_settings(value):
+    """Fichas de bots sin la ropa de las tablas del juego (data/avatar-items.json), que en la CI no estan."""
+    names = ("Luna", "Kai", "Mika", "Ren", "Sora")
+    return {"count": value["count"], "profiles": [
+        {"name": name, "form": "Form_00_Female", "level": 10, "accuracy": 100, "appearance": [1, 2, 3, 4, 5]} for name in names]}
+
+
 class SessionCase(unittest.TestCase):
     def setUp(self):
+        bots = mock.patch("servidor.juego.bots.validate_settings", bot_settings)
+        bots.start()
+        self.addCleanup(bots.stop)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.songs = Path(folder.name) / "songs.json"
