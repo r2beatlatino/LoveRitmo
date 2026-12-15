@@ -749,6 +749,10 @@ class RoomSession:
             self.pair_beat[slot] = min(BONUS_BEAT_MAX, self.pair_beat.get(slot, 0) + gained)
         return gained
 
+    def team_total(self, team):
+        """Puntaje acumulado de un equipo (humanos y bots), con el tope de un u32."""
+        return min(0xffffffff, sum(self.slot_score(s) for s, t in self.teams.items() if t == team))
+
     def team_lists(self):
         """Puestos de rojo (1) y azul (2) por orden, como los ordena el cliente; como mucho 4 por equipo."""
         return [sorted(s for s in self.occupied() if self.teams.get(s) == team)[:4] for team in (1, 2)]
@@ -771,7 +775,7 @@ class RoomSession:
                     "combo": {}, "cycles": 1, "rostered": False, "clock_synced": False, "client_round": 0,
                     "wait_for_round": None, "wait_deadline": 0.0}
         if self.mode == 16:
-            return {"notes": 0, "points": {1: 0, 2: 0}, "wins": {1: 0, 2: 0}}
+            return {"notes": 0, "points": {1: 0, 2: 0}}
         if self.mode == 27:
             return {"npc": 0, "balance": 50, "last_npc": 2, "mision": 0, "last_base": 5000}
         if self.mode == 25:
@@ -792,7 +796,7 @@ class RoomSession:
         if self.mode == 4:
             return {"carrier": None, "since": time.monotonic(), "exploded": None}
         if self.mode == 8:
-            return {"misses": {}, "out": set()}
+            return {"misses": {}, "out": set(), "wows": {}}
         if self.mode == 5:
             return {"choices": {}, "sent": False}
         return {}
@@ -927,10 +931,13 @@ class RoomSession:
                 if state["notes"] >= FIGHT_NOTES:
                     red, blue = state["points"][1], state["points"][2]
                     winner = 1 if red > blue else 2 if blue > red else 0
-                    if winner:
-                        state["wins"][winner] += 1
-                    # ganador 0..2 (sin comprobar en 0x008c0340) | puntos de la pelea | peleas ganadas.
-                    packets.append((187, struct.pack("<HBBIIII", 16, 2, winner, red, blue, state["wins"][1], state["wins"][2])))
+                    # ganador 0..2 (sin comprobar en 0x008c0340) | puntos de la pelea (el cliente no los lee)
+                    # | puntaje acumulado de rojo y azul. Esos dos van al marcador CRndTeamDanceFighterScore
+                    # (+0x107, 0x0077508d desde 0x008c052a), que solo llena este paquete; al final de la
+                    # partida desempata cuando los dos equipos tienen los mismos puntos de victoria
+                    # (CRndTeamDanceFighterPoint, +2 por pelea ganada que suma el cliente; 0x008c1d8c).
+                    packets.append((187, struct.pack("<HBBIIII", 16, 2, winner, red, blue,
+                                                     self.team_total(1), self.team_total(2))))
                     state.update(notes=0, points={1: 0, 2: 0})
             return packets
         raise ValueError(f"Subcomando de Baile 1:1 no implementado: {sub}")
@@ -1245,6 +1252,18 @@ class RoomSession:
         body += bytes((len(records),)) + b"".join(bytes((s,)) + struct.pack("<H", move) + bytes(4) for s, (move, _) in records)
         return [(187, body)]
 
+    def survival_wow(self, slot, judge):
+        """Sobrevivencia (8): cuenta un WOW (juicio 4) de quien toco la nota. Se cuentan las mismas notas
+        que suman puntos (humanos y bots, cada nota una sola vez)."""
+        if self.mode == 8 and judge == 4:
+            wows = self.mode_state["wows"]
+            wows[slot] = wows.get(slot, 0) + 1
+
+    def team_wows(self, team):
+        """WOW de un equipo: los de sus jugadores, como team_total con los puntos (u8 en el 180)."""
+        wows = self.mode_state.get("wows", {})
+        return min(255, sum(wows.get(s, 0) for s, t in self.teams.items() if t == team))
+
     def survival_state(self, slot, judge):
         """1 la primera vez que un jugador queda eliminado (Miss seguidos, regla propia); si no, 0."""
         state = self.mode_state if self.mode == 8 else None
@@ -1289,8 +1308,12 @@ class RoomSession:
 
     def survival_score(self, slot, score, tail, alive_state=0):
         # 0x8b8133: cabecera 12 y registros de 17 bytes (máximo 8).
-        totals = [min(0xffffffff, sum(self.slot_score(s) for s,t in self.teams.items() if t == team)) for team in (1,2)]
-        header = struct.pack("<BIIBBB", 0, *totals, 0, 0, 1)
+        # u8 0 | u32 puntos rojo | u32 puntos azul | u8 WOW rojo | u8 WOW azul | u8 registros. Los WOW van al
+        # contador CRndTeamSurvival::TeamWow (0x00901ff3; lo lee 0x0075f286), el cliente lanza su efecto
+        # cuando suben (0x008b81e1) y al terminar gana el equipo con mas WOW y, si empatan, el de mas
+        # puntos (0x008b6c7f). Es un u8: se manda hasta 255.
+        header = struct.pack("<BIIBBB", 0, self.team_total(1), self.team_total(2),
+                             self.team_wows(1), self.team_wows(2), 1)
         # Ultimo byte: 1 = eliminado (0x009025c6), 0 = sin cambios.
         return header + bytes((slot,)) + struct.pack("<I",score) + tail[:11] + bytes((alive_state,))
 
@@ -1381,6 +1404,7 @@ class RoomSession:
                     tail = struct.pack("<HHBf", 1, self.mode_state.get("mision", 0), judge, moment)
                     packets.append((187, self.tournament_packet(slot, self.bot_scores[slot], tail, npc)))
                 elif self.mode == 8:
+                    self.survival_wow(slot, judge)
                     packets.append((180, self.survival_score(slot, self.bot_scores[slot], tail)))
                 elif self.mode in (2, 7):
                     packets.append((135, self.team_score(slot, self.bot_scores[slot], tail)))
@@ -1427,6 +1451,7 @@ class RoomSession:
             if len(body) != 15 or not self.started:
                 raise ValueError("Juicio de supervivencia inválido")
             total = self.add_score(slot, struct.unpack_from("<I",body)[0])
+            self.survival_wow(slot, body[10])
             return [(180, self.survival_score(slot, total, body[4:], self.survival_state(slot, body[10])))]
         if identifier == 134:
             if len(body) != 17 or not self.started:
