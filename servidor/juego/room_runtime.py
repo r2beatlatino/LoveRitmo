@@ -1211,6 +1211,10 @@ class RoomSession:
                     state["left"] -= 1
                     if state["left"] <= 0:
                         state.update(state=0, wows=0)
+            elif state["streak"]:
+                # Tramo sin juicio: su 187 llevaria la barra a 0 y el cliente vaciaria la racha (0x008e0768). Sus
+                # puntos van con el siguiente juicio, que lleva los totales.
+                return []
         points = [min(0xffffffff, sum(self.scores.get(s, 0) for s in self.humans if self.teams.get(s) == t)) for t in (1, 2)]
         states = [self.mode_state[t] for t in (1, 2)]
         return [(187, struct.pack("<HBIIBBBBBBB", 25, 1, *points, states[0]["state"], states[1]["state"],

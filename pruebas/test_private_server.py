@@ -1810,9 +1810,13 @@ class RoomTests(LobbyTests):
         self.assertEqual(bars, [(1, 0), (1, 0), (0, 0), (1, 0)])
         self.assertEqual(session.mode_state[1]["streak"], 1)
         self.assertEqual(self.pang_note(session, 1, 4)["bar"], (0, 1))
-        # La nota sin juicio (255) no toca la barra de nadie.
-        self.assertEqual(self.pang_note(session, 0, 255)["bar"], (0, 0))
+        # La nota sin juicio (255) no toca la barra de nadie: con racha no se contesta, o el cliente la vaciaria.
+        tail = struct.pack("<HBIHHHBfH", 25, 1, 10, 1, 2, 0, 255, 0.5, 0)
+        self.assertEqual(session.handle(186, tail, slot=0), [])
         self.assertEqual(session.mode_state[1]["streak"], 1)
+        self.assertEqual(session.slot_score(0), 50)   # sus puntos cuentan igual
+        self.pang_note(session, 0, 3)
+        self.assertEqual(self.pang_note(session, 0, 255)["bar"], (0, 0))
 
     def test_team_pang_pang_beat_time_starts_and_ends(self):
         from servidor.juego import room_runtime
