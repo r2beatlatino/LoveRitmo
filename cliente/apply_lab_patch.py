@@ -15,6 +15,7 @@ VSYNC_ADDRESS = 0x0096bd8a
 VSYNC_BEFORE = bytes.fromhex("c7464400000080")   # mov dword [esi+0x44], D3DPRESENT_INTERVAL_IMMEDIATE
 VSYNC_AFTER = bytes.fromhex("c7464401000000")    # mov dword [esi+0x44], D3DPRESENT_INTERVAL_ONE
 # Arreglos de fallos del propio cliente: (direccion, bytes originales, bytes nuevos, motivo).
+# Cada uno, con su FF y su estado, en documentacion/ARREGLOS_CLIENTE.md.
 CLIENT_FIXES = (
     # CUIPopupContent_NewCouple_Request (0x0062ac2e) no marca el popup como activo (+0x0c): el gestor
     # de popups (0x0061a00a) lo borra en el siguiente frame y quien recibe la propuesta de pareja no
