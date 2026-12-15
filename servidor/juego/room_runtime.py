@@ -33,7 +33,10 @@ SURVIVAL_MISSES = 10     # Sobrevivencia (8): Miss seguidos para quedar eliminad
 DUEL_NOTES = 4           # Batalla de puntaje (12): frases/compases de los duelistas por cruce (~5-6 s)
 BPP_BEAT_WOWS = 3        # Mucho Beat (13): WOW seguidos para activar Hora Beat; cualquier otro juicio la corta
 FIGHT_NOTES = 30         # Baile 1:1 (16): notas del luchador que dura cada pelea
-ROUND_WOW_RATIO = 0.5    # Rodolfo (20): la ronda se supera si al menos la mitad de las notas son WOW
+# Rodolfo (20), PARAM\EventModeRoundCount.slk: TOTAL_ROUND = 4 y ROUNDRATE_1..4. La barra de cada ronda se
+# llena con los WOW de todos; su objetivo es max(1, (compases - 2) * ROUNDRATE * jugadores / 100) (0x0086d697).
+ROUND_TOTAL = 4
+ROUND_RATES = (30, 30, 40, 40)
 MONSTER_HP = 250000      # Monstruo (30): vida por jugador y nivel (ninguna tabla del cliente la trae)
 MONSTER_IDS = range(1, 5)        # MonsterInfo.slk: 4 jefes
 MONSTER_LEVELS = range(1, 4)
@@ -613,15 +616,9 @@ class RoomSession:
                 return [(187, relay(18, bytes((beat_time,)) + struct.pack("<H", self.pair_beat.get(slot, 0))))]
         elif mode == 20:
             if sub == 1 and len(body) == 18:
-                self.round_state["notes"] = self.round_state.get("notes", 0) + 1
-                self.round_state["wows"] = self.round_state.get("wows", 0) + (body[13] == 4)
-                return [(187, relay(18))]
+                return self.rodolfo_note(body, slot, relay(18))
             if sub == 2 and len(body) == 4:
-                # Veredicto de la ronda que pide el dueño: superada si al menos ROUND_WOW_RATIO de las notas
-                # de todos desde el veredicto anterior fueron WOW (regla propia).
-                notes, wows = self.round_state.pop("notes", 0), self.round_state.pop("wows", 0)
-                passed = int(notes > 0 and wows >= ROUND_WOW_RATIO * notes)
-                return [(187, struct.pack("<HBBB", 20, 2, body[3], passed))]
+                return self.rodolfo_verdict(body[3])
             if sub == 3 and len(body) == 3:
                 return [(187, struct.pack("<HBB", 20, 3, 0))]
             if sub == 5 and len(body) == 3:
@@ -1032,6 +1029,47 @@ class RoomSession:
                  + bytes((slot,)) + struct.pack("<I", total) + body[7:11] + body[13:18]
                  + struct.pack("<H", min(0xffff, self.pair_beat[slot])))]
 
+    def rodolfo_note(self, body, slot, reply):
+        """186 sub 1 de Rodolfo (20): `u32 puntos | u16 | i16 baile | u16 compas | u8 juicio | f32`. Con baile -1
+        es una nota normal (0x00868649); con baile >= 0 es el fin del compas de baile k (0x0086a611). El 187
+        sub 1 (0x0086b7c4) sube la barra con el WOW de cualquier puesto, y el compas se resuelve cuando todos
+        mandaron su fin: el cliente lee el compas k sin comprobar el rango (0x0086bc16)."""
+        judge = body[13]
+        if judge not in (0, 1, 2, 3, 4, 255):
+            raise ValueError("Juicio de Rodolfo invalido")
+        state = self.round_state
+        dance, bar = struct.unpack_from("<hH", body, 9)
+        state["wows"] = state.get("wows", 0) + (judge == 4)
+        packets = [(187, reply)]
+        if dance >= 0:
+            state.setdefault("bars", set()).add(bar)
+            answered = state.setdefault("bot_bars", set())
+            if bar not in answered:
+                # Los bots dan su fin de compas con el compas k del humano, una vez por compas: un compas
+                # propio de los bots (su reloj) podia no existir en el mapa y cerrar el juego a toda la sala.
+                answered.add(bar)
+                moment, = struct.unpack_from("<f", body, 14)
+                for bot, profile in self.bots.items():
+                    bot_judge = 4 if self.rng.randrange(100) < profile["accuracy"] else self.rng.randrange(4)
+                    self.bot_scores[bot] = min(0xffffffff, self.bot_scores[bot] + (0, 300, 600, 850, 1000)[bot_judge])
+                    state["wows"] += bot_judge == 4
+                    packets.insert(0, (187, struct.pack("<HBBIHhHBf", 20, 1, bot, self.bot_scores[bot], 0, 1, bar,
+                                                        bot_judge, moment)))
+        return packets
+
+    def rodolfo_verdict(self, round_number):
+        """186 sub 2 del dueño al acabar una ronda -> 187 sub 2 `ronda | superada` a todos. El cliente usa la
+        ronda como indice sin comprobar (0x00866a69): solo 1..TOTAL_ROUND y una vez por ronda. Superada si los
+        WOW de la ronda llenan la barra del cliente (objetivo de 0x0086d697; que se supere al 100 % es inferido)."""
+        state = self.round_state
+        if not 1 <= round_number <= ROUND_TOTAL or round_number in state.setdefault("judged", set()):
+            raise ValueError(f"Ronda de Rodolfo invalida o ya resuelta: {round_number}")
+        state["judged"].add(round_number)
+        wows, bars = state.pop("wows", 0), len(state.pop("bars", set()))
+        players = len(self.occupied())
+        target = max(1, bars * ROUND_RATES[round_number - 1] * players // 100)
+        return [(187, struct.pack("<HBBB", 20, 2, round_number, int(wows >= target)))]
+
     def _wow_fighter_record(self, slot, star_delta=0, tail=None):
         """Registro de 24 bytes de Capturar WOW (0x008d7c2c): puesto | u32 total | 13 bytes | u16 estrellas HUD | i32 delta."""
         state = self.mode_state
@@ -1329,7 +1367,8 @@ class RoomSession:
     def tick_bots(self, now=None):
         if not self.started or self.bot_clock is None or not self.bots:
             return []
-        if self.mode not in BOT_MODES:
+        if self.mode not in BOT_MODES or self.mode == 20:
+            # Rodolfo (20): los bots solo contestan al fin de compas de los humanos (rodolfo_note).
             return []
         song = self.songs[self.song_id]
         elapsed = (time.monotonic() if now is None else now) - self.bot_clock
@@ -1366,10 +1405,6 @@ class RoomSession:
                 elif self.mode == 29:
                     packets.append((187, struct.pack("<HBBfIIHHB", 29, 1, slot, moment,
                         self.bot_scores[slot], self.bot_wows[slot], 1, 0, judge)))
-                elif self.mode == 20:
-                    self.round_state["notes"] = self.round_state.get("notes", 0) + 1
-                    self.round_state["wows"] = self.round_state.get("wows", 0) + (judge == 4)
-                    packets.append((187, struct.pack("<HBBIHhHBf", 20, 1, slot, self.bot_scores[slot], 0, 1, self.bot_step, judge, moment)))
                 elif self.mode == 14:
                     state = self.mode_state
                     add_wow = int(judge == 4 and self.bot_step % 4 == 0)

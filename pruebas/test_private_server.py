@@ -1543,6 +1543,91 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    def rodolfo_session(self, humans=2, bots=0, accuracy=100):
+        from servidor.juego import room_runtime
+        session = room_runtime.RoomSession({}, mode=20, bot_count=0, songs_path=self.server.songs_path)
+        session.songs = {1: {"BPM": 120.0, "StartDelayTime": 0.0, "Second": 60.0}}
+        session.song_id = 1
+        for slot in range(1, humans):
+            session.add_human(slot, 100 + slot, b"P%d" % slot, 1, 1)
+        session.bots = {slot: {"name": "Bot", "level": 1, "accuracy": accuracy, "appearance": [7, 6, 624, 199, 13]}
+                        for slot in range(humans, humans + bots)}
+        session.bot_count = bots
+        session.bot_scores = dict.fromkeys(session.bots, 0)
+        session.bot_combos, session.bot_wows = dict.fromkeys(session.bots, 0), dict.fromkeys(session.bots, 0)
+        self.assertEqual(session.start()[0], (43, b"\x01"))
+        session.bot_clock = 0.0
+        return session
+
+    @staticmethod
+    def rodolfo_note(session, slot, judge, bar=None, value=100):
+        # Nota normal (baile -1, compas 0) o fin del compas de baile `bar` (baile 0).
+        dance, bar = (-1, 0) if bar is None else (0, bar)
+        return session.handle(186, struct.pack("<HBIHhHBf", 20, 1, value, 0, dance, bar, judge, 0.5), slot=slot)
+
+    def test_rodolfo_bots_only_answer_the_human_bar(self):
+        # Los bots ya no mandan compases de su reloj: el cliente lee el compas k sin comprobar (0x0086bc16).
+        session = self.rodolfo_session(humans=1, bots=2)
+        self.assertEqual(session.tick_bots(now=1000.0), [])
+        # Una nota normal no hace jugar a los bots.
+        self.assertEqual([body[3] for _, body in self.rodolfo_note(session, 0, 4)], [0])
+        # Fin del compas 3 del humano: un fin de compas por bot con ese mismo compas, antes del del humano.
+        packets = self.rodolfo_note(session, 0, 4, bar=3)
+        records = [struct.unpack("<HBBIHhHBf", body) for _, body in packets]
+        self.assertEqual([(r[2], r[5], r[6], r[7]) for r in records], [(2, 1, 3, 4), (1, 1, 3, 4), (0, 0, 3, 4)])
+        self.assertEqual([r[3] for r in records[:2]], [1000, 1000])
+        # Otro fin del mismo compas (otro humano o repetido): los bots no vuelven a contestar.
+        self.assertEqual(len(self.rodolfo_note(session, 0, 4, bar=3)), 1)
+        self.assertEqual(session.bot_scores, {1: 1000, 2: 1000})
+        # El 81 lleva lo mismo que vio la sala.
+        results = session.finish()
+        self.assertEqual(sorted(struct.unpack_from("<BI", results, 27 + 78 * i) for i in range(3)),
+                         [(0, 300), (1, 1000), (2, 1000)])
+
+    def test_rodolfo_round_target_uses_the_client_rule(self):
+        from servidor.juego import room_runtime
+        verdict = lambda session, number: session.handle(186, struct.pack("<HBB", 20, 2, number), slot=0)
+        # 2 jugadores, ronda 1 (ROUNDRATE 30) con 10 compases de baile: objetivo 10 * 30 * 2 // 100 = 6 WOW.
+        for wows, passed in ((5, 0), (6, 1)):
+            session = self.rodolfo_session(humans=2)
+            for bar in range(10):
+                self.rodolfo_note(session, bar % 2, 4 if bar < wows else 3, bar=bar)
+            self.assertEqual(verdict(session, 1), [(187, struct.pack("<HBBB", 20, 2, 1, passed))])
+        # Los WOW de las notas normales tambien llenan la barra (0x0086b972), de cualquier puesto.
+        session = self.rodolfo_session(humans=2)
+        for bar in range(10):
+            self.rodolfo_note(session, 0, 3, bar=bar)
+        for _ in range(6):
+            self.rodolfo_note(session, 1, 4)
+        self.assertEqual(verdict(session, 1)[0][1][-1], 1)
+        # La siguiente ronda empieza de cero y con su tasa (ronda 3: 40 %): 5 compases, 2 jugadores -> 4 WOW.
+        for bar in range(10, 15):
+            self.rodolfo_note(session, 0, 4 if bar < 13 else 2, bar=bar)
+        self.assertEqual(verdict(session, 3)[0][1][-1], 0)
+        # Sin compases de baile el objetivo es 1 (0x0086d70e).
+        self.assertEqual(verdict(session, 2)[0][1][-1], 0)
+        # Ronda fuera de 1..TOTAL_ROUND o ya resuelta: se rechaza (el cliente indexa sin comprobar, 0x00866a69).
+        for number in (0, room_runtime.ROUND_TOTAL + 1, 1, 3):
+            with self.assertRaises(ValueError):
+                verdict(session, number)
+        # Juicio desconocido: se rechaza.
+        with self.assertRaises(ValueError):
+            self.rodolfo_note(session, 0, 7)
+
+    def test_rodolfo_bots_count_as_players(self):
+        # Los bots cuentan en el objetivo (jugadores = puestos ocupados, 0x0086d6a8) y sus WOW en la barra.
+        session = self.rodolfo_session(humans=1, bots=1, accuracy=100)
+        for bar in range(10):
+            self.rodolfo_note(session, 0, 3, bar=bar)
+        # 10 compases * 30 * 2 jugadores // 100 = 6; el bot hizo 10 WOW.
+        (identifier, body), = session.handle(186, struct.pack("<HBB", 20, 2, 1), slot=0)
+        self.assertEqual(body[-1], 1)
+        session = self.rodolfo_session(humans=1, bots=1, accuracy=0)
+        for bar in range(10):
+            self.rodolfo_note(session, 0, 3, bar=bar)
+        (identifier, body), = session.handle(186, struct.pack("<HBB", 20, 2, 1), slot=0)
+        self.assertEqual(body[-1], 0)
+
     def survival_session(self, per_team):
         from servidor.juego import room_runtime
         session = room_runtime.RoomSession({}, mode=8, bot_count=0, songs_path=self.server.songs_path)
