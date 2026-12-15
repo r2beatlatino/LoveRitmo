@@ -16,6 +16,7 @@ import time
 from dataclasses import dataclass
 
 from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, ROOM_SLOT_BYTES, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
+from servidor.comun.transport import write_packets
 from servidor.juego import lucky_box
 from servidor.juego.avatar_inventory import character_gender
 from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, PAIR_MODES, encode_chat
@@ -335,13 +336,11 @@ class Room:
 
     async def deliver(self, seats, packets):
         for seat in list(seats):
-            for identifier, payload in packets:
-                try:
-                    # Un jugador lento o desconectado no detiene la sala de los demas.
-                    await asyncio.wait_for(seat.send(identifier, payload), SEND_TIMEOUT_S)
-                except (ConnectionError, RuntimeError, OSError, asyncio.TimeoutError) as error:
-                    self.event("room_delivery_failed", room_id=self.id, account_id=seat.account, detail=type(error).__name__)
-                    break
+            try:
+                # Un jugador lento o desconectado no detiene la sala de los demas.
+                await write_packets(seat.send, packets, SEND_TIMEOUT_S)
+            except (ConnectionError, RuntimeError, OSError, asyncio.TimeoutError) as error:
+                self.event("room_delivery_failed", room_id=self.id, account_id=seat.account, detail=type(error).__name__)
 
     def others(self, seat):
         return [s for s in self.members() if s is not seat]
@@ -1109,8 +1108,7 @@ class RoomRegistry:
     async def _push(self, targets, packets):
         for account, send in targets.items():
             try:
-                for identifier, payload in packets:
-                    await asyncio.wait_for(send(identifier, payload), SEND_TIMEOUT_S)
+                await write_packets(send, packets, SEND_TIMEOUT_S)
             except (ConnectionError, RuntimeError, OSError, asyncio.TimeoutError) as error:
                 self.stop(account, send)
                 self.event("roomlist_delivery_failed", account_id=account, detail=type(error).__name__)

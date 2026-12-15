@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from pruebas import test_private_server as base
+from servidor import main
 from servidor.juego import room_runtime, rooms
 from servidor.login.auth_protocol import ConnectionGuard
 
@@ -156,6 +157,67 @@ class SongStartTests(GameTests):
             await alice.send(45, MS.pack(250))
             await alice.receive()
         self.assertEqual(session.bot_clock, 500.25)
+
+
+class DeliveryTests(GameTests):
+    @staticmethod
+    def note(index, judge=4):
+        return struct.pack("<IHBhhBfBB", 100, index, 1, 1, index, judge, index * 0.5, 0, 2)
+
+    async def test_simultaneous_judgements_reach_everyone_in_order(self):
+        clients = await self.playing(await self.waiting_room(4))
+        for index in range(20):
+            for client in clients:
+                await client.send(72, self.note(index))
+        for client in clients:
+            packets = await base.drain_until(client, lambda batch: sum(i == 73 for i, _ in batch) >= 80)
+            bodies = [body for identifier, body in packets if identifier == 73]
+            self.assertEqual(len(bodies), 80)
+            for slot in range(4):
+                mine = [(struct.unpack_from("<I", body, 1)[0], struct.unpack_from("<H", body, 5)[0]) for body in bodies if body[0] == slot]
+                self.assertEqual(mine, [(100 * (index + 1), index) for index in range(20)])
+        self.assertEqual(set(self.room.session.scores.values()), {2000})
+
+    async def stop_reading(self, client):
+        """Bob deja de leer: su bufer en el servidor queda lleno y los envios que esperan, parados."""
+        client.writer.transport.pause_reading()
+        seat = self.room.seat_of(self.bob)
+        with self.assertRaises(asyncio.TimeoutError):
+            for _ in range(400):
+                await asyncio.wait_for(seat.send(48, bytes(8000)), 0.2)
+
+    async def test_one_that_does_not_read_delays_nobody(self):
+        alice, bob, carla = await self.playing(await self.waiting_room(3))
+        await self.stop_reading(bob)
+        loop = asyncio.get_running_loop()
+        before = loop.time()
+        for index in range(5):
+            await alice.send(72, self.note(index))
+        packets = await base.drain_until(carla, lambda batch: sum(i == 73 for i, _ in batch) >= 5, timeout=20)
+        self.assertEqual(sum(i == 73 for i, _ in packets), 5)
+        self.assertLess(loop.time() - before, 1.9)     # antes: 2 s por cada juicio
+        self.assertIn(self.bob, [s.account for s in self.room.members()])
+
+    async def test_one_that_does_not_read_is_cut_and_the_game_goes_on(self):
+        with mock.patch.object(main, "SEND_DRAIN_TIMEOUT_S", 0.5):
+            alice, bob, carla = await self.playing(await self.waiting_room(3))
+            await self.stop_reading(bob)
+            self.assertTrue(await base.wait_for_condition(lambda: self.room.seat_of(self.bob) is None))
+        self.assertTrue(self.logged("send_stalled"))
+        await alice.send(72, self.note(0))
+        self.assertEqual(len(await self.only(carla, 73)), 1)
+
+    async def test_leaving_in_the_middle_lets_the_rest_finish(self):
+        alice, bob, carla = await self.playing(await self.waiting_room(3))
+        for client in (alice, bob, carla):
+            await client.send(72, self.note(0))
+        await alice.send(80, b"")
+        await bob.send(80, b"")
+        carla.close()                                   # la ultima que faltaba se cae
+        for client in (alice, bob):
+            packets = await base.drain_until(client, lambda batch: any(i == 81 for i, _ in batch))
+            self.assertEqual(sum(i == 81 for i, _ in packets), 1)
+        self.assertFalse(self.room.session.started)
 
 
 class BotMomentTests(unittest.TestCase):

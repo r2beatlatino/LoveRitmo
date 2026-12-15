@@ -24,7 +24,7 @@ from servidor.comun.protocol import CS_MSN_CHARINFO, CS_REQ_ACCESSGAGE, SC_ANS_A
 from servidor.comun.protocol import encode_login_failure
 from servidor.comun.protocol import CS_CREATE_ROOM, CS_REQ_LOGINEVENT, SC_ANS_LOGINEVENT, SC_CREATE_ROOM, decode_create_room_request, encode_create_room_result, encode_loginevent_none
 from servidor.comun.protocol import ROOM_LOGGED_BODY_IDS, SC_BROADCAST_JOIN_ROOM, SC_BROADCAST_ROOMMASTER, SC_SEND_ROOMINFO, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
-from servidor.comun.transport import Codec, read_packet
+from servidor.comun.transport import Codec, read_packet, write_packets
 from servidor.comun import rutas
 from servidor.comun.red import normal_ip
 from servidor.juego.room_runtime import BEAT_REWARD_MAX, BEAT_REWARD_MIN, COUPLE_JUDGE_MODES, PAIR_MODES, TEAM_MODES, RoomSession, encode_chat
@@ -772,7 +772,7 @@ class LabServer:
         if member is None:
             return False
         try:
-            await asyncio.wait_for(member.send(identifier, payload), 5)
+            await write_packets(member.send, [(identifier, payload)])
             return True
         except (ConnectionError, RuntimeError, OSError, asyncio.TimeoutError):
             return False
@@ -1136,6 +1136,7 @@ class LabServer:
         in_room = False
         last_received = None
         last_sent = None
+        draining = None
         room = None
         seat = None
         bot_task = None
@@ -1151,23 +1152,44 @@ class LabServer:
 
         event("connection", server_port=writer.get_extra_info("sockname")[1])
 
-        async def send(identifier, body):
-            nonlocal last_sent
+        def stalled(identifier):
+            # El cliente no lee: se corta para no acumular datos ni frenar a quien le envia.
+            event("send_stalled", identifier=identifier)
+            writer.transport.abort()
+            return ConnectionError("El cliente no lee sus paquetes")
+
+        def post(identifier, body):
+            """Escribe un paquete sin esperar a que el cliente lo lea: asi un juicio sale a la vez para toda la sala."""
+            nonlocal last_sent, draining
             if writer.is_closing():
                 raise ConnectionError("Conexion cerrada")
             writer.write(codec.encode(identifier, body))
-            try:
-                if writer.transport.get_write_buffer_size() > SEND_BUFFER_LIMIT:
-                    raise asyncio.TimeoutError
-                await asyncio.wait_for(writer.drain(), SEND_DRAIN_TIMEOUT_S)
-            except asyncio.TimeoutError:
-                # El cliente no lee: se corta para no acumular datos ni frenar a quien le envia.
-                event("send_stalled", identifier=identifier)
-                writer.transport.abort()
-                raise ConnectionError("El cliente no lee sus paquetes") from None
             last_sent = identifier
             extra = diagnostic_body(identifier, body, in_room)
             event("sent", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra)
+            waiting = writer.transport.get_write_buffer_size()
+            if waiting > SEND_BUFFER_LIMIT:
+                raise stalled(identifier)
+            if waiting > writer.transport.get_write_buffer_limits()[1] and (draining is None or draining.done()):
+                draining = asyncio.create_task(watch_drain(identifier))
+
+        async def drain(identifier):
+            try:
+                await asyncio.wait_for(writer.drain(), SEND_DRAIN_TIMEOUT_S)
+            except asyncio.TimeoutError:
+                raise stalled(identifier) from None
+
+        async def watch_drain(identifier):
+            try:
+                await drain(identifier)
+            except ConnectionError:
+                pass   # ya quedo cortada (y anotada): su sesion se cierra sola
+
+        async def send(identifier, body):
+            post(identifier, body)
+            await drain(identifier)
+
+        send.post = post
 
         def make_seat(require_character=True):
             from servidor.juego.avatar_inventory import equipped_extra
