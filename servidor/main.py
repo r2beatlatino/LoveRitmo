@@ -91,6 +91,8 @@ from servidor.juego import shop
 BUILD = "2026-10-28-inventory-body-starters"
 SEND_DRAIN_TIMEOUT_S = 10      # un cliente que no lee en este tiempo se desconecta
 SEND_BUFFER_LIMIT = 1 << 20    # o si acumula mas de 1 MiB sin leer
+CS_PING = 0x385                # 901 -> 902: aviso de que sigue conectado y medida de latencia
+PING_RATE_FACTOR = 10          # los 901 tienen su propio limite: este multiplo de max_packets_per_second
 LOGIN_DEADLINE_S = 60          # tiempo maximo de una conexion sin autenticar
 # Lo unico que envia el cliente real al login server (capturado): claves, login, listas y canales.
 LOGIN_PORT_PACKETS = {CS_REQ_KEY, CS_INTERIMKEY, *LOGIN_PACKETS, CS_REQ_SVRLIST, CS_BKG_SERVERLIST, 0x81, 177, 0x385, 0x387}
@@ -1148,6 +1150,9 @@ class LabServer:
         bot_task = None
         connection_id = secrets.token_hex(6)
         rate = PacketRate(self.config["max_packets_per_second"]) if self.public else None
+        # Al empezar una cancion el cliente mide su latencia con 901 seguidos y repite en el acto los que tardan menos
+        # de 2 ms (0x006b62d8): en red local pueden pasar del limite, y no deben echar a nadie de la partida.
+        pings = PacketRate(self.config["max_packets_per_second"] * PING_RATE_FACTOR) if self.public else None
         timeout = self.config["handshake_timeout_s"] if self.public else 120
         login_deadline = asyncio.get_running_loop().time() + LOGIN_DEADLINE_S
         on_login_port = writer.get_extra_info("sockname")[1] != self.game_port
@@ -1240,7 +1245,7 @@ class LabServer:
                 if rate is not None:
                     if logged_in:
                         timeout = self.config["idle_timeout_s"]
-                    if rate.exceeded():
+                    if (pings if identifier == CS_PING else rate).exceeded():
                         event("rate_limited", identifier=identifier)
                         break
                     if not logged_in and identifier not in (CS_REQ_KEY, CS_INTERIMKEY, *LOGIN_PACKETS, GAME_LOGIN_PACKET, 0x385, 0x387):
@@ -1772,8 +1777,8 @@ class LabServer:
                 elif identifier == rooms.CS_ROOMLIST_STOP and logged_in:
                     self.rooms.stop(account, send)
                     await send(rooms.SC_ROOMLIST_STOP, b"")
-                elif identifier == 0x385:
-                    await send(0x386, b"")
+                elif identifier == CS_PING:
+                    await send(CS_PING + 1, b"")
                 elif identifier == 0x387:
                     break
                 elif identifier == shop.CS_ITEM_BUY and logged_in and len(body) == shop.ITEM_BUY_REQUEST_SIZE and body[1] == garden.GARDEN_ITEM:
