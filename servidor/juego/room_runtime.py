@@ -1001,33 +1001,56 @@ class RoomSession:
 
     def team_pang_score(self, sub, body, slot):
         """Equipo Pang Pang (25). 186 como el del 15 -> 187 sin subcomando (0x008e0bfc): puntos rojo y azul,
-        estado de cada equipo (0 normal, 1 tiempo de Beat, 2 especial), medidor, 0, 0 y el registro."""
+        estado de cada equipo (0 normal, 1 tiempo de Beat, 2 especial), medidor de cada equipo, barra de 3
+        de cada equipo y el registro.
+
+        Del cliente (R):
+        - El medidor se dibuja recortado a su tope: 7 con hasta 4 puestos ocupados, 9 con 5 o 6 y 12 con 7 u 8
+          (0x008e12c0). Al volver el estado a 0 el cliente vacia el medidor (0x008e03bc).
+        - La barra de 3 cuenta los 187 seguidos de un equipo con su byte > 0 (hasta 3) y se vacia con 0
+          (0x008e06b8). Aqui ese byte es el WOW de la nota (inferido).
+        - El cliente no tiene temporizador: el principio y el fin del tiempo de Beat los decide el servidor.
+        - El Beat que manda (u16 del 186) solo crece mientras su equipo esta en tiempo de Beat: 1..3 por juicio
+          (0x008e05f7) y en el especial por 1.5, 2 o 3 segun el tope del medidor (0x008dd766). Fuera del tiempo
+          de Beat del servidor no se acepta, y nunca mas de lo que puede dar una nota.
+        Reglas propias (el cliente no las trae): se entra con el medidor lleno, el especial sale con la barra
+        de 3 llena durante el tiempo de Beat, que dura BEAT_TIME_NOTES notas del equipo."""
         if sub != 1 or len(body) != 20 or body[13] not in (0, 1, 2, 3, 4, 255):
             raise ValueError("Juicio de Equipo Pang Pang inválido")
         value, beat = struct.unpack_from("<I", body, 3)[0], struct.unpack_from("<H", body, 18)[0]
         total = self.add_score(slot, value)
-        self.pair_beat[slot] = min(BONUS_BEAT_MAX, self.pair_beat.get(slot, 0) + min(beat, BEAT_PER_PACKET_MAX))
+        players = len(self.occupied())
+        cap = 12 if players > 6 else 9 if players > 4 else 7
         team = self.teams.get(slot, 0)
         state = self.mode_state.get(team)
+        bar = {1: 0, 2: 0}
         if state is not None:
-            wow = body[13] == 4
-            if state["state"] == 0:
-                state["wows"] = min(BEAT_TIME_WOWS, state["wows"] + wow)
-                if state["wows"] >= BEAT_TIME_WOWS:
-                    state.update(state=1, left=BEAT_TIME_NOTES, streak=0)
-            else:
-                state["streak"] = state["streak"] + 1 if wow else 0
-                if state["state"] == 1 and state["streak"] >= SPECIAL_PAIR_WOWS:
-                    state["state"] = 2
-                state["left"] -= 1
-                if state["left"] <= 0:
-                    state.update(state=0, wows=0, streak=0)
+            before = state["state"]
+            if before:
+                # Beat de una nota del tiempo de Beat, con el tope que el cliente puede dar.
+                mult = {7: 1.5, 9: 2.0, 12: 3.0}[cap] if before == 2 else 1.0
+                gained = min(beat, int(3 * mult))
+                self.pair_beat[slot] = min(BONUS_BEAT_MAX, self.pair_beat.get(slot, 0) + gained)
+            if body[13] != 255:
+                wow = body[13] == 4
+                bar[team] = int(wow)
+                state["streak"] = min(3, state["streak"] + 1) if wow else 0
+                if before == 0:
+                    state["wows"] = min(cap, state["wows"] + wow)
+                    if state["wows"] >= cap:
+                        state.update(state=1, left=BEAT_TIME_NOTES)
+                else:
+                    if before == 1 and state["streak"] >= 3:
+                        state["state"] = 2
+                    state["left"] -= 1
+                    if state["left"] <= 0:
+                        state.update(state=0, wows=0)
         points = [min(0xffffffff, sum(self.scores.get(s, 0) for s in self.humans if self.teams.get(s) == t)) for t in (1, 2)]
         states = [self.mode_state[t] for t in (1, 2)]
         return [(187, struct.pack("<HBIIBBBBBBB", 25, 1, *points, states[0]["state"], states[1]["state"],
-                                  states[0]["wows"], states[1]["wows"], 0, 0, 1)
+                                  min(cap, states[0]["wows"]), min(cap, states[1]["wows"]), bar[1], bar[2], 1)
                  + bytes((slot,)) + struct.pack("<I", total) + body[7:11] + body[13:18]
-                 + struct.pack("<H", min(0xffff, self.pair_beat[slot])))]
+                 + struct.pack("<H", min(0xffff, self.pair_beat.get(slot, 0))))]
 
     def rodolfo_note(self, body, slot, reply):
         """186 sub 1 de Rodolfo (20): `u32 puntos | u16 | i16 baile | u16 compas | u8 juicio | f32`. Con baile -1

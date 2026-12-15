@@ -1515,9 +1515,95 @@ class RoomTests(LobbyTests):
         team = self.server.rooms.get(1).session.teams[0]
         points = struct.unpack_from("<II", body, 3)
         self.assertEqual(points[team - 1], 40)
-        self.assertEqual(struct.unpack_from("<BIHHBfH", body, 18), (0, 40, 1, 0xFFFF, 4, 0.5, 5))
+        # Fuera del tiempo de Beat el cliente no gana Beat (0x008e05f7): el 5 que dice no cuenta.
+        self.assertEqual(struct.unpack_from("<BIHHBfH", body, 18), (0, 40, 1, 0xFFFF, 4, 0.5, 0))
         alice.close()
         bob.close()
+
+    def pang_session(self, per_team):
+        from servidor.juego import room_runtime
+        session = room_runtime.RoomSession({}, mode=25, bot_count=0, songs_path=self.server.songs_path)
+        session.songs = {1: {"BPM": 120.0, "StartDelayTime": 0.0, "Second": 60.0}}
+        session.song_id = 1
+        for slot in range(1, per_team * 2):
+            session.add_human(slot, 100 + slot, b"P%d" % slot, 1, 1)
+        for slot in range(per_team * 2):
+            session.teams[slot] = 1 + slot % 2
+        self.assertEqual(session.start()[0], (43, b"\x01"))
+        return session
+
+    @staticmethod
+    def pang_note(session, slot, judge, beat=0, value=10):
+        (identifier, body), = session.handle(186, struct.pack("<HBIHHHBfH", 25, 1, value, 1, 2, 0, judge, 0.5, beat), slot=slot)
+        # puntos rojo, azul | estado rojo, azul | medidor rojo, azul | barra rojo, azul | n | puesto | total ... | Beat
+        head = struct.unpack_from("<IIBBBBBBB", body, 3)
+        return {"state": head[2:4], "meter": head[4:6], "bar": head[6:8], "beat": struct.unpack_from("<H", body, len(body) - 2)[0]}
+
+    def test_team_pang_pang_bar_of_three(self):
+        # La barra de 3 sube con cada WOW seguido del equipo y se vacia con otro juicio (0x008e06b8).
+        session = self.pang_session(1)
+        bars = [self.pang_note(session, 0, judge)["bar"] for judge in (4, 4, 3, 4)]
+        self.assertEqual(bars, [(1, 0), (1, 0), (0, 0), (1, 0)])
+        self.assertEqual(session.mode_state[1]["streak"], 1)
+        self.assertEqual(self.pang_note(session, 1, 4)["bar"], (0, 1))
+        # La nota sin juicio (255) no toca la barra de nadie.
+        self.assertEqual(self.pang_note(session, 0, 255)["bar"], (0, 0))
+        self.assertEqual(session.mode_state[1]["streak"], 1)
+
+    def test_team_pang_pang_beat_time_starts_and_ends(self):
+        from servidor.juego import room_runtime
+        session = self.pang_session(1)
+        # Medidor: tope 7 con hasta 4 puestos (0x008e12c0). Fuera del tiempo de Beat el Beat no cuenta.
+        for n in range(6):
+            note = self.pang_note(session, 0, 4 if n % 2 == 0 else 3, beat=3)
+        self.assertEqual((note["state"], note["meter"], note["beat"]), ((0, 0), (3, 0), 0))
+        for _ in range(4):
+            note = self.pang_note(session, 0, 4)
+        self.assertEqual((note["state"], note["meter"]), ((1, 0), (7, 0)))
+        # En tiempo de Beat: hasta 3 por nota; lo que pase de ahi no cuenta.
+        note = self.pang_note(session, 0, 3, beat=9)
+        self.assertEqual((note["state"], note["beat"]), ((1, 0), 3))
+        # 3 WOW seguidos en tiempo de Beat: especial (2), con 1.5 x 3 = 4 como mucho por nota (tope 7).
+        for _ in range(3):
+            note = self.pang_note(session, 0, 4, beat=2)
+        self.assertEqual(note["state"], (2, 0))
+        note = self.pang_note(session, 0, 4, beat=9)
+        self.assertEqual(note["beat"], 3 + 2 * 3 + 4)
+        # Termina tras BEAT_TIME_NOTES notas del equipo: estado 0, medidor vacio y el Beat deja de sumar.
+        left = room_runtime.BEAT_TIME_NOTES - 5
+        for _ in range(left):
+            note = self.pang_note(session, 0, 3)
+        self.assertEqual((note["state"], note["meter"]), ((0, 0), (0, 0)))
+        beat = note["beat"]
+        self.assertEqual(self.pang_note(session, 0, 4, beat=3)["beat"], beat)
+        # El otro equipo no se entero de nada.
+        self.assertEqual(session.mode_state[2], {"state": 0, "wows": 0, "left": 0, "streak": 0})
+
+    def test_team_pang_pang_meter_cap_follows_the_room(self):
+        # 5-6 puestos: tope 9 y especial x2; 7-8: tope 12 y especial x3 (0x008e12c0, 0x008dd766).
+        for per_team, cap, special in ((3, 9, 6), (4, 12, 9)):
+            session = self.pang_session(per_team)
+            for n in range(cap - 1):
+                note = self.pang_note(session, 0, 4)
+            self.assertEqual((note["state"][0], note["meter"][0]), (0, cap - 1), per_team)
+            note = self.pang_note(session, 0, 4)
+            self.assertEqual(note["state"][0], 1, per_team)
+            for _ in range(3):
+                note = self.pang_note(session, 0, 4)
+            self.assertEqual(note["state"][0], 2, per_team)
+            before = note["beat"]
+            self.assertEqual(self.pang_note(session, 0, 4, beat=50)["beat"] - before, special, per_team)
+
+    def test_team_pang_pang_rematch_starts_clean(self):
+        session = self.pang_session(1)
+        for _ in range(7):
+            self.pang_note(session, 0, 4)
+        self.assertEqual(session.mode_state[1]["state"], 1)
+        session.finish()
+        session.started = False
+        self.assertEqual(session.start()[0], (43, b"\x01"))
+        note = self.pang_note(session, 0, 3, beat=3)
+        self.assertEqual((note["state"], note["meter"], note["bar"], note["beat"]), ((0, 0), (0, 0), (0, 0), 0))
 
     async def test_survival_eliminates_after_misses(self):
         alice, bob = await self.started_room(8, 2)
