@@ -275,6 +275,31 @@ class VoiceRelayRoomGatingTests(unittest.TestCase):
 
         asyncio.run(run_loop())
 
+    def test_flood_is_limited_per_account(self):
+        # Un jugador que inunda con AUDIO o HELLO no se copia sin fin a la sala: el sobrante se descarta.
+        server = _FakeGameServer()
+        clock = [100.0]
+        relay = VoiceRelayServer(server, clock=lambda: clock[0])
+        transport = _FakeTransport()
+        relay.attach(transport)
+        room = server.rooms.create(_FakeSession(), self._seat(1, "Uno", slot=0))
+        room.seats[1] = self._seat(2, "Dos", slot=1)
+        relay.handle_datagram(pack_hello(1, FLAG_MIC_ON | FLAG_SPK_ON, 1), ("127.0.0.1", 40001))
+        relay.handle_datagram(pack_hello(2, FLAG_MIC_ON | FLAG_SPK_ON, 1), ("127.0.0.1", 40002))
+        transport.sent.clear()
+        for seq in range(500):
+            relay.handle_datagram(pack_audio(1, seq, b"\x11" * 320), ("127.0.0.1", 40001))
+        self.assertEqual(len(transport.sent), 30)
+        clock[0] += 1.0   # se recarga a 60 por segundo (mas que los 50 frames del cliente), con tope de 30
+        transport.sent.clear()
+        for seq in range(50):
+            relay.handle_datagram(pack_audio(1, 600 + seq, b"\x11" * 320), ("127.0.0.1", 40001))
+        self.assertEqual(len(transport.sent), 30)
+        transport.sent.clear()
+        for seq in range(50):
+            relay.handle_datagram(pack_hello(2, FLAG_MIC_ON | FLAG_SPK_ON, seq), ("127.0.0.1", 40002))
+        self.assertLessEqual(len(transport.sent), 5)
+
     def test_relay_keeps_receiving_after_a_client_closes_its_port(self):
         # Un cliente que cierra sin BYE devuelve ICMP de puerto inalcanzable al siguiente STATE. En Windows
         # eso paraba la lectura del socket para siempre y nadie mas podia hablar hasta reiniciar el servidor.

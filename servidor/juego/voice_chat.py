@@ -20,6 +20,11 @@ from servidor.comun.voice_protocol import (
 
 PEER_TTL_S = 6.0
 SPEAKING_HOLD_S = 0.45
+# Limite por cuenta (cubeta de fichas): un frame de audio son 20 ms, asi que el cliente manda 50 por segundo;
+# el HELLO va cada pocos segundos. Lo que pase de aqui se descarta: cada AUDIO se copia a toda la sala y cada
+# HELLO contesta un STATE mas grande que el, asi que sin limite un jugador podia inundar a los demas.
+AUDIO_RATE, AUDIO_BURST = 60.0, 30.0
+HELLO_RATE, HELLO_BURST = 2.0, 5.0
 
 
 @dataclass
@@ -40,6 +45,7 @@ class VoiceRelayServer:
         self.clock = clock
         self.transport = None
         self.peers = {}  # account_id -> _PeerState
+        self._buckets = {}  # (tipo, account_id) -> [fichas, ultima recarga]
 
     def attach(self, transport):
         self.transport = transport
@@ -49,11 +55,25 @@ class VoiceRelayServer:
             self.transport.close()
             self.transport = None
         self.peers.clear()
+        self._buckets.clear()
 
     def _prune(self, now):
         expired = [acc for acc, peer in self.peers.items() if now - peer.last_seen > PEER_TTL_S]
         for acc in expired:
             self.peers.pop(acc, None)
+        for key in [k for k, (_, last) in self._buckets.items() if now - last > PEER_TTL_S]:
+            self._buckets.pop(key, None)
+
+    def _allow(self, kind, account_id, now):
+        """Cubeta de fichas por cuenta y tipo de paquete."""
+        rate, burst = (AUDIO_RATE, AUDIO_BURST) if kind == "audio" else (HELLO_RATE, HELLO_BURST)
+        tokens, last = self._buckets.get((kind, account_id), (burst, now))
+        tokens = min(burst, tokens + (now - last) * rate)
+        if tokens < 1.0:
+            self._buckets[(kind, account_id)] = (tokens, now)
+            return False
+        self._buckets[(kind, account_id)] = (tokens - 1.0, now)
+        return True
 
     def _verify_endpoint(self, account_id, addr):
         if not account_id:
@@ -146,7 +166,7 @@ class VoiceRelayServer:
 
         if kind == "hello":
             _, account_id, flags, _seq = parsed
-            if not self._verify_endpoint(account_id, addr):
+            if not self._verify_endpoint(account_id, addr) or not self._allow("hello", account_id, now):
                 return
             peer = self.peers.get(account_id)
             if peer is None:
@@ -162,7 +182,7 @@ class VoiceRelayServer:
 
         if kind == "audio":
             _, account_id, seq, flags, payload = parsed
-            if not self._verify_endpoint(account_id, addr):
+            if not self._verify_endpoint(account_id, addr) or not self._allow("audio", account_id, now):
                 return
             peer = self.peers.get(account_id)
             if peer is None:
