@@ -144,6 +144,23 @@ def encode_chat(body, character_name, slot=0, group=0):
     return bytes((body[0], group, slot)) + name + body[1:]
 
 
+# Eleccion de cancion del 68/69 (byte 9): 0 = concreta (0x005447cf), 1 = al azar entre todas (0x0053d856).
+SONG_RANDOM_ALL = 1
+# BPM que pone el cliente cuando no se elige (0x0053d663); su maximo, 310, se lee como 500 (0x0053d894).
+BPM_ALL, BPM_OPEN = (70, 310), 500
+
+
+def star_groups(level):
+    """Valores del byte 10 (filtro de estrellas) en los que entra una cancion, como 0x00407d4e: 0 = todas, 1..10 =
+    esa dificultad y 11..14 = de dos en dos desde 3-4."""
+    groups = {0}
+    if 1 <= level <= 10:
+        groups.add(level)
+        if level >= 3:
+            groups.add(11 + (level - 3) // 2)
+    return groups
+
+
 class RoomSession:
     def __init__(self, catalog, mode=1, songs_path=None, character_name=b"Jugador", level=1, results=None, experience=1, room_name=b"Sala local", password=bytes(8), theme_id=0, bot_count=0, bot_profiles=None, account=1, beat_reward=None, score_config=None, beat_good=None, beat_cap=None):
         self.account = account
@@ -173,7 +190,10 @@ class RoomSession:
         self.bot_scores = {slot: 0 for slot in range(1, self.bot_count + 1)}
         self.songs = {int(song["ID"]): song for song in songs
                       if catalog and f"0:{song['ID']}" in catalog.entries}
-        self.song_id = 2124 if 2124 in self.songs else next(iter(self.songs), None)
+        # Entrada elegida en la lista de canciones: 0 = una concreta, 1 = al azar entre todas, 2 o mas = al azar
+        # dentro de la lista n-2. La sala nace al azar entre todas, con una cancion real ya sorteada.
+        self.song_id = self.draw_song()
+        self.song_drawn = True
         self.seed = secrets.randbelow(0x7ffffffe) + 1
         self.started = False
         from servidor.comun.protocol import normalize_room_password
@@ -237,9 +257,10 @@ class RoomSession:
         # Bono del horario (bonus_schedule.py) con que empezo la cancion: cuenta la hora de inicio.
         self.song_event = None
         if self.song_id is not None:
-            # 18 bytes del emisor 0x00531e78; selector 0 = cancion concreta.
+            # 18 bytes del emisor 0x00531e78. Selector 1, estrellas 0 (todas) y BPM 70..310: «al azar entre
+            # todas», los mismos valores que pone el cliente por su cuenta en 0x0053dd7f.
             self.request = struct.pack("<BBI6BHHBB", mode, 1, self.song_id,
-                                       1, 1, 1, 0, 0, 0, 70, 310, 0, 0)
+                                       1, 1, 1, SONG_RANDOM_ALL, 0, 0, *BPM_ALL, 0, 0)
 
     # 8 plazas, como las listas del cliente (arrays de 8 por puesto; 4 parejas en los modos de pareja).
     CAPACITY = 8
@@ -336,6 +357,25 @@ class RoomSession:
         # La cola corresponde a una opcion de sala no implementada; 0 toma su rama normal.
         return self.request + struct.pack("<I", 0)
 
+    def random_song(self):
+        """La eleccion de la sala es al azar (el cliente enseña «aleatoria» y no el titulo)."""
+        return self.request is not None and self.request[9] != 0
+
+    def draw_song(self, request=None):
+        """Sortea una cancion del servidor con las reglas del cliente (0x0053d856): estrellas y BPM elegidos, y
+        sin repetir la anterior si hay otra. Las listas (selector 2 o mas) solo las conoce el cliente."""
+        stars, low, high = 0, *BPM_ALL
+        if request is not None:
+            stars = request[10]
+            low, high = struct.unpack_from("<HH", request, 12)
+        if high == BPM_ALL[1]:
+            high = BPM_OPEN
+        pool = [key for key, song in self.songs.items()
+                if low <= float(song.get("BPM", 120)) <= high and stars in star_groups(int(song.get("Difficulty", 0)))]
+        pool = pool or list(self.songs)
+        others = [key for key in pool if key != getattr(self, "song_id", None)]
+        return secrets.choice(others or pool) if pool else None
+
     def change(self, body):
         if len(body) != 18:
             raise ValueError("CS_SEND_GAMEINFO debe contener 18 bytes")
@@ -345,11 +385,13 @@ class RoomSession:
             raise ValueError("No se puede cambiar la canción durante la partida")
         requested_song = struct.unpack_from("<I", body, 2)[0]
         data = bytearray(body)
-        # 0/1 son selectores de la interfaz, no claves validas de MusicTable.
-        if requested_song in (0, 1, 0xffffffff):
-            requested_song = secrets.choice(tuple(self.songs))
+        # 0/1 son selectores de la interfaz, no claves validas de MusicTable. Al azar, el cliente del dueño sortea
+        # y manda la cancion real antes del 42; si el servidor no la tiene, sortea otra.
+        if requested_song in (0, 1, 0xffffffff) or (data[9] and requested_song not in self.songs):
+            requested_song = self.draw_song(body)
         if requested_song not in self.songs:
             raise ValueError(f"Cancion no disponible en el catalogo local: {requested_song}")
+        self.song_drawn = True
         struct.pack_into("<I", data, 2, requested_song)
         self.request = bytes(data)
         self.song_id = requested_song
@@ -380,6 +422,15 @@ class RoomSession:
             # luchador en 0xFF en el cliente). No se empieza: los equipos quedan como los ve la sala.
             self.teams = chosen
             return [(43, b"\x02")]
+        # Antes que el estado del modo: la vida del jefe (30) depende de las secuencias de la cancion.
+        drawn = []
+        if self.random_song():
+            if not self.song_drawn:
+                # Nadie sorteo para esta partida: se sortea aqui y la sala la recibe antes del 43 y el 44.
+                self.song_id = self.draw_song(self.request)
+                self.request = self.request[:2] + struct.pack("<I", self.song_id) + self.request[6:]
+                drawn = [(69, self.info())]
+            self.song_drawn = False
         self.pair_state = ({team: {"gauge": 0, "hearts": 0, "state": 0, "wows": 0, "left": 0, "together": 0, "streak": 0,
                                    "played": {}, "note": None}
                             for team in set(self.teams[s] for s in self.humans)} if self.mode in PAIR_MODES else {})
@@ -414,7 +465,7 @@ class RoomSession:
         self.song_event = self.bonuses.event() if self.bonuses is not None else None
         self.started_at = time.monotonic()
         # 0x00538116 confirma; 0x0053e3ed comienza la carga con la cancion sincronizada.
-        return [*sides, (43, b"\x01"), *extra, (44, b"")]
+        return [*sides, *drawn, (43, b"\x01"), *extra, (44, b"")]
 
     def abandon(self):
         """Partida que nadie termino: vuelve a la sala de espera sin guardar resultados."""
@@ -596,6 +647,10 @@ class RoomSession:
         if self.teams[slot]:
             packets.append((112, bytes((slot, self.teams[slot]))))
         return packets
+
+    def bot_ready_packets(self):
+        """41 de cada bot: siempre estan listos. Invierte la marca, asi que solo sirve con ella quitada."""
+        return [(41, struct.pack("<BBI", 1, slot, 1000 + slot)) for slot in sorted(self.bots)]
 
     def remove_bot(self, slot):
         """Saca el bot de ese puesto (solo en la sala de espera)."""
@@ -2096,9 +2151,6 @@ class RoomSession:
             # 0x00531943: selector, tick, cantidad y pares (slot, ping).
             slots = sorted(self.occupied())
             return [(750, b"\x02" + body[1:3] + bytes((len(slots),)) + b"".join(struct.pack("<BH", s, 0) for s in slots))]
-        if identifier == 40 and len(body) == 1:
-            # 0x00537ee2: resultado, slot, identificador de personaje.
-            return [(41, struct.pack("<BBI", 1, slot, self.humans[slot]["account"]))]
         if identifier == 56 and len(body) == 12:
             # Receptor 0x0054170d: dos bytes (grupo y slot) y los tres uint32 del original.
             return [(57, bytes((0, slot)) + body)]

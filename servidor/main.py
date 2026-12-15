@@ -1219,13 +1219,13 @@ class LabServer:
         send.post = post
 
         def make_seat(require_character=True):
-            from servidor.juego.avatar_inventory import equipped_extra
+            from servidor.juego.avatar_inventory import complete_outfit, equipped_extra
             creation = self.characters.get(account)
             if creation is None and require_character:
                 raise ValueError("Primero crea un personaje")
             name = (creation[:20] if creation is not None else b"Jugador").split(b"\0", 1)[0][:19] or b"Jugador"
             titles, keep_title = self.characters.titles(account) if creation is not None else ((0, 0, 0), 0)
-            appearance = self.characters.current_appearance(account) if creation is not None else [0] * 5
+            appearance = self.characters.current_appearance(account) if creation is not None else complete_outfit([0] * 5)
             whole_set, accessories = equipped_extra(self.characters, account) if creation is not None else (0xFFFFFFFF, ())
             return Seat(account, 0, send, name, appearance,
                         self.characters.level(account), max(1, self.characters.profile(account)["experience"]),
@@ -1613,9 +1613,11 @@ class LabServer:
                 elif identifier == 2009 and room is not None and logged_in:
                     # Mini tienda de la sala (0x0059e9fb / 0x005a07b9 -> receptor 0x0054582e):
                     # - (1, 1), 11 bytes: estado abrir/cerrar vestidor (3 o 4). Sin respuesta la sala se bloquea.
-                    # - (0, 2), 248 bytes: vista previa en tiempo real (cuerpo, cara, cabeza, top, pantalon, zapatos, set, 52 acc).
+                    # - (0, 2), 248 bytes: vista previa en tiempo real (cuerpo, cabeza, cara, top, pantalon, zapatos, set, 52 acc).
                     # - (0, 3), 41+4*n bytes: equipar prendas/set/accesorios propios desde Mini tienda y persistir en BD.
                     if len(body) == 11 and body[:8] == bytes((1, 0, 0, 0, 1, 0, 0, 0)):
+                        if seat is not None and body[8:10] == bytes((seat.slot, seat.group)):
+                            seat.in_shop = body[10] == 4   # quien entre despues lo recibe en el 34
                         await room.deliver(room.members(), [(2010, bytes(body))])
                     elif len(body) == 248 and body[:8] == bytes((0, 0, 0, 0, 2, 0, 0, 0)):
                         from servidor.juego.avatar_inventory import minishop_preview_problem
@@ -1625,14 +1627,13 @@ class LabServer:
                         else:
                             event("room_request_rejected", identifier=identifier, detail="minishop_" + problem)
                     elif len(body) >= 41 and body[:8] == bytes((0, 0, 0, 0, 3, 0, 0, 0)):
-                        from servidor.juego.avatar_inventory import encode_minishop_equip, equip_minishop, equipped_extra
+                        from servidor.juego.avatar_inventory import encode_minishop_equip, equip_minishop
                         saved, detail = equip_minishop(self.characters, body, account)
                         event("minishop_equip", ok=saved, **detail)
                         if saved:
                             if seat is not None:
-                                seat.appearance = self.characters.current_appearance(account)
-                                seat.whole_set, acc_list = equipped_extra(self.characters, account)
-                                seat.accessories = tuple(acc_list)
+                                seat.wear(self.characters)
+                                room.look_changed(seat)
                             await room.deliver(room.members(), [(2010, bytes(body))])
                         elif seat is not None and body[40] <= 52 and len(body) == 41 + body[40] * 4 and struct.unpack_from("<I", body, 8)[0] == account:
                             safe_body = encode_minishop_equip(account, seat.appearance, seat.whole_set, seat.accessories)
@@ -1725,19 +1726,16 @@ class LabServer:
                     saved, detail = change_composition(self.characters, body, account)
                     event("equip_composition", ok=saved, **detail)
                     await send(SC_CHANGE_EQUIPCOMPOSITION, encode_equip_composition_result(saved))
-                    if saved and room is not None and seat is not None and not room.session.started:
-                        # Los demas de la sala ven la ropa nueva (83) y los 34 siguientes la llevan.
-                        from servidor.comun.protocol import SC_SEND_CHANGEEQUIP, encode_change_equip
-                        from servidor.juego.avatar_inventory import equipped_extra
+                    if saved and room is not None and seat is not None:
+                        # Los demas de la sala ven la ropa nueva (83) y los 34 siguientes la llevan. Quien aun no
+                        # volvio de una cancion la recibe al volver (Room.settle).
                         try:
-                            seat.appearance = self.characters.current_appearance(account)
-                            seat.whole_set, acc_list = equipped_extra(self.characters, account)
-                            seat.accessories = tuple(acc_list)
-                            change = encode_change_equip(account, seat.name, seat.appearance, seat.whole_set, seat.accessories)
+                            seat.wear(self.characters)
+                            change = room.look_changed(seat)
                         except (OSError, ValueError, KeyError) as error:
                             event("change_equip_skipped", detail=str(error))
                         else:
-                            await room.deliver(room.others(seat), [(SC_SEND_CHANGEEQUIP, change)])
+                            await room.deliver([s for s in room.present() if s is not seat], [change])
                 elif identifier == CS_REQ_CODYLOAD and logged_in:
                     await send(SC_SEND_CODYLOAD, encode_cody_body(self.characters.cody(account)))
                 elif identifier == CS_REQ_CODYUPDATE and logged_in:
@@ -1779,6 +1777,8 @@ class LabServer:
                         self.event("musicdata_unavailable", kind=kind, music_id=music_id)
                     else:
                         await send(SC_SEND_MUSICDATA, encode_musicdata_body(kind, music_id, *metadata))
+                    if room is not None and seat.away == rooms.LEAVING:
+                        await room.settle(seat)   # pide la musica de la sala: ya volvio de los resultados
                     await self.refresh_after_song(account)
                 elif identifier == CS_SEND_GOLDENTIME and logged_in and body == b"\x01":
                     await send(SC_SEND_GOLDENTIME, encode_goldentime_empty())

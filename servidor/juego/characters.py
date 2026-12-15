@@ -30,7 +30,7 @@ class CharacterStore:
             return None
         base = account * 1000000 + self.BASE_CLOTHING_UID
         if base <= uid < base + 5:
-            return struct.unpack("<5I", creation[20:])[uid - base]
+            return self.base_outfit(account)[uid - base]
         if account * 1000000 + 100 <= uid < account * 1000000 + 140:
             from servidor.juego.avatar_inventory import body_starter_items
             return dict(body_starter_items(self, account)).get(uid)
@@ -56,20 +56,41 @@ class CharacterStore:
         with self.connection:
             self.connection.execute("INSERT INTO character_equipped(account, uids) VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET uids=excluded.uids", (account, struct.pack("<5I", *uids)))
 
-    def current_appearance(self, account=1):
-        """Cinco item_sn que lleva puestos el personaje: el conjunto guardado o, si no hay, el de creacion."""
+    def base_outfit(self, account=1):
+        """Ropa con la que se creo el personaje, sin huecos (avatar_inventory.complete_outfit). Lo guardado
+        no se toca."""
         creation = self.get(account)
         if creation is None:
             raise ValueError("Character does not exist")
+        from servidor.juego.avatar_inventory import complete_outfit
+        return complete_outfit(struct.unpack("<5I", creation[20:]))
+
+    def worn_parts(self, account=1):
+        """[(uid, item_sn)] de las cinco ranuras que lleva puestas: lo guardado y, en cada ranura que ya no sirve
+        (prenda vencida, vendida o de otro cuerpo), la de fabrica del cuerpo que lleva. Lo guardado no se borra."""
+        first = account * 1000000 + self.BASE_CLOTHING_UID
+        creation = [(first + slot, sn) for slot, sn in enumerate(self.base_outfit(account))]
         saved = self.equipped(account)
-        if saved:
-            items = [self.item_for_uid(uid, account) for uid in saved]
-            from servidor.juego.avatar_inventory import avatar_items, selected_form, SLOT_PARTS
-            catalog=avatar_items()
-            form=selected_form(self,account)
-            if all((entry:=catalog.get(str(item),{})).get('part')==part and entry.get('class')==form for item,part in zip(items,SLOT_PARTS)):
-                return items
-        return list(struct.unpack("<5I", creation[20:]))
+        if not saved:
+            return creation
+        from servidor.juego.avatar_inventory import SLOT_PARTS, avatar_items, body_starter_items, creation_form, selected_form
+        clothing, form = avatar_items(), selected_form(self, account)
+        factory = creation
+        if form != creation_form(self, account):
+            # Cuerpo comprado: su ropa basica (body_starter_items), cinco uids seguidos por cuerpo.
+            starters = {(clothing.get(str(sn)) or {}).get("part"): (uid, sn) for uid, sn in body_starter_items(self, account)
+                        if (clothing.get(str(sn)) or {}).get("class") == form}
+            factory = [starters.get(part, spare) for part, spare in zip(SLOT_PARTS, creation)]
+        result = []
+        for uid, part, spare in zip(saved, SLOT_PARTS, factory):
+            sn = self.item_for_uid(uid, account)
+            entry = clothing.get(str(sn)) or {}
+            result.append((uid, sn) if entry.get("part") == part and entry.get("class") == form else spare)
+        return result
+
+    def current_appearance(self, account=1):
+        """Cinco item_sn que lleva puestos el personaje (worn_parts): nunca hay una ranura vacia."""
+        return [sn for _uid, sn in self.worn_parts(account)]
 
     def owns(self, item_sn, account=1):
         return self.connection.execute("SELECT 1 FROM character_purchases WHERE account = ? AND item_sn = ?", (account, item_sn)).fetchone() is not None

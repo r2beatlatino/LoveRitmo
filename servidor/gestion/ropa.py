@@ -155,12 +155,8 @@ class Ropa:
         con = store.connection
         guardado = store.equipped(cuenta)
         if guardado is not None:
-            from servidor.juego.avatar_inventory import selected_form
-            ropa, forma = _ropa(), selected_form(store, cuenta)
-            items = [store.item_for_uid(uid, cuenta) for uid in guardado]
-            if not all((ropa.get(str(sn)) or {}).get("part") == parte and (ropa.get(str(sn)) or {}).get("class") == forma
-                       for sn, parte in zip(items, PARTES_ROPA)):
-                guardado = None   # el juego tampoco lo usa (current_appearance): lleva la de creacion
+            # Lo mismo que ve el juego: una prenda vencida o de otro cuerpo se cambia por la de fabrica.
+            guardado = [uid for uid, _sn in store.worn_parts(cuenta)]
         fila = con.execute("SELECT body_uid, fullset_uid, accessories FROM character_equipment_extra WHERE account = ?",
                            (cuenta,)).fetchone()
         if fila is None:

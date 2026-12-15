@@ -786,6 +786,11 @@ async def wait_for_condition(condition, timeout=5.0):
 class RoomTests(LobbyTests):
     """Salas con varios jugadores. El paquete de entrada aun no esta capturado: se usa uno de prueba."""
 
+    # Antes de cada 42 todos volvieron a la sala, estan listos y el dueño ya mando la cancion (68), como en el
+    # juego, para no repetirlo en las pruebas de los modos. Las reglas (nadie empieza sin todos listos y la cancion
+    # al azar) se prueban en test_gameplay_personajes.py, con esto en False.
+    AUTO_READY = True
+
     async def asyncSetUp(self):
         await super().asyncSetUp()
         await self.prepare_rooms()
@@ -802,6 +807,23 @@ class RoomTests(LobbyTests):
                    mock.patch.object(rooms, "CS_JOIN_ROOM", TEST_JOIN),
                    mock.patch.object(rooms, "FINISH_GRACE_S", 0.5),
                    mock.patch.object(rooms, "MIN_REWARD_S", 0)]
+        if getattr(self, "AUTO_READY", True):
+            real_handle = rooms.Room.handle
+
+            async def handle(room, seat, identifier, body):
+                if identifier != 42 or room.session.started:
+                    return await real_handle(room, seat, identifier, body)
+                for other in room.members():
+                    other.away = rooms.PRESENT
+                    other.ready = other.group == 0 and not room.is_master(other)
+                room.session.song_drawn = True
+                done = await real_handle(room, seat, identifier, body)
+                if not room.session.started:
+                    # No empezo por otra cosa (parejas a medias...): nadie queda listo, para poder cambiar de equipo.
+                    for other in room.members():
+                        other.ready = False
+                return done
+            patches.append(mock.patch.object(rooms.Room, "handle", handle))
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -864,8 +886,9 @@ class RoomTests(LobbyTests):
         self.assertEqual([body[4] for body in players], [0, 1])
         self.assertIn(86, identifiers)
         self.assertEqual(identifiers.count(69), 2)
-        self.assertEqual([identifier for identifier, _ in announced], [34, 41])
-        self.assertEqual(announced[0][1][16:23], b"Roberto")
+        # Sin 41: invierte la marca de listo y quien entra aun no confirmo (34, byte 8).
+        self.assertEqual([identifier for identifier, _ in announced], [34])
+        self.assertEqual((announced[0][1][8], announced[0][1][16:23]), (0, b"Roberto"))
         self.assertEqual(self.server.rooms.listing()[0]["players"], 2)
         alice.close()
         bob.close()
@@ -3166,7 +3189,7 @@ class RoomTests(LobbyTests):
         # Vista previa (selector 2, 248 bytes): se reenvia a la sala si corresponde a la propia cuenta.
         head, face, _top, bottom, shoes = f2_app
         preview = (
-            struct.pack("<10I", 0, 2, self.alice, 4, face, head, new_top, bottom, shoes, 608)
+            struct.pack("<10I", 0, 2, self.alice, 4, head, face, new_top, bottom, shoes, 608)
             + struct.pack("<52I", 110, *([0xFFFFFFFF] * 51))
         )
         await alice.send(2009, preview)
@@ -3175,13 +3198,13 @@ class RoomTests(LobbyTests):
 
         # No permite suplantar la cuenta de otro jugador en vista previa.
         spoofed_preview = (
-            struct.pack("<10I", 0, 2, self.bob, 4, face, head, new_top, bottom, shoes, 0xFFFFFFFF)
+            struct.pack("<10I", 0, 2, self.bob, 4, head, face, new_top, bottom, shoes, 0xFFFFFFFF)
             + struct.pack("<52I", *([0xFFFFFFFF] * 52))
         )
         await alice.send(2009, spoofed_preview)
         self.assertEqual(await drain(bob), [])
 
-        # Equipar desde Mini tienda (selector 3): orden <cara, cabeza, torso, pantalon, zapatos> + set + acc.
+        # Equipar desde Mini tienda (selector 3): orden <cabeza, cara, torso, pantalon, zapatos> + set + acc.
         equip_req = encode_minishop_equip(self.alice, [head, face, new_top, bottom, shoes], 608, [110])
         await alice.send(2009, equip_req)
         self.assertIn((2010, equip_req), await drain(alice))

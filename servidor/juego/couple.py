@@ -377,10 +377,10 @@ def encode_member(account, name, appearance, whole_set=0xFFFFFFFF, accessories=(
     head, face, top, bottom, shoes = appearance
     gender, form = avatar_body(appearance)
     acc_list = tuple(accessories)[:255]
-    # Mismo orden que 554: genero (sin el la chica sale sin cara), indice de cuerpo, ranura 1 (cara),
-    # ranura 0 (cabeza), 2, 3, 4, conjunto completo, 4 bytes de relleno, visible=1 y accesorios.
+    # Mismo orden que 554 (0x005ec78a..0x005ec864): genero (sin el la chica sale sin cara), indice de cuerpo,
+    # cabeza, cara, torso, pantalon, zapatos, conjunto completo, 4 bytes de relleno, visible=1 y accesorios.
     return (struct.pack("<I", account) + name_field(name) + bytes((gender,))
-            + struct.pack("<7I", form, face, head, top, bottom, shoes, whole_set)
+            + struct.pack("<7I", form, head, face, top, bottom, shoes, whole_set)
             + struct.pack("<I", 0) + bytes((1, len(acc_list)))
             + b"".join(struct.pack("<I", sn) for sn in acc_list))
 
