@@ -543,6 +543,10 @@ class Room:
             self.cancel_finish_timer()
             if self.session.started and self.session.mode == 30 and self.wallet is not None:
                 await self.charge_all(MONSTER_COST[self.session.monster[1]])
+        if self.session.beat_grants and self.wallet is not None:
+            grants, self.session.beat_grants = self.session.beat_grants, []
+            for slot, beat in grants:
+                await self.grant(slot, beat)
         if self.session.heart_charges and self.wallet is not None:
             charges, self.session.heart_charges = self.session.heart_charges, []
             for slot, hearts in charges:
@@ -704,6 +708,16 @@ class Room:
             self.event("room_charge_failed", room_id=self.id, account_id=human["account"], beat=beat, hearts=hearts)
         elif target is not None:
             # Saldos absolutos: da igual si el cliente ya lo habia descontado por su cuenta.
+            await self.deliver([target], [packet])
+
+    async def grant(self, slot, beat):
+        """Abona Beat a un jugador sentado y le manda sus saldos (136 absoluto)."""
+        human, target = self.session.humans.get(slot), self.seats.get(slot)
+        if human is None:
+            return
+        packet = self.wallet.give(human["account"], beat)
+        self.event("room_beat_granted", room_id=self.id, account_id=human["account"], beat=beat)
+        if target is not None:
             await self.deliver([target], [packet])
 
     def fix_teams(self, teams):

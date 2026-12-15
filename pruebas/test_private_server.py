@@ -1337,10 +1337,27 @@ class RoomTests(LobbyTests):
         ok, slot, prize, card, kind = struct.unpack_from("<BBIBB", body, 3)
         self.assertEqual((body[:3], ok, slot, card, kind), (struct.pack("<HB", 30, 4), 1, 0, 1, 1))
         self.assertIn(prize, room_runtime.MONSTER_CARD_BEAT)
+        # El premio se abona al elegir la carta, con un 136 absoluto.
+        self.assertEqual(await alice.receive(), (136, self.server.characters.economic(self.alice)))
+        self.assertEqual(self.server.characters.profile(self.alice)["beat"], 500 + prize)
+        # Repetir la peticion no paga dos veces.
+        await alice.send(186, struct.pack("<HBB", 30, 4, 3))
+        self.assertEqual([i for i, _ in await drain(alice)], [187])
         await alice.send(186, struct.pack("<HBB", 30, 5, 7))
         identifier, body = await alice.receive()
         self.assertEqual(body[9], 7)
-        self.assertEqual(await drain(alice), [])  # la 1.ª no paga corazones
+        second = struct.unpack_from("<I", body, 5)[0]
+        self.assertEqual([i for i, _ in await drain(alice)], [136])  # la 1.ª no paga corazones
+        self.assertEqual(self.server.characters.profile(self.alice)["beat"], 500 + prize + second)
+        # Resultados: el Beat de las cartas no vuelve a ir en el 81, y despues llega el 136 con el saldo
+        # real (el cliente resta otra vez el coste del jefe al terminar, 0x008f21e3).
+        await alice.send(80, b"")
+        packets = await drain(alice, 1.0)
+        self.assertEqual([i for i, _ in packets][-2:], [81, 136])
+        results = packets[-2][1]
+        beat_81 = struct.unpack_from("<h", results, 27 + 7)[0]
+        self.assertEqual(self.server.characters.profile(self.alice)["beat"], 500 + prize + second + beat_81)
+        self.assertEqual(packets[-1], (136, self.server.characters.economic(self.alice)))
         alice.close()
 
     async def test_monster_second_card_costs_hearts(self):
@@ -1364,10 +1381,16 @@ class RoomTests(LobbyTests):
         await drain(bob)
         await bob.send(186, struct.pack("<HBB", 30, 5, 3))
         packets = await drain(bob)
-        self.assertEqual([i for i, _ in packets], [187, 136])
-        self.assertEqual(self.server.characters.profile(self.bob)["hearts"], 2)
-        alice.close()
+        prize = struct.unpack_from("<I", packets[0][1], 5)[0]
+        # 136 del premio y 136 del cobro de corazones; el ultimo lleva los dos.
+        self.assertEqual([i for i, _ in packets], [187, 136, 136])
+        self.assertEqual(packets[-1], (136, self.server.characters.economic(self.bob)))
+        self.assertEqual((self.server.characters.profile(self.bob)["hearts"], self.server.characters.profile(self.bob)["beat"]), (2, prize))
+        # Bob se va antes de los resultados: su premio ya esta guardado.
         bob.close()
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.server.characters.profile(self.bob)["beat"], prize)
+        alice.close()
 
     async def test_flower_garden_grow_and_harvest(self):
         from servidor.juego import garden

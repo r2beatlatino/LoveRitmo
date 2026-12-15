@@ -18,7 +18,7 @@ GAMEINFO = struct.Struct("<BBI6BHHBBI")
 TEAM_MODES = (2, 7, 8, 12, 16, 21, 22, 25)
 LADDER_TEAM_MAX = 4      # escalera del destino: como mucho 4 por equipo (0x0054023a)
 # Modos cuyo 186 lleva el Beat ganado por el cliente (se suma al Beat del 81, con los topes de abajo).
-BONUS_BEAT_MODES = (13, 15, 21, 25, 30)
+BONUS_BEAT_MODES = (13, 15, 21, 25)
 # Reglas propias de la segunda tanda (el servidor original las decidia y el cliente no las trae):
 NPC_JUDGES, NPC_WEIGHTS = (4, 3, 2, 1, 0), (40, 30, 18, 8, 4)   # Torneo (27): juicios del rival y su probabilidad
 TOURNAMENT_MULT = {4: 1.0, 3: 0.75, 2: 0.5, 1: 0.25, 0: 0.0}      # factor por juicio para empatar en WOW vs WOW
@@ -146,6 +146,8 @@ class RoomSession:
         self.only_sender = []
         # Corazones que cobrar (puesto, cantidad): los cobra rooms.py con el monedero del servidor.
         self.heart_charges = []
+        # Beat que abonar ya (puesto, cantidad): las cartas del jefe (30). Lo abona rooms.py con un 136.
+        self.beat_grants = []
         # Paquetes que van antes del 81 (por ejemplo el ganador del titulo).
         self.result_extras = []
         self.match_id = None
@@ -529,7 +531,9 @@ class RoomSession:
                 self.heart_charges.append((slot, MONSTER_HEARTS))
             taken[slot] = card
             state["prizes"][(sub, slot)] = beat
-            self.pair_beat[slot] = min(BONUS_BEAT_MAX, self.pair_beat.get(slot, 0) + beat)
+            # Se abona al elegir la carta (no con el 81): el cliente no lo suma por su cuenta (0x008f24bf solo
+            # dibuja la carta) y asi no se pierde si el jugador se va antes de los resultados.
+            self.beat_grants.append((slot, beat))
         card = taken[slot]
         # u8 ok | u8 puesto | u32 premio | u8 carta | u8 tipo (1 = Beat, propuesta).
         return [(187, struct.pack("<HBBBIBB", 30, sub, 1, slot, state["prizes"][(sub, slot)], card, 1))]

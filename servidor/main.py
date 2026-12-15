@@ -266,6 +266,14 @@ class LabServer:
             # La siguiente partida parte de la XP nueva (el cliente suma sobre la de la sala).
             human["level"], human["experience"] = profile["level"], self.characters.profile(account)["experience"]
             self.event("song_rewards", account=account, experience=experience, beat=beat, level=profile["level"])
+        if room.session.mode == 30:
+            # Derrota al monstruo: al terminar la cancion el cliente vuelve a restar el coste del jefe de su saldo
+            # (0x008f21e3), que el servidor ya cobro al empezar. El 136 absoluto lo deja como en la base, haya
+            # premio en el 81 o no.
+            for slot, human in sorted(room.session.humans.items()):
+                seat = room.seats.get(slot)
+                if seat is not None and self.characters.get(human["account"]) is not None:
+                    await room.deliver([seat], [(136, self.characters.economic(human["account"]))])
 
     async def couple_results(self, room):
         """Experiencia de pareja cuando los dos terminan una partida en la misma sala."""
