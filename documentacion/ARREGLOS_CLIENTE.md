@@ -68,10 +68,30 @@ memoria.
 - FF: no hay. El puerto se usa antes de que exista ninguna conexión.
 - Estado: probado con el emulador (`pruebas/test_lab_patch_ip.py`). Falta entrar a un servidor de prueba en el juego.
 
-## Buzón: mostrar el botón «Recibir» en la pestaña Regalo (`0x0043238d`, `0x00434cde`)
-- Qué hace el original (R): `CUIPopupContent_RenewalMailBox` construye el botón `mailbox_get_bt` (`[this+0x79]`, tamaño `66×29` en `x=100, y=559`, al lado de `Borrar` en `x=27, y=559`), y su cola de cobro (`0x00433ee0`) ya recorre las filas marcadas buscando regalos (`tipo == 3`) para enviar `531 → 138 → 139`. Sin embargo, ocultaba y deshabilitaba `[this+0x79]` en el constructor (`0x00434cde`) y al entrar en la pestaña **Regalo** (`tab 0`, `0x0043238d`), dejándolo visible únicamente en **Recompensa** (`tab 2`, `0x00432356`).
-- Parche: cambiar las llamadas de deshabilitar/ocultar (`0x0041b237` / `0x00403ccf`) por habilitar/mostrar (`0x004234be` / `0x00403c92`) sobre `[this+0x79]` tanto en el selector de la pestaña `0` como en el constructor.
-- FF: no hay un botón equivalente en Regalo sin mostrar el control en cliente; la recogida en lote por servidor sigue usando los paquetes estándar `531 → 138 → 139`.
+## Buzón: el botón «Recibir» en la pestaña Regalo (`0x0043238a`, `0x00434cde`, hueco `0x00ac7d90`)
+- Qué hace el original (R): `CUIPopupContent_RenewalMailBox` reparte el correo al construirse (0x004352e8) y cada
+  pestaña (`[this+0x4d]`) tiene su lista (0x0043315b):
+
+  | Pestaña | Lista | Qué lleva | «Recibir» original | Con el parche |
+  |---|---|---|---|---|
+  | 0 Regalo | `+0xa9` | tipo 3 con objeto | no | **sí** |
+  | 1 cartas | `+0xb9` | los demás tipos | no | no |
+  | 2 Recompensa | `+0xc9` | tipo 3 con Beat, corazones o EXP (adjunto 0, 10 o 101–104) | sí | sí |
+  | 3 notas | `+0xd9` | mensajes instantáneos guardados | no | no |
+
+  El botón es `mailbox_get_bt` (`[this+0x79]`). El constructor lo crea apagado (0x00434cde), y el selector de pestaña
+  (0x004322e8) lo apaga en la 0 y la 1 con el mismo código (0x0043238a) y lo enciende en la 2 (0x00432353).
+- Qué hace el botón (R 0x004341b2): junta las filas marcadas, sin mirar el tipo, y manda un **138** con adjunto 0 por
+  cada una (0x00433fd4). Espera cada 139 (0x00433ba3) y, al acabar, manda un **529** por cada correo recibido bien
+  (0x004333b9): **se borra con su mensaje**. Los que fallaron, por ejemplo con el inventario lleno, se quedan. No usa
+  el 531. La cola de 0x00433ee0, que sí lo usa, es la de **Borrar**.
+- Parche: el apagado de 0x0043238a salta a un hueco de 23 bytes. Si la pestaña es la 0, sigue por el tramo original
+  de Recompensa (0x00432353: habilitar, mostrar y volver). Si es la 1, apaga el botón como antes. En las cartas no
+  hay nada que recibir: cada una daría un 139 con error. En el constructor, 0x00434cde crea el botón ya encendido,
+  porque el buzón se abre en la pestaña 0; el selector se ejecuta también al abrir (0x00435574).
+- FF: existentes y funcionales, el 138 → 139 y el 529. Ningún paquete enciende el botón: solo depende de la pestaña.
+- Estado: probado con el emulador, con todas las idas y vueltas entre pestañas (`pruebas/test_lab_patch_ip.py`). Falta
+  verlo en el juego: recibir varios regalos a la vez, y uno con el inventario lleno.
 
 ## Pendiente
 - Pruebas con el emulador (unicorn) de los cuatro, como las de `pruebas/test_teclas.py`. Las actuales solo

@@ -80,11 +80,14 @@ CLIENT_FIXES = (
      "0f842c0000008b420c85c00f841a00000039700c0f8511000000ff7008538b4dfce8"
      "7923d4ffe9070000008b12e9ccffffff4383fb340f8c2effffff5f5e5bc9c3",
      "Stub de Mini tienda: commit de ropa/set/accesorios propios a [0xd5d964] + Reset + 2009 sel 3"),
-    # CUIPopupContent_RenewalMailBox ya crea el boton mailbox_get_bt ([this+0x79], "Recibir", x=100, y=559)
-    # y su funcion de lote (0x00433ee0) ya procesa regalos (tipo 3 -> 531 -> 138 -> 139), pero lo ocultaba
-    # al construir (0x00434cde) y en la pestana Regalo (tab 0, 0x0043238d), dejandolo visible solo en Recompensa.
-    (0x0043238d, "e8a58efeff8b4e79e83519fdff", "e82c11ffff8b4e79e8f818fdff",
-     "RenewalMailBox tab 0 (Regalo): habilitar (0x004234be) y mostrar (0x00403c92) boton Recibir"),
+    # Buzon (CUIPopupContent_RenewalMailBox): el boton "Recibir" ([this+0x79]) solo se veia en la pestana 2, Recompensa
+    # (beats, corazones, EXP). Su accion (0x004341b2) sirve igual para la 0, Regalo (objetos), pero el selector
+    # (0x004322e8) lo apaga ahi con el mismo codigo que la 1, las cartas, donde no hay nada que recibir. El hueco
+    # separa las dos: la 0 sigue por el tramo original de la 2 que lo habilita y lo muestra; la 1 queda como estaba.
+    (0x0043238a, "8b4e79e8a58efeff", "e9015a6900909090",
+     "RenewalMailBox, selector de pestana: saltar al hueco que separa Regalo (0) de las cartas (1)"),
+    (0x00ac7d90, "00" * 23, "837e4d000f84b9a596ff8b4e79e8953495ffe9eba596ff",
+     "cmp [esi+0x4d], 0; je 0x00432353 (mostrar Recibir); mov ecx, [esi+0x79]; call 0x0041b237; jmp 0x00432392"),
     (0x00434cde, "e85465feff8b4b79e8e4effcff", "e8dbe7feff8b4b79e8a7effcff",
      "RenewalMailBox::ctor: habilitar y mostrar boton Recibir al abrir en Regalo"),
 )
