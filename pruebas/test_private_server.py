@@ -5221,6 +5221,10 @@ class XmasBoxTests(ServerTestCase):
         cat = shop.catalog()
         if "8:312" not in cat:
             self.skipTest("Catalogo del cliente completo no disponible")
+        if cat["8:312"]["condition"] != "New":
+            # Las 35 Starbox ocultas salen New y a 0 Beat/Cash solo en una tabla del cliente editada a mano, que
+            # no va al repositorio; con la del cliente original (Default/SoldOut, 2900) esta prueba no aplica.
+            self.skipTest("necesita la tabla del cliente editada (Starbox ocultas New y a precio 0)")
         hidden_35 = {
             *range(312, 322), *range(336, 345), 388, 389, 390, *range(402, 413), 491, 492,
         }
