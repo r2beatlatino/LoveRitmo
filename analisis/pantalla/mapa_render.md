@@ -108,7 +108,7 @@ Ver sección 5.
 ### 2.1 De dónde sale
 
 - **Backbuffer.** En el callback ModifyDeviceSettings `0x96bd66`, cada vez que se arman los ajustes del dispositivo se fuerza `0x96bd72 mov [esi+0x10],0x400` y `0x96bd79 mov [esi+0x14],0x300`.
-  `PresentationInterval` está en `0x96bd8a`, y el modo ventana `[esi+0x30]` sale de `0x96bd00` (archivo de configuración).
+  `PresentationInterval` está en `0x96bd8a`, y el modo ventana `[esi+0x30]` sale de `0x96bd00` (byte 4 de `UISetting.dat`; sin el archivo, pantalla completa). Solo en la primera llamada (`[0xd3f8fa]`).
   La creación inicial es `0x6aef48 call 0x6cacea` = DXUTCreateDevice(adaptador 0, en ventana=1, **`0x6aef41 push 0x400`, `0x6aef3c push 0x300`**, IsDeviceAcceptable=`0x6aea7e`, ModifyDeviceSettings=`0x6aeac4`).
 - **DXUT por dentro.** GetClientRect/GetWindowRect/AdjustWindowRect/GetSystemMetrics en `0x6c6d5d`, `0x6c7e1d`, `0x6c94d1..0x6cac2f` y `0x6cc75d/0x6cc805` (manejo de ventana y cambio de tamaño). El juego no las consume directamente.
 - **Mouse.** `0x9a0ad4 GetCursorPos` → `[esi+0x530/0x534]`. En ventana (`[app+0x5dc]==1`) se corrige con GetWindowRect, GetClientRect y AdjustWindowRect (`0x9a0b5f..0x9a0bba`). Sale en **píxeles del área cliente**.

@@ -68,6 +68,11 @@ memoria.
 - FF: no hay. El puerto se usa antes de que exista ninguna conexión.
 - Estado: probado con el emulador (`pruebas/test_lab_patch_ip.py`). Falta entrar a un servidor de prueba en el juego.
 
+## Buzón: mostrar el botón «Recibir» en la pestaña Regalo (`0x0043238d`, `0x00434cde`)
+- Qué hace el original (R): `CUIPopupContent_RenewalMailBox` construye el botón `mailbox_get_bt` (`[this+0x79]`, tamaño `66×29` en `x=100, y=559`, al lado de `Borrar` en `x=27, y=559`), y su cola de cobro (`0x00433ee0`) ya recorre las filas marcadas buscando regalos (`tipo == 3`) para enviar `531 → 138 → 139`. Sin embargo, ocultaba y deshabilitaba `[this+0x79]` en el constructor (`0x00434cde`) y al entrar en la pestaña **Regalo** (`tab 0`, `0x0043238d`), dejándolo visible únicamente en **Recompensa** (`tab 2`, `0x00432356`).
+- Parche: cambiar las llamadas de deshabilitar/ocultar (`0x0041b237` / `0x00403ccf`) por habilitar/mostrar (`0x004234be` / `0x00403c92`) sobre `[this+0x79]` tanto en el selector de la pestaña `0` como en el constructor.
+- FF: no hay un botón equivalente en Regalo sin mostrar el control en cliente; la recogida en lote por servidor sigue usando los paquetes estándar `531 → 138 → 139`.
+
 ## Pendiente
 - Pruebas con el emulador (unicorn) de los cuatro, como las de `pruebas/test_teclas.py`. Las actuales solo
   comprueban que los bytes estén.
