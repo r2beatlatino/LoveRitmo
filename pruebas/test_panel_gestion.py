@@ -130,7 +130,7 @@ class PuertaTests(PanelTestCase):
         status, capacidades = await self.get("capacidades")
         self.assertEqual(status, 200)
         self.assertEqual((capacidades["juego"], capacidades["version"], capacidades["entorno"]), ("loveritmo", 1, "test"))
-        self.assertEqual(capacidades["acciones"], ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots", "item/dar", "item/quitar", "personajes"])
+        self.assertEqual(capacidades["acciones"], ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots", "item/dar", "item/quitar", "personajes", "horario"])
         self.assertEqual([m["id"] for m in capacidades["monedas"]], ["cash", "bonus_cash", "beat", "points", "hearts", "exp"])
         self.assertEqual(Panel(self.server.gestion, FICHA, "prod").capacidades()["entorno"], "live")
         status, salud = await self.get("salud")

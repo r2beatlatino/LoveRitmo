@@ -307,6 +307,30 @@ class Gestion(Ropa, Ranuras):
         self.auditoria.anotar(quien, origen, "aviso", cuenta, f"aviso a {a} (llegó a {llego_a}): {texto}", llego_a=llego_a)
         return {"ok": True, "llego_a": llego_a}
 
+    def horario(self):
+        """El horario semanal de bonos (servidor/juego/bonus_schedule.py)."""
+        return self.server.schedule.state()
+
+    async def horario_guardar(self, datos, quien, origen="panel"):
+        """Guarda {activo?, tipos?, dias?} o vuelve al de fabrica con {restablecer: true}. Se aplica al momento."""
+        horario = self.server.schedule
+        if datos.get("restablecer") is True:
+            horario.restore()
+            que = "horario de bonos: volvió al de fábrica"
+        elif not {"activo", "tipos", "dias"} & set(datos):
+            raise GestionError(400, "Indique qué cambiar del horario: activo, tipos o días.")
+        else:
+            try:
+                horario.save(datos, limpio(quien) or "desconocido")
+            except ValueError as error:
+                raise GestionError(400, str(error)) from error
+            horas = horario.weekly_hours()
+            que = (f"horario de bonos {'activo' if horario.plan['activo'] else 'apagado'}: {horas['evento']:g} h por semana "
+                   f"({horas['exp']:g} h de EXP, {horas['beat']:g} h de Beat)")
+        self.auditoria.anotar(quien, origen, "horario", None, que, horario=horario.plan)
+        await self.server.announce_bonus()
+        return {"ok": True, **horario.state()}
+
     async def echar(self, valor, motivo, quien, origen="panel"):
         cuenta = self.cuenta(valor)
         writer = self.server.online.get(cuenta)

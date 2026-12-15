@@ -26,6 +26,8 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
   usar otro.
 - [ ] Al terminar la canción sale el panel «Super poder» con su EXP o Beat. Al volver a la sala, el icono se apaga.
 - [ ] Con dos jugadores: el superpoder de uno sube el premio de los dos.
+- [ ] Al llegar la hora de un bono del horario sale el aviso grande. Una canción empezada en esa hora enseña el panel
+  Golden Time o BONUS y el premio sube. Al terminar la hora sale el aviso de fin.
 
 ### Tienda e inventario
 - [ ] **Duración de lo comprado:** comprar una prenda, un accesorio y un conjunto por 1 día y otro indefinido.

@@ -28,7 +28,7 @@ TOPE_CABECERAS = 64
 TOPE_CABECERAS_BYTES = 16 * 1024
 TIMEOUT_LECTURA = 10.0
 # «personajes»: las ranuras del launcher (GET personajes y POST personajes/archivar, servidor/gestion/ranuras.py).
-ACCIONES = ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots", "item/dar", "item/quitar", "personajes"]
+ACCIONES = ["ver", "aviso", "echar", "moneda", "nivel", "apodo", "borrar", "bots", "item/dar", "item/quitar", "personajes", "horario"]
 RAZON = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 409: "Conflict",
          413: "Payload Too Large", 500: "Internal Server Error", 503: "Service Unavailable"}
 NO_ENCONTRADO = 404, {"error": "No encontrado."}
@@ -70,6 +70,8 @@ class Panel:
                     return 200, g.salud()
                 if ruta == "conectados":
                     return 200, g.conectados()
+                if ruta == "horario":
+                    return 200, g.horario()
                 if ruta == "salas":
                     return 200, g.salas()
                 if ruta == "buscar":
@@ -114,6 +116,8 @@ class Panel:
                 return 200, await g.restaurar(datos.get("id"), datos.get("ranura"), quien)
             if ruta == "bots":
                 return 200, await g.bots(datos.get("sala"), datos.get("cantidad"), datos.get("precision"), quien)
+            if ruta == "horario":
+                return 200, await g.horario_guardar(datos, quien)
             if ruta == "item/dar":
                 return 200, await g.item_dar(datos.get("id"), datos.get("item_sn"), datos.get("dias"), quien)
             if ruta == "item/quitar":

@@ -153,6 +153,7 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - **Extras de boda** (solo casados): historia de amor e historia de boda con sus recompensas (EXP de boda y objetos por correo), nivel de boda que mejora el anillo (1 a 12) y «Recuerdo infinito» (un objeto deja de caducar). El árbol del amor contesta, pero no se puede jugar: no hay agua del amor.
 - **Horóscopo** del diario (298 → 299) por 1 corazón y la tienda de eventos contesta sin colgarse (211 → 212).
 - **Dobladores y superpoderes**: «Dobla tu EXP» y «Dobla tus Beats» dan el doble durante 100 canciones, y los superpoderes (1504 → 1505) suben el premio de toda la sala por una canción. Detalle en [BONOS.md](BONOS.md).
+- **Horario semanal de bonos**: EXP, Beat, Golden Time y fin de semana se encienden solos, con aviso a todos, y se cambian por la puerta del panel sin reiniciar. Falta la pantalla en el repositorio del Coordinador ([PANEL.md](PANEL.md#el-horario-de-bonos)).
 - **Ranking** (231–236, 285/286): nivel, popular (por amigos), pareja y boda, con páginas y búsqueda por nombre. También Fam (por puntos) y guerra de Fam. **Semana pasada:** foto semanal de todos los tableros, que también da el puesto anterior de cada uno.
 
 ## 9. Fam

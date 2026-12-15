@@ -273,6 +273,9 @@ class ServerTestCase(unittest.IsolatedAsyncioTestCase):
         self.bob = self.accounts.create("bob_2", "secret2")
         self.server = LabServer(REGISTRY, database=":memory:", config=self.config, accounts=self.accounts, base=self.directory.name)
         self.server.event = lambda *args, **kwargs: None
+        # Un lunes a las 3:00 de Peru: sin bono del horario, sea cual sea la hora a la que corran las pruebas.
+        self.server.schedule.clock = lambda: 1796630400
+        self.server.schedule.announced = None
         # El catalogo de ropa sale de la instalacion del juego, que no esta en GitHub: la ropa de
         # creacion se comprueba aparte (CreationAndShopTests) con un catalogo de prueba.
         creation_check = mock.patch("servidor.main.creation_problem", lambda body: None)

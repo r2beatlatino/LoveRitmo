@@ -33,6 +33,7 @@ from servidor.juego.match_results import MatchResults
 from servidor.juego.lobby_replies import is_notice, lobby_reply
 from servidor.juego import attendance
 from servidor.juego import bonuses
+from servidor.juego.bonus_schedule import BonusSchedule
 from servidor.juego import manito
 from servidor.juego import fam_quickmatch
 from servidor.juego.manito import ManitoStore
@@ -52,6 +53,9 @@ CS_HOROSCOPE, SC_HOROSCOPE, HOROSCOPE_HEARTS = 298, 299, 1
 CS_SN_EMOTION, SC_SN_EMOTION = 1504, 1505
 # Espera tras salir de los resultados para poner al dia la sala de espera si el cliente no pide la musica.
 RETURN_REFRESH_S = 5.0
+# Horario de bonos: cada cuanto se mira si empezo o termino uno, y espera para avisar a quien acaba de entrar.
+SCHEDULE_CHECK_S = 15.0
+SCHEDULE_WELCOME_S = 5.0
 CS_EVENT_REWARD, SC_EVENT_REWARD = 211, 212
 CS_VISIT_FRIEND, SC_VISIT_FRIEND, VISIT_NO_ROOM = 562, 563, 303
 from servidor.juego.couple import CoupleStore
@@ -151,6 +155,11 @@ class LabServer:
         self.rings = RingStore(self.characters.connection)
         self.bonuses = bonuses.BonusStore(self.characters, **{field: self.config[name] for field, name in (
             ("power_percent", "power_percent"), ("exp_cap", "exp_bonus_cap"), ("beat_cap", "beat_bonus_cap")) if name in self.config})
+        self.schedule = BonusSchedule(self.characters.connection)
+        self.bonuses.event = self.schedule.current
+        # Cuentas que ya vieron el aviso del bono de ahora (cambiar de canal vuelve a entrar: no se repite).
+        self.welcomed = set()
+        self.welcomes = set()
         self.bonuses.partner, self.bonuses.couple_exp = self.couples.partner, self.couples.game_exp
         # Quien termino una cancion con bonos -> si hay que volver a mandarle la sala (39), y quien ya salio de los
         # resultados (84). Se pone al dia al volver a la sala de espera: refresh_after_song.
@@ -286,6 +295,31 @@ class LabServer:
                 seat = room.seats.get(slot)
                 if seat is not None and self.characters.get(human["account"]) is not None:
                     await room.deliver([seat], [(136, self.characters.economic(human["account"]))])
+
+    async def announce_bonus(self):
+        """Avisa a todos con el rotulo del altavoz si el bono del horario empezo, cambio o termino."""
+        text = self.schedule.change()
+        if text is None:
+            return
+        self.event("bonus_schedule", text=text)
+        self.welcomed = set(self.lobby.members)
+        await self.push_all(*self.gestion.paquete_aviso(text))
+
+    async def run_schedule(self):
+        while True:
+            await asyncio.sleep(SCHEDULE_CHECK_S)
+            try:
+                await self.announce_bonus()
+            except Exception as error:  # noqa: BLE001 - un aviso que falla no para el horario
+                self.event("bonus_schedule_failed", detail=type(error).__name__)
+
+    async def welcome_bonus(self, account):
+        """A quien entra con un bono en marcha, el mismo aviso, una vez por bono."""
+        await asyncio.sleep(SCHEDULE_WELCOME_S)
+        text = self.schedule.active_text()
+        if text is not None and account in self.lobby.members and account not in self.welcomed:
+            self.welcomed.add(account)
+            await self.push(account, *self.gestion.paquete_aviso(text))
 
     def note_bonuses(self, room):
         """Apunta a quien hay que ponerle al dia el inventario o el superpoder de la sala tras la cancion."""
@@ -1624,6 +1658,10 @@ class LabServer:
                     await self.refresh_after_song(account)
                 elif identifier == CS_SEND_GOLDENTIME and logged_in and body == b"\x01":
                     await send(SC_SEND_GOLDENTIME, encode_goldentime_empty())
+                    if self.schedule.current() is not None:
+                        welcome = asyncio.ensure_future(self.welcome_bonus(account))
+                        self.welcomes.add(welcome)
+                        welcome.add_done_callback(self.welcomes.discard)
                 elif identifier == CS_SEND_ITEMONOFF and logged_in and body == b"\x01":
                     await send(SC_SEND_ITEMONOFF, encode_itemonoff_empty())
                 elif identifier == CS_REQ_MUSIC_HOT and logged_in and not body:
@@ -1836,6 +1874,7 @@ async def run(args, stop=None):
 
     make_backups("arranque")
     backup_task = asyncio.create_task(periodic_backups())
+    schedule_task = asyncio.create_task(implementation.run_schedule()) if args.role != "login" else None
     loop = asyncio.get_running_loop()
     handled = []
     if stop is None:
@@ -1917,6 +1956,8 @@ async def run(args, stop=None):
                 pass
         implementation.event("stopped", connections_closed=closed)
         backup_task.cancel()
+        if schedule_task is not None:
+            schedule_task.cancel()
         make_backups("cierre")
         implementation.characters.close()
         implementation.tutorials.close()

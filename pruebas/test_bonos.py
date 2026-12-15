@@ -89,12 +89,17 @@ class BonusRoomTests(base.RoomTests):
         experience, beat = struct.unpack_from("<hh", record, 5)
         return experience + struct.unpack_from("<I", record, 29)[0], beat
 
+    @staticmethod
+    async def until(client, identifier):
+        """Todo lo que llega hasta ese paquete y poco despues: con el PC cargado, 0,3 s fijos no bastan."""
+        return await base.drain_until(client, lambda packets: any(i == identifier for i, _ in packets))
+
     async def back(self, client):
         """Salir de los resultados (84) y pedir la musica de la sala (157), como el cliente."""
         await client.send(84, b"")
-        self.assertEqual(await base.drain(client), [(85, b"")])
+        self.assertEqual(await self.until(client, 85), [(85, b"")])
         await client.send(main.CS_REQ_MUSICDATA, struct.pack("<II", 0, 100))
-        return [packet for packet in await base.drain(client) if packet[0] != main.SC_SEND_MUSICDATA]
+        return [packet for packet in await self.until(client, main.SC_SEND_MUSICDATA) if packet[0] != main.SC_SEND_MUSICDATA]
 
     async def test_doublers_spend_one_song_and_only_help_their_owner(self):
         alice, bob, _, _ = await self.two_players_in_a_room()
@@ -127,8 +132,8 @@ class BonusRoomTests(base.RoomTests):
         for sn in (9, 246):
             self.give(self.alice, sn, 5)
         await alice.send(1504, struct.pack("<I", 246))
-        await base.drain(alice)
-        await base.drain(bob)
+        await self.until(alice, 1505)
+        await self.until(bob, 1505)
         with mock.patch.object(rewards, "MIN_REWARD_S", 30):                  # cancion cortada
             header, records = await self.play((alice, bob), {0: SCORE, 1: SCORE})
         self.assertEqual(([self.prize(r) for r in records], bytes(header[12:16])), ([(0, 0), (0, 0)], bytes(4)))
@@ -148,14 +153,14 @@ class BonusRoomTests(base.RoomTests):
         # Lo usa Roberto y lo ve toda la sala: 1505 [1][cuenta][SN][0].
         lit = (1505, struct.pack("<BIII", 1, self.bob, 246, 0))
         await bob.send(1504, struct.pack("<I", 246))
-        self.assertEqual(await base.drain(bob), [(128, struct.pack("<BBBI", 1, 1, 8, uid)), lit])
-        self.assertEqual(await base.drain(alice), [lit])
+        self.assertEqual(await self.until(bob, 1505), [(128, struct.pack("<BBBI", 1, 1, 8, uid)), lit])
+        self.assertEqual(await self.until(alice, 1505), [lit])
         room = self.server.rooms.rooms[1]
         self.assertEqual(struct.unpack_from("<I", room.info_packet()[1], 62)[0], 246)   # quien entre despues lo ve
         self.assertEqual(struct.unpack_from("<I", room.list_entry(), 57)[0], 246)       # y la lista del lobby
         # Con uno encendido no se gasta otro.
         await alice.send(1504, struct.pack("<I", 244))
-        self.assertEqual(await base.drain(alice), [(1505, b"\x00")])
+        self.assertEqual(await self.until(alice, 1505), [(1505, b"\x00")])
         self.assertEqual(self.left(self.alice, 244), 2)
         header, records = await self.play((alice, bob), {0: SCORE, 1: SCORE // 2})
         half = rewards.song_rewards(SCORE // 2, 2, 2)
@@ -176,12 +181,12 @@ class BonusRoomTests(base.RoomTests):
         alice, bob, _, _ = await self.two_players_in_a_room()
         self.give(self.alice, 245)
         await alice.send(1504, struct.pack("<I", 245))
-        await base.drain(alice)
-        await base.drain(bob)
+        await self.until(alice, 1505)
+        await self.until(bob, 1505)
         await self.play((alice, bob), {0: SCORE, 1: 0})
         with mock.patch.object(main, "RETURN_REFRESH_S", 0.05):   # cancion sin llaves: el cliente no manda el 157
             await alice.send(84, b"")
-            self.assertEqual([i for i, _ in await base.drain(alice)], [85, 39])
+            self.assertEqual([i for i, _ in await self.until(alice, 39)], [85, 39])
         alice.close()
         bob.close()
 
@@ -192,13 +197,13 @@ class BonusRoomTests(base.RoomTests):
         # 77 no esta en la tabla del cliente (cerraria el juego a la sala), 261 no se sabe que hace y el 351 es de parejas.
         for sn in (77, 261, 351, 245):
             await alice.send(1504, struct.pack("<I", sn))
-            self.assertEqual(await base.drain(alice), [(1505, b"\x00")])
+            self.assertEqual(await self.until(alice, 1505), [(1505, b"\x00")])
         self.assertEqual([fields["result"] for name, fields in self.events if name == "superpower"],
                          ["desconocido", "desconocido", "sin_pareja_en_la_sala", "sin_objeto"])
         await alice.send(42, b"")
         await base.drain(alice)
         await alice.send(1504, struct.pack("<I", 244))
-        self.assertEqual(await base.drain(alice), [(1505, b"\x00")])           # ya empezo la partida
+        self.assertEqual(await self.until(alice, 1505), [(1505, b"\x00")])           # ya empezo la partida
         self.assertEqual([self.left(self.alice, sn) for sn in (77, 261, 351, 244)], [1, 1, 1, 1])
         self.assertNotIn(1505, [i for i, _ in await base.drain(bob)])
         alice.close()
@@ -212,8 +217,8 @@ class BonusRoomTests(base.RoomTests):
         self.give(self.alice, 351)
         self.give(self.alice, 9, 5)
         await alice.send(1504, struct.pack("<I", 351))
-        await base.drain(alice)
-        await base.drain(bob)
+        await self.until(alice, 1505)
+        await self.until(bob, 1505)
         header, records = await self.play((alice, bob), {0: SCORE, 1: 0})
         # Exp de pareja normal: 100 + 5 x la Exp de cancion SIN bonos (72, aunque Alicia cobre 144).
         normal = couple.EXP_PER_GAME + couple.EXP_SONG_FACTOR * 72
