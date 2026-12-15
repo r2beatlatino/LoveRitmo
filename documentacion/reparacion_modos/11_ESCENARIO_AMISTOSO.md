@@ -17,7 +17,14 @@ Son los mismos que en el modo 3, porque el camino es el mismo (ver 10_FIESTA_PAR
 3. El rechazo no cierra la conexión.
 4. **Bots fuera de las salas de este modo.** Aquí era más grave que en el 3: un bot en el equipo 0 impide empezar la partida (0x005401b2).
 
+## Estrella de amistad: 6 WOW (regla pedida)
+- El medidor del 148 (0..100) llena la estrella de mi pareja: el cliente lo dibuja con medidor / 100 (R 0x007616dd). Con 100 lanza el tiempo de amistad (R 0x0087b4c7, 0x0087affb).
+- Antes un WOW valía 3 puntos de 100: hacían falta 34. Ahora la pareja llena la estrella con **6 WOW entre los dos** (`FRIENDSHIP_WOWS`): 17, 33, 50, 67, 83 y 100. Después vuelve a empezar.
+- Los demás juicios la dejan igual y un juicio repetido no cuenta. El modo 3 conserva su medidor.
+- El cliente no trae ningún bono de EXP, Beat o puntos para el tiempo de amistad: no se añade ninguno.
+
 ## Pruebas
+- `FriendshipTests` (`pruebas/test_gameplay_cooperativos.py`).
 - `test_best_friend_rejects_note_zero`: es la primera prueba de punta a punta del modo 9 (sala, inicio, 147 y 148).
 - `test_pair_rooms_are_created_without_bots` cubre 3, 9, 15 y 19.
 

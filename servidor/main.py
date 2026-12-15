@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import signal
+import socket
 import sqlite3
 import struct
 import time
@@ -24,11 +25,13 @@ from servidor.comun.protocol import CS_MSN_CHARINFO, CS_REQ_ACCESSGAGE, SC_ANS_A
 from servidor.comun.protocol import encode_login_failure
 from servidor.comun.protocol import CS_CREATE_ROOM, CS_REQ_LOGINEVENT, SC_ANS_LOGINEVENT, SC_CREATE_ROOM, decode_create_room_request, encode_create_room_result, encode_loginevent_none
 from servidor.comun.protocol import ROOM_LOGGED_BODY_IDS, SC_BROADCAST_JOIN_ROOM, SC_BROADCAST_ROOMMASTER, SC_SEND_ROOMINFO, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
-from servidor.comun.transport import Codec, read_packet
+from servidor.comun.registro import LogWriter
+from servidor.comun.transport import Codec, read_packet, write_packets
 from servidor.comun import rutas
 from servidor.comun.red import normal_ip
-from servidor.juego.room_runtime import BEAT_REWARD_MAX, BEAT_REWARD_MIN, COUPLE_JUDGE_MODES, PAIR_MODES, TEAM_MODES, RoomSession, encode_chat
+from servidor.juego.room_runtime import BEAT_GOOD_MAX, BEAT_GOOD_MIN, BEAT_REWARD_MAX, BEAT_REWARD_MIN, BONUS_BEAT_MAX, COUPLE_JUDGE_MODES, PAIR_MODES, TEAM_MODES, RoomSession, encode_chat
 from servidor.juego.bots import load_settings as load_bots
+from servidor.juego import scoring
 from servidor.juego.match_results import MatchResults
 from servidor.juego.lobby_replies import is_notice, lobby_reply
 from servidor.juego import attendance
@@ -90,6 +93,8 @@ from servidor.juego import shop
 BUILD = "2026-10-28-inventory-body-starters"
 SEND_DRAIN_TIMEOUT_S = 10      # un cliente que no lee en este tiempo se desconecta
 SEND_BUFFER_LIMIT = 1 << 20    # o si acumula mas de 1 MiB sin leer
+CS_PING = 0x385                # 901 -> 902: aviso de que sigue conectado y medida de latencia
+PING_RATE_FACTOR = 10          # los 901 tienen su propio limite: este multiplo de max_packets_per_second
 LOGIN_DEADLINE_S = 60          # tiempo maximo de una conexion sin autenticar
 # Lo unico que envia el cliente real al login server (capturado): claves, login, listas y canales.
 LOGIN_PORT_PACKETS = {CS_REQ_KEY, CS_INTERIMKEY, *LOGIN_PACKETS, CS_REQ_SVRLIST, CS_BKG_SERVERLIST, 0x81, 177, 0x385, 0x387}
@@ -129,6 +134,8 @@ class LabServer:
         self.records, self.modes = load_registry(registry)
         self.game_port = game_port
         self.log = log
+        # En marcha (run) el registro se escribe en otro hilo: servidor/comun/registro.py.
+        self.log_writer = None
         # config=None conserva el laboratorio original: solo 127.0.0.1 y una unica cuenta.
         self.config = config or {"mode": "local"}
         self.public = self.config["mode"] == "public"
@@ -151,6 +158,7 @@ class LabServer:
             self.item_prices = {}
         self.tutorials = TutorialStore(database)
         self.results = MatchResults(self.characters.connection)
+        self.scoring = scoring.from_config(self.config)
         self.manito = ManitoStore(self.characters.connection)
         self.messenger = MessengerStore(self.characters.connection)
         self.couples = CoupleStore(self.characters.connection)
@@ -219,6 +227,9 @@ class LabServer:
     def beat_of(self, account):
         return self.characters.profile(account)["beat"] if self.characters.get(account) is not None else 0
 
+    def hearts_of(self, account):
+        return self.characters.profile(account)["hearts"] if self.characters.get(account) is not None else 0
+
     def charge(self, account, beat=0, hearts=0):
         """Cobra Beat y corazones de una vez (Derrota al monstruo). Devuelve el 136 o None si no alcanza."""
         if self.characters.get(account) is None:
@@ -268,6 +279,11 @@ class LabServer:
         from servidor.juego import lucky_box
         return self.mail.system_mail(account, lucky_box.MAIL_TITLE, lucky_box.MAIL_TEXT, kind, sn, duration)
 
+    def give_monster_item(self, account, kind, sn, duration):
+        """Manda por correo la gema u objeto de una carta de Derrota al monstruo."""
+        from servidor.juego import monster_prizes
+        return self.mail.system_mail(account, monster_prizes.MAIL_TITLE, monster_prizes.MAIL_TEXT, kind, sn, duration)
+
     async def room_results(self, room):
         if room.session.played_s < rooms.MIN_REWARD_S:
             self.event("room_rewards_skipped", room_id=room.id, played_s=round(room.session.played_s, 1))
@@ -283,10 +299,10 @@ class LabServer:
         from servidor.juego.rewards import level_for_experience
         self.note_bonuses(room)
         for slot, (experience, beat) in room.session.rewards.items():
-            human = room.session.humans.get(slot)
-            if human is None or self.characters.get(human["account"]) is None:
+            # A quien jugo, aunque haya salido mientras se repartia el 81; nunca a quien se siente luego en su puesto.
+            account = room.session.reward_accounts[slot]
+            if self.characters.get(account) is None:
                 continue
-            account = human["account"]
             profile = self.characters.profile(account)
             total = min(2147483647, profile["experience"] + experience)
             profile["level"] = min(99, max(profile["level"], level_for_experience(total)))
@@ -294,7 +310,9 @@ class LabServer:
             profile["beat"] = min(2147483647, profile["beat"] + beat)
             self.characters.update_profile(profile, account)
             # La siguiente partida parte de la XP nueva (el cliente suma sobre la de la sala).
-            human["level"], human["experience"] = profile["level"], self.characters.profile(account)["experience"]
+            human = room.session.humans.get(slot)
+            if human is not None and human["account"] == account:
+                human["level"], human["experience"] = profile["level"], self.characters.profile(account)["experience"]
             self.event("song_rewards", account=account, experience=experience, beat=beat, level=profile["level"])
         if room.session.mode == 30:
             # Derrota al monstruo: al terminar la cancion el cliente vuelve a restar el coste del jefe de su saldo
@@ -772,7 +790,7 @@ class LabServer:
         if member is None:
             return False
         try:
-            await asyncio.wait_for(member.send(identifier, payload), 5)
+            await write_packets(member.send, [(identifier, payload)])
             return True
         except (ConnectionError, RuntimeError, OSError, asyncio.TimeoutError):
             return False
@@ -962,6 +980,9 @@ class LabServer:
     def event(self, event, **fields):
         record = {"time": time.time(), "event": event, **fields}
         line = json.dumps(record)
+        if self.log_writer is not None:
+            self.log_writer.write(line)
+            return
         print(line, flush=True)
         if self.log:
             with self.log.open("a", encoding="utf-8") as stream:
@@ -1118,6 +1139,9 @@ class LabServer:
             self.event("connection_refused", ip=ip, reason="bloqueada_o_limite")
             writer.close()
             return
+        # asyncio solo lo pone si el socket aceptado dice proto TCP, y en Windows dice 0: con Nagle, un juicio
+        # puede esperar a que el cliente confirme el paquete anterior (por Internet, una ida y vuelta).
+        writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
             await self._session(reader, writer, peer)
         finally:
@@ -1136,11 +1160,15 @@ class LabServer:
         in_room = False
         last_received = None
         last_sent = None
+        draining = None
         room = None
         seat = None
         bot_task = None
         connection_id = secrets.token_hex(6)
         rate = PacketRate(self.config["max_packets_per_second"]) if self.public else None
+        # Al empezar una cancion el cliente mide su latencia con 901 seguidos y repite en el acto los que tardan menos
+        # de 2 ms (0x006b62d8): en red local pueden pasar del limite, y no deben echar a nadie de la partida.
+        pings = PacketRate(self.config["max_packets_per_second"] * PING_RATE_FACTOR) if self.public else None
         timeout = self.config["handshake_timeout_s"] if self.public else 120
         login_deadline = asyncio.get_running_loop().time() + LOGIN_DEADLINE_S
         on_login_port = writer.get_extra_info("sockname")[1] != self.game_port
@@ -1151,32 +1179,53 @@ class LabServer:
 
         event("connection", server_port=writer.get_extra_info("sockname")[1])
 
-        async def send(identifier, body):
-            nonlocal last_sent
+        def stalled(identifier):
+            # El cliente no lee: se corta para no acumular datos ni frenar a quien le envia.
+            event("send_stalled", identifier=identifier)
+            writer.transport.abort()
+            return ConnectionError("El cliente no lee sus paquetes")
+
+        def post(identifier, body):
+            """Escribe un paquete sin esperar a que el cliente lo lea: asi un juicio sale a la vez para toda la sala."""
+            nonlocal last_sent, draining
             if writer.is_closing():
                 raise ConnectionError("Conexion cerrada")
             writer.write(codec.encode(identifier, body))
-            try:
-                if writer.transport.get_write_buffer_size() > SEND_BUFFER_LIMIT:
-                    raise asyncio.TimeoutError
-                await asyncio.wait_for(writer.drain(), SEND_DRAIN_TIMEOUT_S)
-            except asyncio.TimeoutError:
-                # El cliente no lee: se corta para no acumular datos ni frenar a quien le envia.
-                event("send_stalled", identifier=identifier)
-                writer.transport.abort()
-                raise ConnectionError("El cliente no lee sus paquetes") from None
             last_sent = identifier
             extra = diagnostic_body(identifier, body, in_room)
             event("sent", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra)
+            waiting = writer.transport.get_write_buffer_size()
+            if waiting > SEND_BUFFER_LIMIT:
+                raise stalled(identifier)
+            if waiting > writer.transport.get_write_buffer_limits()[1] and (draining is None or draining.done()):
+                draining = asyncio.create_task(watch_drain(identifier))
+
+        async def drain(identifier):
+            try:
+                await asyncio.wait_for(writer.drain(), SEND_DRAIN_TIMEOUT_S)
+            except asyncio.TimeoutError:
+                raise stalled(identifier) from None
+
+        async def watch_drain(identifier):
+            try:
+                await drain(identifier)
+            except ConnectionError:
+                pass   # ya quedo cortada (y anotada): su sesion se cierra sola
+
+        async def send(identifier, body):
+            post(identifier, body)
+            await drain(identifier)
+
+        send.post = post
 
         def make_seat(require_character=True):
-            from servidor.juego.avatar_inventory import equipped_extra
+            from servidor.juego.avatar_inventory import complete_outfit, equipped_extra
             creation = self.characters.get(account)
             if creation is None and require_character:
                 raise ValueError("Primero crea un personaje")
             name = (creation[:20] if creation is not None else b"Jugador").split(b"\0", 1)[0][:19] or b"Jugador"
             titles, keep_title = self.characters.titles(account) if creation is not None else ((0, 0, 0), 0)
-            appearance = self.characters.current_appearance(account) if creation is not None else [0] * 5
+            appearance = self.characters.current_appearance(account) if creation is not None else complete_outfit([0] * 5)
             whole_set, accessories = equipped_extra(self.characters, account) if creation is not None else (0xFFFFFFFF, ())
             return Seat(account, 0, send, name, appearance,
                         self.characters.level(account), max(1, self.characters.profile(account)["experience"]),
@@ -1212,7 +1261,7 @@ class LabServer:
                 if rate is not None:
                     if logged_in:
                         timeout = self.config["idle_timeout_s"]
-                    if rate.exceeded():
+                    if (pings if identifier == CS_PING else rate).exceeded():
                         event("rate_limited", identifier=identifier)
                         break
                     if not logged_in and identifier not in (CS_REQ_KEY, CS_INTERIMKEY, *LOGIN_PACKETS, GAME_LOGIN_PACKET, 0x385, 0x387):
@@ -1431,7 +1480,7 @@ class LabServer:
                             event("bots_config_rejected", detail=str(error))
                             bot_settings = {"count": 0}
                     theme_id = self.resolve_room_theme(account, request.music_id)
-                    room_session = RoomSession(self.music_catalog, request.mode, character_name=creation[:20] if creation else b"Jugador", level=self.characters.level(account), results=self.results, experience=max(1, self.characters.profile(account)["experience"]), room_name=request.name, password=request.password, theme_id=theme_id, bot_count=bot_settings["count"] if self.room_stage == "full" else 0, bot_profiles=bot_settings.get("profiles"), account=account, songs_path=self.songs_path, beat_reward=(self.config.get("beat_reward_min", BEAT_REWARD_MIN), self.config.get("beat_reward_max", BEAT_REWARD_MAX)))
+                    room_session = RoomSession(self.music_catalog, request.mode, character_name=creation[:20] if creation else b"Jugador", level=self.characters.level(account), results=self.results, experience=max(1, self.characters.profile(account)["experience"]), room_name=request.name, password=request.password, theme_id=theme_id, bot_count=bot_settings["count"] if self.room_stage == "full" else 0, bot_profiles=bot_settings.get("profiles"), account=account, songs_path=self.songs_path, beat_reward=(self.config.get("beat_reward_min", BEAT_REWARD_MIN), self.config.get("beat_reward_max", BEAT_REWARD_MAX)), score_config=self.scoring, beat_good=(self.config.get("beat_good_min", BEAT_GOOD_MIN), self.config.get("beat_good_max", BEAT_GOOD_MAX)), beat_cap=self.config.get("beat_song_cap", BONUS_BEAT_MAX))
                     seat = make_seat(require_character=False)
                     room = self.rooms.create(room_session, seat)
                     self.event("create_room", room_id=room.id, name=request.name.decode("latin-1"), mode=request.mode, option=request.option, has_password=any(request.password), music_id=request.music_id, theme_id=theme_id)
@@ -1564,9 +1613,11 @@ class LabServer:
                 elif identifier == 2009 and room is not None and logged_in:
                     # Mini tienda de la sala (0x0059e9fb / 0x005a07b9 -> receptor 0x0054582e):
                     # - (1, 1), 11 bytes: estado abrir/cerrar vestidor (3 o 4). Sin respuesta la sala se bloquea.
-                    # - (0, 2), 248 bytes: vista previa en tiempo real (cuerpo, cara, cabeza, top, pantalon, zapatos, set, 52 acc).
+                    # - (0, 2), 248 bytes: vista previa en tiempo real (cuerpo, cabeza, cara, top, pantalon, zapatos, set, 52 acc).
                     # - (0, 3), 41+4*n bytes: equipar prendas/set/accesorios propios desde Mini tienda y persistir en BD.
                     if len(body) == 11 and body[:8] == bytes((1, 0, 0, 0, 1, 0, 0, 0)):
+                        if seat is not None and body[8:10] == bytes((seat.slot, seat.group)):
+                            seat.in_shop = body[10] == 4   # quien entre despues lo recibe en el 34
                         await room.deliver(room.members(), [(2010, bytes(body))])
                     elif len(body) == 248 and body[:8] == bytes((0, 0, 0, 0, 2, 0, 0, 0)):
                         from servidor.juego.avatar_inventory import minishop_preview_problem
@@ -1576,14 +1627,13 @@ class LabServer:
                         else:
                             event("room_request_rejected", identifier=identifier, detail="minishop_" + problem)
                     elif len(body) >= 41 and body[:8] == bytes((0, 0, 0, 0, 3, 0, 0, 0)):
-                        from servidor.juego.avatar_inventory import encode_minishop_equip, equip_minishop, equipped_extra
+                        from servidor.juego.avatar_inventory import encode_minishop_equip, equip_minishop
                         saved, detail = equip_minishop(self.characters, body, account)
                         event("minishop_equip", ok=saved, **detail)
                         if saved:
                             if seat is not None:
-                                seat.appearance = self.characters.current_appearance(account)
-                                seat.whole_set, acc_list = equipped_extra(self.characters, account)
-                                seat.accessories = tuple(acc_list)
+                                seat.wear(self.characters)
+                                room.look_changed(seat)
                             await room.deliver(room.members(), [(2010, bytes(body))])
                         elif seat is not None and body[40] <= 52 and len(body) == 41 + body[40] * 4 and struct.unpack_from("<I", body, 8)[0] == account:
                             safe_body = encode_minishop_equip(account, seat.appearance, seat.whole_set, seat.accessories)
@@ -1603,6 +1653,12 @@ class LabServer:
                         event("room_request_rejected", identifier=identifier, detail=str(error))
                         fallback = [room.info_packet()] if identifier == 38 else ([(69, room_session.info())] if identifier == 68 and room_session.info() is not None else [])
                         await room.deliver([seat], fallback)
+                    except (LookupError, struct.error) as error:
+                        if identifier not in rooms.SCORES:
+                            raise
+                        # Un juicio que el servidor no entiende no echa a nadie de la partida: se descarta y queda anotado.
+                        event("judgement_failed", room_id=room.id, identifier=identifier, mode=room_session.mode, body_hex=body[:64].hex(),
+                              detail=f"{type(error).__name__}: {error}", traceback=traceback.format_exc())
                     else:
                         if not handled:
                             event("room_request_rejected", identifier=identifier, detail="Longitud, estado o permiso no admitidos")
@@ -1670,19 +1726,16 @@ class LabServer:
                     saved, detail = change_composition(self.characters, body, account)
                     event("equip_composition", ok=saved, **detail)
                     await send(SC_CHANGE_EQUIPCOMPOSITION, encode_equip_composition_result(saved))
-                    if saved and room is not None and seat is not None and not room.session.started:
-                        # Los demas de la sala ven la ropa nueva (83) y los 34 siguientes la llevan.
-                        from servidor.comun.protocol import SC_SEND_CHANGEEQUIP, encode_change_equip
-                        from servidor.juego.avatar_inventory import equipped_extra
+                    if saved and room is not None and seat is not None:
+                        # Los demas de la sala ven la ropa nueva (83) y los 34 siguientes la llevan. Quien aun no
+                        # volvio de una cancion la recibe al volver (Room.settle).
                         try:
-                            seat.appearance = self.characters.current_appearance(account)
-                            seat.whole_set, acc_list = equipped_extra(self.characters, account)
-                            seat.accessories = tuple(acc_list)
-                            change = encode_change_equip(account, seat.name, seat.appearance, seat.whole_set, seat.accessories)
+                            seat.wear(self.characters)
+                            change = room.look_changed(seat)
                         except (OSError, ValueError, KeyError) as error:
                             event("change_equip_skipped", detail=str(error))
                         else:
-                            await room.deliver(room.others(seat), [(SC_SEND_CHANGEEQUIP, change)])
+                            await room.deliver([s for s in room.present() if s is not seat], [change])
                 elif identifier == CS_REQ_CODYLOAD and logged_in:
                     await send(SC_SEND_CODYLOAD, encode_cody_body(self.characters.cody(account)))
                 elif identifier == CS_REQ_CODYUPDATE and logged_in:
@@ -1724,6 +1777,8 @@ class LabServer:
                         self.event("musicdata_unavailable", kind=kind, music_id=music_id)
                     else:
                         await send(SC_SEND_MUSICDATA, encode_musicdata_body(kind, music_id, *metadata))
+                    if room is not None and seat.away == rooms.LEAVING:
+                        await room.settle(seat)   # pide la musica de la sala: ya volvio de los resultados
                     await self.refresh_after_song(account)
                 elif identifier == CS_SEND_GOLDENTIME and logged_in and body == b"\x01":
                     await send(SC_SEND_GOLDENTIME, encode_goldentime_empty())
@@ -1744,8 +1799,8 @@ class LabServer:
                 elif identifier == rooms.CS_ROOMLIST_STOP and logged_in:
                     self.rooms.stop(account, send)
                     await send(rooms.SC_ROOMLIST_STOP, b"")
-                elif identifier == 0x385:
-                    await send(0x386, b"")
+                elif identifier == CS_PING:
+                    await send(CS_PING + 1, b"")
                 elif identifier == 0x387:
                     break
                 elif identifier == shop.CS_ITEM_BUY and logged_in and len(body) == shop.ITEM_BUY_REQUEST_SIZE and body[1] == garden.GARDEN_ITEM:
@@ -1935,6 +1990,7 @@ async def run(args, stop=None):
         else:
             config = None
     implementation = LabServer(args.registry, args.game_port, args.log, args.database, args.layout, bkg_hosts, TUTORIAL_CLEARED_IDS if args.tutorials == "skip" else (), music_catalog, room_stage=args.room_stage, room_theme=args.room_theme, tutorial_replay=args.tutorials == "replay", config=config, accounts=accounts)
+    implementation.log_writer = LogWriter(args.log)
     ports = {"both": (args.port, args.game_port), "login": (args.port,), "game": (args.game_port,)}[args.role]
     servers = []
     from servidor.comun import backups
@@ -2058,6 +2114,9 @@ async def run(args, stop=None):
         implementation.results.close()
         if accounts is not None:
             accounts.close()
+        # Lo ultimo: escribe las lineas pendientes.
+        writer, implementation.log_writer = implementation.log_writer, None
+        writer.close()
 
 
 def parse_args(argv=None):

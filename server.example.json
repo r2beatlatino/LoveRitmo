@@ -31,9 +31,18 @@
   "ticket_length": 10,
   "backup_interval_s": 3600,
   "backup_keep": 48,
-  "beat_reward_min": 10,
-  "beat_reward_max": 29,
+  "beat_reward_min": 20,
+  "beat_reward_max": 30,
+  "beat_good_min": 10,
+  "beat_good_max": 15,
+  "beat_song_cap": 500,
   "power_percent": 100,
   "exp_bonus_cap": 300,
-  "beat_bonus_cap": 150
+  "beat_bonus_cap": 150,
+  "score_percent": 150,
+  "score_mode_percent": {},
+  "score_combo_percent": 100,
+  "score_fever_percent": 100,
+  "score_bonus_percent": 100,
+  "score_judge_points": [0, 0, 0, 0, 0]
 }

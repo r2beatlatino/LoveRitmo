@@ -55,6 +55,7 @@ plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también
 | Arreglos del cliente en memoria (`CLIENT_FIXES`) y su FF | [documentacion/ARREGLOS_CLIENTE.md](documentacion/ARREGLOS_CLIENTE.md) |
 | Panel del Coordinador, GM y `.bots` | [documentacion/PANEL.md](documentacion/PANEL.md) |
 | Lo hecho / lo que falta / lo que falta probar | [documentacion/HECHO.md](documentacion/HECHO.md), [documentacion/PENDIENTES.md](documentacion/PENDIENTES.md), [documentacion/PROBAR.md](documentacion/PROBAR.md) |
+| Jugabilidad: puntuación, combos, sincronización y recompensas (diciembre de 2026) | [docs/correcciones-gameplay/README.md](docs/correcciones-gameplay/README.md) |
 | Testers | [documentacion/GUIA_TESTERS.md](documentacion/GUIA_TESTERS.md) |
 
 ## Antes de tocar el cliente: buscar el FF

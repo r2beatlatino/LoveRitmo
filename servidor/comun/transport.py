@@ -1,3 +1,4 @@
+import asyncio
 import struct
 
 
@@ -72,3 +73,17 @@ async def read_packet(reader, codec):
         raise ValueError("Packet exceeds observed client buffer")
     payload = await reader.readexactly(length)
     return identifier, codec.decode(identifier, payload)
+
+
+async def write_packets(send, packets, timeout=2.0):
+    """Manda `packets` en orden a una conexion sin que quien no lee frene a los demas.
+
+    `send.post` (las conexiones de verdad, servidor/main.py) escribe en el bufer de la conexion y vuelve en el acto:
+    vigilar a quien no lee es cosa de esa conexion. Sin `post` se espera a cada envio como mucho `timeout`.
+    """
+    post = getattr(send, "post", None)
+    for identifier, payload in packets:
+        if post is not None:
+            post(identifier, payload)
+        else:
+            await asyncio.wait_for(send(identifier, payload), timeout)

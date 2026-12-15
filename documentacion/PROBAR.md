@@ -75,6 +75,8 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] El buzón al entrar, «recibir todo» y borrar.
 
 ### Sala (solo)
+- [ ] Crear una sala: la selección dice canción al azar. Al empezar suena una; en la siguiente partida, otra. Elegir una
+  concreta y comprobar que se queda.
 - [ ] **Barra de tiempo de un evento:** sale «No es tiempo del evento» y el botón no se queda bloqueado.
 
 ### Música
@@ -100,6 +102,11 @@ Hacen falta dos clientes, por ejemplo con Sandboxie.
   - Si la nota no sale con el buzón abierto, cerrarlo y abrirlo.
 
 ### Sala
+- [ ] **Listo:** el dueño pulsa empezar sin que el otro confirme: sale el aviso y puede volver a pulsar. Cada uno ve la marca del
+  otro, también quien entra después. Tras una partida las marcas están apagadas en los dos.
+- [ ] **Mini tienda:** ponerse una prenda propia y cerrar: los dos la ven, y sigue puesta en otra sala, tras una partida y al
+  volver a entrar. Probarse una sin comprar y cerrar: los dos vuelven a ver la ropa de antes, con pelo.
+- [ ] **Accesorios:** con dos o más accesorios puestos, el otro los ve bien (antes le llegaban números corridos).
 - [ ] **Expulsar:**
   - El dueño expulsa al otro desde su menú y al expulsado le sale «Usted fue expulsado».
   - Si intenta volver a esa sala, no puede.

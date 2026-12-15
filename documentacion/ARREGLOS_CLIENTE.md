@@ -51,6 +51,10 @@ memoria.
 - FF: el 2009 sel 3 y su función de envío ya existen. Sí se buscó si el servidor podía guardarlo solo con lo que ya
   recibe (el 2009 sel 2 de vista previa y el sel 1 de cierre): el receptor del 2010 (`0x0054582e`) no actualiza
   `[0xd5d964]`, así que el propio jugador volvería a ver su ropa anterior (**R**). No hay FF que lo sustituya.
+- En el servidor: el sel 3 se leía con la cara y la cabeza cambiadas y se rechazaba siempre («parte_incorrecta»), así
+  que no guardaba ni con el parche. El orden es cuerpo, **cabeza, cara**, torso, pantalón, zapatos y conjunto (R
+  emisor `0x005a07b9`, receptor `0x0054582e`), igual que en 14, 34, 83, 273 y 554. Ya se guarda con las mismas reglas
+  que el inventario (109).
 - Estado: falta comprobar en el juego si el cierre normal sin guardar era intencionado (probar y quitar) y dejar la
   decisión al equipo.
 

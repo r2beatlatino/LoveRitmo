@@ -157,16 +157,17 @@ class PersonasTests(PanelTestCase):
         self.assertEqual((await self.get("buscar?q=nadie"))[1], {"filas": []})
 
     async def test_ficha(self):
-        self.personaje(self.alice, "Alicia")
+        # Ropa que existe en el juego: con sus tablas en data/, un SN que no es de esa parte se cambia por el de fabrica.
+        self.server.characters.create(b"Alicia".ljust(20, b"\0") + struct.pack("<5I", 25, 24, 598, 28, 31), self.alice)
         status, ficha = await self.get(f"ficha/{self.alice}")
         self.assertEqual(status, 200)
         self.assertEqual((ficha["id"], ficha["nick"], ficha["enenos_id"], ficha["conectado"], ficha["baneado"]),
                          (self.alice, "Alicia", ALICE_EID, False, False))
         campos = {c["nombre"]: c["valor"] for c in ficha["campos"]}
         self.assertEqual((campos["Nivel"], campos["Pareja"], campos["Fam"]), (1, "-", "-"))
-        self.assertIn("Pelo 1", campos["Ropa puesta"])
+        self.assertIn("Pelo 25", campos["Ropa puesta"])
         self.assertEqual(ficha["monedas"], {"cash": 0, "bonus_cash": 0, "beat": 0, "points": 0, "hearts": 0, "exp": 0})
-        self.assertEqual(ficha["apariencia"]["prendas"][4], {"parte": "Zapatos", "id": 5})
+        self.assertEqual(ficha["apariencia"]["prendas"][4], {"parte": "Zapatos", "id": 31})
         self.assertEqual(ficha["movimientos"], [])
         # Sin contraseñas, hashes ni usuarios en la respuesta.
         texto = json.dumps(ficha)
@@ -569,7 +570,9 @@ class BotsTests(BotsTestCase):
         room.session.mode = 3
         self.assertEqual((await self.post("bots", {"sala": 1, "cantidad": 2}))[0], 409)
         room.session.mode = 1
-        # En plena partida no se tocan.
+        # En plena partida no se tocan (y para empezar, Bob tiene que estar listo).
+        await bob.send(40, b"\x01")
+        await base.drain_until(alice, lambda p: any(i == 41 for i, _ in p))
         await alice.send(42, b"")
         await base.drain(alice)
         status, error = await self.post("bots", {"sala": 1, "cantidad": 0})

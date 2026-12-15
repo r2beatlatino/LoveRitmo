@@ -17,6 +17,8 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
+from servidor.comun.transport import write_packets
+
 CHAT_MESSAGES = 5
 CHAT_WINDOW_S = 5.0
 CHAT_MUTE_S = 30.0
@@ -131,7 +133,7 @@ class Lobby:
                 continue
             try:
                 # Un cliente lento no puede bloquear el chat de los demas.
-                await asyncio.wait_for(member.send(identifier, payload), SEND_TIMEOUT_S)
+                await write_packets(member.send, [(identifier, payload)], SEND_TIMEOUT_S)
                 delivered += 1
             except (ConnectionError, RuntimeError, OSError, asyncio.TimeoutError) as error:
                 self.event("broadcast_failed", account_id=member.account, detail=type(error).__name__)

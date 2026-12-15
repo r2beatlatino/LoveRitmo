@@ -233,7 +233,7 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             # Modo Bomba (4): 153 (15B) -> 154 (16B) y 151 (8B)
             bomb = RoomSession(catalog, mode=4, songs_path=songs_path, bot_count=0)
             bomb.start()
-            bomb_judge = struct.pack("<IHHHBf", 1200, 1, 2, 0, 4, 1.5)
+            bomb_judge = struct.pack("<IHHHBf", 1200, 1, 2, 1, 4, 1.5)     # la nota va desde 1 (0x0087e158)
             pkts = bomb.handle(153, bomb_judge, slot=0)
             self.assertEqual(pkts[0][0], 154)
             self.assertEqual((len(pkts[0][1]), pkts[0][1][0], struct.unpack_from("<I", pkts[0][1], 1)[0]), (16, 0, 1200))
@@ -371,7 +371,7 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             session = room_runtime.RoomSession(catalog, mode=13, songs_path=songs_path, bot_count=1)
             session.start()
             # Un Beat por evento para seguir la cuenta (el valor real sale al azar de beat_reward).
-            session.beat_reward = (1, 1)
+            session.beat_reward, session.beat_good = (1, 1), (0, 0)
 
             def send_phrase(judge, client_beat=0, slot=0):
                 pkt = bytearray(bytes.fromhex("0d000280100000000029000000040000403f0000"))
@@ -381,31 +381,31 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
                 self.assertEqual((pid, len(resp)), (187, 22))
                 return resp[19], struct.unpack_from("<H", resp, 20)[0]
 
-            # 3 WOW seguidos activan Hora Beat de inmediato y empiezan a sumar Beats en HUD incluso jugando solo
-            self.assertEqual(send_phrase(4), (0, 0))
-            self.assertEqual(send_phrase(4), (0, 0))
-            self.assertEqual(send_phrase(4), (1, 1))
-            self.assertEqual(send_phrase(4), (1, 2))
-            self.assertEqual(send_phrase(255), (1, 2))  # progreso/heartbeat no rompe ni suma
+            # El tercer WOW activa Hora Beat de inmediato; cada WOW suma Beat en el HUD incluso jugando solo
+            self.assertEqual(send_phrase(4), (0, 1))
+            self.assertEqual(send_phrase(4), (0, 2))
+            self.assertEqual(send_phrase(4), (1, 3))
+            self.assertEqual(send_phrase(4), (1, 4))
+            self.assertEqual(send_phrase(255), (1, 4))  # progreso/heartbeat no rompe ni suma
 
             # Un juicio del bot en tick_bots (slot!=0) no debe romper la Hora Beat del jugador humano
             session.bot_clock = 0.0
             with mock.patch.object(session.rng, "choices", return_value=[3]):
                 bot_pkts = session.tick_bots(now=4.5)
             self.assertTrue(bot_pkts)
-            self.assertEqual(send_phrase(4, slot=0), (1, 3))
+            self.assertEqual(send_phrase(4, slot=0), (1, 5))
 
-            # Cualquier juicio distinto de WOW (Bien=3) corta Hora Beat al instante y exige otros 3 WOW seguidos
-            self.assertEqual(send_phrase(3), (0, 3))
-            self.assertEqual(send_phrase(4), (0, 3))
-            self.assertEqual(send_phrase(4), (0, 3))
-            self.assertEqual(send_phrase(4), (1, 4))
+            # Cualquier juicio distinto de WOW (Bien=3) corta Hora Beat al instante y exige otros 3 WOW
+            self.assertEqual(send_phrase(3), (0, 5))
+            self.assertEqual(send_phrase(4), (0, 6))
+            self.assertEqual(send_phrase(4), (0, 7))
+            self.assertEqual(send_phrase(4), (1, 8))
 
-            # Al terminar la partida (>=30s), el paquete 81 y self.rewards[0] suman los Beat juntados en Hora Beat
+            # Al terminar la partida (>=30s), el paquete 81 y self.rewards[0] suman los Beat juntados en la cancion
             session.started_at -= 45.0
             res = session.finish()
             base_exp, base_beat = song_rewards(session.scores[0], 1, 1)
-            self.assertEqual(session.rewards[0], (base_exp, base_beat + 4))
+            self.assertEqual(session.rewards[0], (base_exp, base_beat + 8))
             self.assertEqual(struct.unpack_from("<hh", res, 27 + 5), session.rewards[0])
 
     def test_battle_tournament_18b_packets_and_bots(self):
@@ -420,10 +420,12 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             tour.start()
             # Paquete real de LoveRitmo.exe: 18 bytes (0x12, dos bytes de relleno al final).
             pkt_18 = bytes.fromhex("1b00010019000032010200042fbae83f0000")
-            [(pid, body)] = tour.handle(186, pkt_18, slot=0)
+            # Los dos bots contestan la misma nota (73) y el 187 la cierra con un solo juicio del rival.
+            *bot_notes, (pid, body) = tour.handle(186, pkt_18, slot=0)
+            self.assertEqual([(p, len(b)) for p, b in bot_notes], [(73, 19)] * 2)
             self.assertEqual((pid, len(body)), (187, 28))
             mode, sub, players, balance, npc, npc_judge, count = struct.unpack_from("<HBIBIBB", body)
-            self.assertEqual((mode, sub, players, count), (27, 1, 6400, 1))
+            self.assertEqual((mode, sub, players, count), (27, 1, 6400 + sum(tour.bot_scores.values()), 1))
             self.assertTrue(1 <= balance <= 100 and npc_judge in range(5))
             # WOW vs WOW mantiene balance sin bajarlo y empata en el incremento; WOW vs BIEN sube rojo y suma menos al NPC.
             from unittest.mock import patch as _patch
@@ -447,12 +449,6 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             self.assertEqual((nj3, n3 - n2), (4, 10000))
             self.assertLess(bal3, bal2)
             self.assertEqual(struct.unpack_from("<BIHHB", body, 14), (0, 6400, 0x0132, 2, 4))
-            tour.bot_clock = 0.0
-            bot_pkts = tour.tick_bots(now=4.5)
-            self.assertTrue(bot_pkts)
-            self.assertTrue(all(p == 187 and len(b) == 28 and b[:3] == b"\x1b\x00\x01" for p, b in bot_pkts))
-            last_players = struct.unpack_from("<I", bot_pkts[-1][1], 3)[0]
-            self.assertGreater(last_players, 6400)
 
     def test_ladder_sub1_rung_beat_reward_and_bots(self):
         import json, struct
@@ -505,7 +501,7 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             [(pid, body)] = wf.handle(186, tick_f1, slot=0)
             self.assertEqual((pid, body[3]), (187, 1))
             self.assertEqual(struct.unpack_from("<Hi", body[4:], 18), (100, 0))
-            # Ambos bots sacan BIEN (3) y solo el humano saca WOW (4) en f=1 -> quita 1 a cada bot (+2 al humano, RSTAR_2 par).
+            # Ambos bots sacan BIEN (3) y solo el humano saca WOW (4) en locura (f=1) -> quita 2 a cada bot (+4 al humano, RSTAR_4).
             bien_tail = struct.pack("<HBHHBfB", 0, 10, 1, 0, 3, 1.5, 0)
             wf.wow_fighter_step(1, 3, bien_tail)
             wf.wow_fighter_step(2, 3, bien_tail)
@@ -513,16 +509,16 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             [(p, b)] = wf.handle(186, wow_f1, slot=0)
             self.assertEqual((p, b[3]), (187, 3))
             thief_rec, v1_rec, v2_rec = b[4:28], b[28:52], b[52:76]
-            self.assertEqual(struct.unpack_from("<Hi", thief_rec, 18), (102, 2))
-            self.assertEqual(struct.unpack_from("<Hi", v1_rec, 18), (99, -1))
-            self.assertEqual(struct.unpack_from("<Hi", v2_rec, 18), (99, -1))
+            self.assertEqual(struct.unpack_from("<Hi", thief_rec, 18), (104, 4))
+            self.assertEqual(struct.unpack_from("<Hi", v1_rec, 18), (98, -2))
+            self.assertEqual(struct.unpack_from("<Hi", v2_rec, 18), (98, -2))
             # Si luego el humano saca BIEN (3) frente a bots que sacaron WOW (4), pierde 1 estrella; si tambien saca WOW, no pierde.
             wf.wow_fighter_step(1, 4, bien_tail)
             wf.wow_fighter_step(2, 4, bien_tail)
             bien_pkt = struct.pack("<HBIHBHHBfB", 23, 1, 500, 0, 100, 2, 0, 3, 2.5, 0)
             [(p_lost, b_lost)] = wf.handle(186, bien_pkt, slot=0)
             self.assertEqual((p_lost, b_lost[3]), (187, 2))
-            self.assertEqual(wf.mode_state["stars"][0], 101)
+            self.assertEqual(wf.mode_state["stars"][0], 103)
             wf.bot_clock = 0.0
             bot_pkts = wf.tick_bots(now=4.5)
             self.assertTrue(bot_pkts)
@@ -683,8 +679,12 @@ class BotBalanceTests(unittest.TestCase):
         import struct
         with tempfile.TemporaryDirectory() as d:
             s = self.session(27, d)
-            packets = s.tick_bots(now=20.0)
-            judges = {struct.unpack_from("<HBIBIBB", b)[5] for p, b in packets if p == 187}
+            self.assertEqual(s.tick_bots(now=20.0), [])     # contestan con las personas, no por su reloj
+            judges = set()
+            for note in range(1, 40):
+                packets = s.handle(186, struct.pack("<HBIhHBfH", 27, 1, 1000, 1, note, 4, note * 2.0, 0), slot=0)
+                self.assertEqual([p for p, _ in packets], [73, 73, 187])
+                judges.add(struct.unpack_from("<HBIBIBB", packets[-1][1])[5])
             self.assertGreater(s.mode_state["npc"], 0)
             self.assertGreater(len(judges), 1)
 

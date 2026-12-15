@@ -1,6 +1,8 @@
 # 03 — Derrota al monstruo (modo 30, `CGameStage_MainGame_MonsterWin`)
 
-Estado: **[T] parcial**. El Beat y el saldo en pantalla están corregidos y probados. **[B] Bloqueado:** joyas, objetos y cantidades originales.
+Estado: **[T] parcial**. Beat, saldo, daño, combo, bombas y tabla de premios están corregidos y probados. **[B] Bloqueado:** las cantidades y probabilidades originales de las cartas (la tabla `monster_prizes.json` trae gemas, EXP y objetos con peso 0).
+
+La segunda revisión está al final; donde contradice a lo anterior, vale la segunda.
 
 ## Problema
 Al derrotar al monstruo no se entregan los premios (EXP, Beat y joyas) y tampoco llegan al buzón.
@@ -58,3 +60,32 @@ Al derrotar al monstruo no se entregan los premios (EXP, Beat y joyas) y tampoco
 
 ## Pendientes
 - [V] en el juego: saldo correcto en pantalla tras el jefe en los niveles 1, 2 y 3, y el icono de la carta.
+
+## Segunda revisión: daño, combo, bombas y cartas
+
+### Qué hace el cliente (R)
+- **Una secuencia, un juicio.** Cada jugador manda un juicio por secuencia y, a mitad, un registro sin juicio (255, baile −1) que solo trae puntos (capturas del 72).
+- El cliente agrupa los juicios por «todos han juzgado» (0x901370, 0x9013d6, 0x901391); al salir alguien, el grupo se puede cerrar (0x901416).
+- **El arma es la del jefe**: 1 «Oveja bomba», 2 «Trampa de Arhi», 3 «Lalabit del Caos», 4 «Oso polar» (`MonsterInfo.slk`). Con los jefes 2 a 4, un UY o un MAL trae su arma, no una bomba.
+- La bomba se arma al cerrarse el grupo y explota en la secuencia siguiente si no se saca WOW (0x8ef093, 0x8f2206). Un ataque con baile −1 se ignora (0x8f1316).
+- Iconos de las cartas (0x7a1056): 0 Beat, 7 accesorio (las gemas son los `Boss` 2799–2816 y 3145–3150 de `itemtable_acc.slk`), 8 objeto general, 10 corazones, 101 EXP. El 1 dibujaba una camiseta.
+
+### Causa raíz
+1. La vida era 250000 × nivel × jugadores y el daño, la suma de puntos: el jefe no se podía vencer en la práctica.
+2. El combo se contaba por nota y según el orden de llegada.
+3. El jefe atacaba cada N notas, sin mirar el juicio.
+
+### Solución
+| Regla | Valor | Origen |
+|---|---|---|
+| Daño por juicio UY, MAL, NORMAL, BIEN, WOW | 0, 2000, 6000, 10000, 20000 (`MONSTER_DAMAGE`) | regla pedida (BIEN menos, WOW más); cantidades propias |
+| Vida por jugador y secuencia, niveles 1, 2 y 3 | 8000, 11000, 14000 (`MONSTER_HP`) | propia |
+| Combo del grupo | todos WOW, +1; alguno WOW, se mantiene; ninguno, 0 | regla pedida para mantener; el resto, propio |
+| Ataque | al sacar UY o MAL, con el arma del jefe | regla pedida |
+| Cartas | `servidor/juego/monster_prizes.json`: pesos, cantidades, caducidad y `multiplicador_as` | propias; gemas, EXP y objetos, con peso 0 |
+
+- El combo se calcula por secuencia: el orden de llegada no lo cambia y cada juicio se contesta al momento. Un juicio repetido no cuenta.
+- El premio se guarda antes de mandar la carta; la segunda carta se rechaza si no hay corazones para pagarla.
+
+### Sin verificar
+- Las cantidades propias (daño y vida) están calculadas para que un grupo con mayoría de BIEN gane: hay que probarlas jugando.
