@@ -12,14 +12,16 @@
   no toca, porque contienen el nombre de usuario de este PC.
 - El otro, `test_room_chat_start_scores_and_shared_results`, esperaba un paquete solo 0,3 s. Ahora espera a que llegue: 5 de 5 repetida sola, y pasa en la copia limpia.
 - Las saltadas necesitan el ejecutable, las tablas del juego o una versión más nueva de ellas.
-- La suite completa **no** se repitió con las tablas después del último cambio, ni se ejecutó en Linux.
+- La suite completa **no** se repitió con las tablas después del último cambio.
+- La primera pasada en Linux (CI, Python 3.13) falló en dos pruebas: una movía el reloj de todo el programa y el servidor cortaba al cliente por
+  inactividad; la otra leía `server.example.json`, que no va en la imagen de Docker. Corregidas: los dos archivos pasan con Python 3.10 y 3.14 sin ese archivo.
 - Auditoría de publicación (`herramientas/audit_release.py`) en la copia limpia: correcta.
 
 ## Pruebas nuevas
 
 | Archivo | Pruebas | Qué cubre |
 |---|---|---|
-| `test_gameplay_motor.py` | 25 | Aumento de puntos, configuración, premios sin aumento, Modo Beat, Sin parar |
+| `test_gameplay_motor.py` | 26 | Aumento de puntos, configuración, premios sin aumento, Modo Beat, Sin parar |
 | `test_gameplay_competitivos.py` | 34 | Supervivencia, Capturar WOW, Torneo, Pelea de equipo, Bomba |
 | `test_gameplay_cooperativos.py` | 49 | Monstruo, parejas, Salta salta, Escenario, cobro de premios |
 | `test_gameplay_sincronizacion.py` | 23 | Arranque común, reparto con un cliente parado, cortes, bots |

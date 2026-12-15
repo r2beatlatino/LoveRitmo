@@ -79,8 +79,12 @@ class ScoringConfigTests(unittest.TestCase):
         self.assertEqual(scoring.from_config(config), scoring.Scoring(percent=150))
         # Sin configuracion (laboratorio viejo) no cambia nada.
         self.assertEqual(scoring.from_config({}), scoring.NEUTRAL)
-        example = json.loads((Path(__file__).resolve().parents[1] / "server.example.json").read_text(encoding="utf-8"))
-        self.assertEqual(scoring.from_config(example), scoring.Scoring(percent=150))
+
+    def test_example_file_has_the_default_raise(self):
+        path = Path(__file__).resolve().parents[1] / "server.example.json"
+        if not path.is_file():
+            self.skipTest("la imagen de Docker no lleva server.example.json")
+        self.assertEqual(scoring.from_config(json.loads(path.read_text(encoding="utf-8"))), scoring.Scoring(percent=150))
 
     def test_server_json_and_environment(self):
         config = server_config.validate({"score_percent": 200, "score_mode_percent": {"17": 120},

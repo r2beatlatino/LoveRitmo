@@ -160,10 +160,13 @@ class SongStartTests(GameTests):
         await alice.send(89, b"")
         await alice.receive()
         self.assertIsNone(session.bot_clock)       # cargando: los bots todavia no juegan
-        with mock.patch.object(room_runtime.time, "monotonic", return_value=500.0):
+        # Solo el reloj de la sala: cambiar time.monotonic moveria tambien el de asyncio, y el servidor cortaria a Alicia
+        # por llevar mas de 120 s callada.
+        now = time.monotonic() + 1000.0
+        with mock.patch.object(room_runtime, "time", mock.Mock(wraps=time, monotonic=lambda: now)):
             await alice.send(45, MS.pack(250))
             await alice.receive()
-        self.assertEqual(session.bot_clock, 500.25)
+        self.assertEqual(session.bot_clock, now + 0.25)
 
 
 class DeliveryTests(GameTests):
