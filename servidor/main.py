@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import signal
+import socket
 import sqlite3
 import struct
 import time
@@ -1126,6 +1127,9 @@ class LabServer:
             self.event("connection_refused", ip=ip, reason="bloqueada_o_limite")
             writer.close()
             return
+        # asyncio solo lo pone si el socket aceptado dice proto TCP, y en Windows dice 0: con Nagle, un juicio
+        # puede esperar a que el cliente confirme el paquete anterior (por Internet, una ida y vuelta).
+        writer.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
             await self._session(reader, writer, peer)
         finally:

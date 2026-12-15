@@ -4,6 +4,7 @@ if __package__ in (None, ""):  # ejecutado como archivo: la raiz del repositorio
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
 import asyncio
 import json
+import socket
 import struct
 import tempfile
 import threading
@@ -166,6 +167,14 @@ class SongStartTests(GameTests):
 
 
 class DeliveryTests(GameTests):
+    async def test_packets_leave_without_nagle(self):
+        # Con Nagle el segundo paquete corto espera la confirmacion del primero: en Internet, una ida y vuelta o mas.
+        await self.waiting_room(2)
+        connections = [writer.get_extra_info("socket") for writer in self.server.sessions.values()]
+        self.assertGreaterEqual(len(connections), 2)
+        for connection in connections:
+            self.assertNotEqual(connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY), 0)
+
     @staticmethod
     def note(index, judge=4):
         return struct.pack("<IHBhhBfBB", 100, index, 1, 1, index, judge, index * 0.5, 0, 2)
