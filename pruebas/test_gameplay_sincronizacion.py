@@ -3,12 +3,18 @@ Para medir tiempos: herramientas/banco_sincronizacion.py."""
 if __package__ in (None, ""):  # ejecutado como archivo: la raiz del repositorio da acceso a los paquetes
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
 import asyncio
+import json
 import struct
+import tempfile
+import threading
+import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from pruebas import test_private_server as base
 from servidor import main
+from servidor.comun import registro
 from servidor.juego import room_runtime, rooms
 from servidor.login.auth_protocol import ConnectionGuard
 
@@ -261,6 +267,49 @@ class BotMomentTests(unittest.TestCase):
         self.assertEqual((session.bot_clock, session.bot_step), (1000.5, 5))
         moments = [struct.unpack_from("<f", body, 13)[0] for _, body in session.tick_bots(now=1028.6) if body[2] == 2]
         self.assertEqual(moments, [12.0])
+
+
+class LogWriterTests(unittest.TestCase):
+    def test_slow_output_does_not_stop_the_server_and_nothing_is_lost(self):
+        gate, shown = threading.Event(), []
+
+        class Frozen:
+            """Consola en pausa (por ejemplo, con texto seleccionado en Windows)."""
+            def write(self, text):
+                gate.wait(10)
+                shown.append(text)
+
+            def flush(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(registro.sys, "stdout", Frozen()):
+            path = Path(folder) / "registro.ndjson"
+            writer = registro.LogWriter(path)
+            before = time.perf_counter()
+            for number in range(2000):
+                writer.write(json.dumps({"event": "sent", "n": number}))
+            self.assertLess(time.perf_counter() - before, 1)
+            gate.set()
+            writer.close()
+            lines = [json.loads(line)["n"] for line in path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(lines, list(range(2000)))
+            self.assertEqual("".join(shown).count("\n"), 2000)
+
+    def test_dropped_lines_are_counted(self):
+        gate = threading.Event()
+        output = mock.Mock(write=lambda text: gate.wait(10))
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(registro.sys, "stdout", output), \
+                mock.patch.object(registro, "QUEUE_LIMIT", 10):
+            path = Path(folder) / "registro.ndjson"
+            writer = registro.LogWriter(path)
+            for _ in range(100):
+                writer.write('{"event": "x"}')
+            gate.set()
+            writer.close()
+            events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        written = sum(event["event"] == "x" for event in events)
+        self.assertLess(written, 100)
+        self.assertEqual(written + sum(event.get("lines", 0) for event in events), 100)
 
 
 if __name__ == "__main__":

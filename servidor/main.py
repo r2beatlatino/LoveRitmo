@@ -24,6 +24,7 @@ from servidor.comun.protocol import CS_MSN_CHARINFO, CS_REQ_ACCESSGAGE, SC_ANS_A
 from servidor.comun.protocol import encode_login_failure
 from servidor.comun.protocol import CS_CREATE_ROOM, CS_REQ_LOGINEVENT, SC_ANS_LOGINEVENT, SC_CREATE_ROOM, decode_create_room_request, encode_create_room_result, encode_loginevent_none
 from servidor.comun.protocol import ROOM_LOGGED_BODY_IDS, SC_BROADCAST_JOIN_ROOM, SC_BROADCAST_ROOMMASTER, SC_SEND_ROOMINFO, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
+from servidor.comun.registro import LogWriter
 from servidor.comun.transport import Codec, read_packet, write_packets
 from servidor.comun import rutas
 from servidor.comun.red import normal_ip
@@ -129,6 +130,8 @@ class LabServer:
         self.records, self.modes = load_registry(registry)
         self.game_port = game_port
         self.log = log
+        # En marcha (run) el registro se escribe en otro hilo: servidor/comun/registro.py.
+        self.log_writer = None
         # config=None conserva el laboratorio original: solo 127.0.0.1 y una unica cuenta.
         self.config = config or {"mode": "local"}
         self.public = self.config["mode"] == "public"
@@ -962,6 +965,9 @@ class LabServer:
     def event(self, event, **fields):
         record = {"time": time.time(), "event": event, **fields}
         line = json.dumps(record)
+        if self.log_writer is not None:
+            self.log_writer.write(line)
+            return
         print(line, flush=True)
         if self.log:
             with self.log.open("a", encoding="utf-8") as stream:
@@ -1957,6 +1963,7 @@ async def run(args, stop=None):
         else:
             config = None
     implementation = LabServer(args.registry, args.game_port, args.log, args.database, args.layout, bkg_hosts, TUTORIAL_CLEARED_IDS if args.tutorials == "skip" else (), music_catalog, room_stage=args.room_stage, room_theme=args.room_theme, tutorial_replay=args.tutorials == "replay", config=config, accounts=accounts)
+    implementation.log_writer = LogWriter(args.log)
     ports = {"both": (args.port, args.game_port), "login": (args.port,), "game": (args.game_port,)}[args.role]
     servers = []
     from servidor.comun import backups
@@ -2080,6 +2087,9 @@ async def run(args, stop=None):
         implementation.results.close()
         if accounts is not None:
             accounts.close()
+        # Lo ultimo: escribe las lineas pendientes.
+        writer, implementation.log_writer = implementation.log_writer, None
+        writer.close()
 
 
 def parse_args(argv=None):
