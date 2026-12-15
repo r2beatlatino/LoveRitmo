@@ -83,6 +83,12 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - **Chat de sala** con el bocadillo sobre quien escribe y antispam. *Probado con el juego.*
 - **Vestidor** (2009 → 2010). Sin él, la sala se quedaba bloqueada. *Probado con el juego.*
 - **Chicas y chicos** con su cuerpo y su cara en la sala, la ficha y el inventario. *Probado con el juego.*
+- **Ropa sin huecos:** si una prenda vence, se vende o es de otro cuerpo, en esa ranura va la de fábrica (el personaje no
+  se queda sin pelo) y el resto sigue puesto. Lo guardado no se borra.
+- **Listo** (40 → 41, y el 34 a quien entra): el dueño no puede empezar hasta que confirmen todos los jugadores (43 con 2). No
+  cuentan el dueño, los espectadores ni los bots. Hay que confirmar otra vez en cada partida.
+- **Canción al azar:** la sala nace con «al azar entre todas» (69, byte 9 = 1). El dueño puede elegir otra cosa. La canción
+  real la sortea el cliente del dueño al empezar; si no la manda o el servidor no la tiene, la sortea el servidor.
 - **Partidas:**
   - canción e inicio solo del dueño;
   - puntuaciones visibles para todos;
