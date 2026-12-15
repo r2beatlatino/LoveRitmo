@@ -649,17 +649,24 @@ SC_SEND_CHANGEEQUIP = 83
 def encode_change_equip(player_id, name, appearance, whole_set=0xFFFFFFFF, accessories=()):
     """83 a los demas de la sala tras guardar ropa (receptor 0x00544b77): u32 cuenta | 7 u32 (forma, cabeza,
     cara, torso, pantalon, zapatos, conjunto; como el 34 en 105..129) | u32 0 | u8 0 | nombre[20] |
-    u8 cantidad de accesorios + accesorios (u32[]). Busca la cuenta sin comprobar nulo: solo a quien la tiene en su sala."""
+    u8 cantidad de accesorios + accesorios (encode_worn_accessories). Busca la cuenta sin comprobar nulo: solo a quien la tiene en su sala."""
     from servidor.juego.avatar_inventory import avatar_body
     _gender, form = avatar_body(appearance)
     head, face, top, bottom, shoes = appearance
     acc_list = tuple(accessories)[:255]
     return (struct.pack("<I7IIB", player_id, form, head, face, top, bottom, shoes, whole_set, 0, 0)
             + fixed_field(name, ROOM_NAME_SIZE)
-            + bytes((len(acc_list),)) + b"".join(struct.pack("<I", sn) for sn in acc_list))
+            + bytes((len(acc_list),)) + encode_worn_accessories(acc_list))
 
 
-def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=0, group=0, fam=None, titles=(0, 0, 0), keep_title=0, whole_set=0xFFFFFFFF, accessories=()):
+def encode_worn_accessories(accessories):
+    """Accesorios del 34 (0x00543ec5) y del 83 (0x00544e32): cada uno es u32 SN + u64 (0x00406ed9, guardado en
+    avatar+0x61). En 14, 554, 273/5 y 2010 va solo el u32. Sin el u64, desde el segundo accesorio el cliente
+    lee SN corridos y los busca sin comprobarlos."""
+    return b"".join(struct.pack("<IQ", sn, 0) for sn in accessories)
+
+
+def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=0, group=0, fam=None, titles=(0, 0, 0), keep_title=0, whole_set=0xFFFFFFFF, accessories=(), ready=False, in_shop=False):
     """SC_BROADCAST_JOIN_ROOM (34), receptor 0x005438b5: un jugador por paquete.
 
     Desplazamientos (cuerpo) verificados en el desensamblado: 0 uint32 identificador del
@@ -670,8 +677,8 @@ def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=
     son, en ese orden, los siete uint32 del avatar (1, cabeza, cara, torso, pantalon, zapatos,
     conjunto completo); 73 marca de la Fam (con != 0 sale «[Fam]») y 77 su nombre (0x00543afc);
     133 uint32, 137 uint8 y 138 nombre de 20 bytes van a otro gestor (0x00543c8f), no a la Fam;
-    158, 159 uint8; 160 uint32; 164 uint8 con la cantidad de accesorios seguido de esa
-    cantidad de uint32 y una cola de uint32, uint32 y uint8.
+    158, 159 uint8; 160 uint32; 164 uint8 con la cantidad de accesorios seguido de los
+    accesorios (encode_worn_accessories) y una cola de uint32, uint32 y uint8.
     Nivel en 11 y experiencia en 12: secuencia de argumentos a 0x4074d5.
     El resto de campos no confirmados se mantiene a cero.
     """
@@ -683,6 +690,8 @@ def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=
     struct.pack_into("<I", body, 0, player_id)
     body[4] = slot
     body[5] = group  # 0 jugadores, 1 espectadores (info+9, 0x0054394a)
+    body[7] = int(in_shop)  # 1 = en la mini tienda (sala+0xda, 0x00544023)
+    body[8] = int(ready)  # info+0xa, la marca LISTO que pinta la sala (0x00543999 -> 0x00406f0f)
     body[10] = gender  # primer argumento de 0x407a1e
     body[11] = level
     struct.pack_into("<I", body, 12, experience)
@@ -701,4 +710,4 @@ def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=
     struct.pack_into("<I", body, 129, whole_set)
     acc_list = tuple(accessories)[:255]
     return (bytes(body) + bytes((len(acc_list),))
-            + b"".join(struct.pack("<I", sn) for sn in acc_list) + struct.pack("<IIB", 0, 0, 0))
+            + encode_worn_accessories(acc_list) + struct.pack("<IIB", 0, 0, 0))

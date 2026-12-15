@@ -3155,7 +3155,7 @@ class RoomTests(LobbyTests):
         # Vista previa (selector 2, 248 bytes): se reenvia a la sala si corresponde a la propia cuenta.
         head, face, _top, bottom, shoes = f2_app
         preview = (
-            struct.pack("<10I", 0, 2, self.alice, 4, face, head, new_top, bottom, shoes, 608)
+            struct.pack("<10I", 0, 2, self.alice, 4, head, face, new_top, bottom, shoes, 608)
             + struct.pack("<52I", 110, *([0xFFFFFFFF] * 51))
         )
         await alice.send(2009, preview)
@@ -3164,13 +3164,13 @@ class RoomTests(LobbyTests):
 
         # No permite suplantar la cuenta de otro jugador en vista previa.
         spoofed_preview = (
-            struct.pack("<10I", 0, 2, self.bob, 4, face, head, new_top, bottom, shoes, 0xFFFFFFFF)
+            struct.pack("<10I", 0, 2, self.bob, 4, head, face, new_top, bottom, shoes, 0xFFFFFFFF)
             + struct.pack("<52I", *([0xFFFFFFFF] * 52))
         )
         await alice.send(2009, spoofed_preview)
         self.assertEqual(await drain(bob), [])
 
-        # Equipar desde Mini tienda (selector 3): orden <cara, cabeza, torso, pantalon, zapatos> + set + acc.
+        # Equipar desde Mini tienda (selector 3): orden <cabeza, cara, torso, pantalon, zapatos> + set + acc.
         equip_req = encode_minishop_equip(self.alice, [head, face, new_top, bottom, shoes], 608, [110])
         await alice.send(2009, equip_req)
         self.assertIn((2010, equip_req), await drain(alice))

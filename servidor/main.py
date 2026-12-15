@@ -1170,13 +1170,13 @@ class LabServer:
             event("sent", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra)
 
         def make_seat(require_character=True):
-            from servidor.juego.avatar_inventory import equipped_extra
+            from servidor.juego.avatar_inventory import complete_outfit, equipped_extra
             creation = self.characters.get(account)
             if creation is None and require_character:
                 raise ValueError("Primero crea un personaje")
             name = (creation[:20] if creation is not None else b"Jugador").split(b"\0", 1)[0][:19] or b"Jugador"
             titles, keep_title = self.characters.titles(account) if creation is not None else ((0, 0, 0), 0)
-            appearance = self.characters.current_appearance(account) if creation is not None else [0] * 5
+            appearance = self.characters.current_appearance(account) if creation is not None else complete_outfit([0] * 5)
             whole_set, accessories = equipped_extra(self.characters, account) if creation is not None else (0xFFFFFFFF, ())
             return Seat(account, 0, send, name, appearance,
                         self.characters.level(account), max(1, self.characters.profile(account)["experience"]),

@@ -56,10 +56,32 @@ def basic_body_clothing():
     return result
 
 
+def complete_outfit(items):
+    """Las cinco prendas sin huecos: donde el SN no es una prenda de esa ranura (0, 0xFFFFFFFF, borrada o
+    de otra parte) va la basica del mismo cuerpo. El cliente no comprueba el SN (0x006d0214): uno que no
+    existe cae en la fila 0 de ItemTable, que es una cara, y el personaje sale sin pelo."""
+    items, clothing = list(items), avatar_items()
+    if not clothing:
+        return items
+    entries = [clothing.get(str(sn)) or {} for sn in items]
+    good = [entry.get('part') == part for entry, part in zip(entries, SLOT_PARTS)]
+    if all(good):
+        return items
+    forms = [entry.get('class') for entry, ok in zip(entries, good) if ok]
+    form = max(forms, key=forms.count) if forms else 'Form_00_Male'
+    basic = basic_body_clothing().get(form) or items
+    return [sn if ok else spare for sn, ok, spare in zip(items, good, basic)]
+
+
+def creation_form(store, account=1):
+    """Cuerpo con el que se creo el personaje."""
+    return character_form(store.base_outfit(account))
+
+
 def owned_body_forms(store, account=1):
     from servidor.juego.shop import owned_items
     reverse = {sn: form for form, sn in BODY_ITEMS.items()}
-    forms = {character_form(store.profile(account)['appearance'])}
+    forms = {creation_form(store, account)}
     forms.update(reverse[sn] for _, sn, *_ in owned_items(store, 8, account) if sn in reverse)
     return forms - {None}
 
@@ -67,7 +89,7 @@ def owned_body_forms(store, account=1):
 def body_starter_items(store, account=1):
     # UIDs reservados, estables y separados de prendas iniciales/compras. Son el
     # equipo basico del cuerpo adquirido, no compras ni cargos adicionales.
-    original = character_form(store.profile(account)['appearance'])
+    original = creation_form(store, account)
     forms = owned_body_forms(store, account) - {original}
     defaults = basic_body_clothing()
     return [(account * 1000000 + 100 + index * 5 + slot, sn)
@@ -82,7 +104,7 @@ def selected_form(store, account=1):
         owned=store.connection.execute('SELECT item_sn FROM character_shop_items WHERE uid=? AND account=? AND item_type=8 AND (expires=0 OR expires>?)',(row[0],account,int(time.time()))).fetchone()
         if owned:
             return catalog().get(key(8,owned[0]),{}).get('avatar_class')
-    return character_form(store.profile(account)['appearance'])
+    return creation_form(store, account)
 
 
 def item_form_id(item_sn, catalog=None):
@@ -167,8 +189,14 @@ def equipped_extra(store,account=1):
     row=store.connection.execute('SELECT fullset_uid,accessories FROM character_equipment_extra WHERE account=?',(account,)).fetchone()
     if not row:return 0xffffffff,[]
     shop_items=catalog()
-    sets={r[0]:r[1] for r in owned_items(store,9,account) if not shop_items or key(9,r[1]) in shop_items}
-    accessories={r[0]:r[1] for r in owned_items(store,7,account) if not shop_items or key(7,r[1]) in shop_items}
+    form=selected_form(store,account)
+    def wearable(kind,sn):
+        # Si vence el cuerpo comprado se vuelve al de creacion: un conjunto o accesorio de aquel cuerpo taparia
+        # el pelo y la ropa de este sin dibujar nada en su lugar. Sigue guardado para cuando se recupere.
+        cls=shop_items.get(key(kind,sn),{}).get('avatar_class') or ''
+        return not shop_items or key(kind,sn) in shop_items and (not cls.startswith('Form_') or form is None or cls==form)
+    sets={r[0]:r[1] for r in owned_items(store,9,account) if wearable(9,r[1])}
+    accessories={r[0]:r[1] for r in owned_items(store,7,account) if wearable(7,r[1])}
     return sets.get(row[0],0xffffffff),[accessories[uid] for uid in struct.unpack(f'<{len(row[1])//4}I',row[1]) if uid in accessories]
 
 
@@ -207,7 +235,7 @@ def _save_equipped_composition(store, account, body_uid, part_uids, set_uid, acc
     """Valida compatibilidad de cuerpo, prendas, accesorios y set completo y guarda el equipo."""
     if store.get(account) is None:
         return False, dict(detail, reason="sin_personaje")
-    form = character_form(store.profile(account)["appearance"])
+    form = creation_form(store, account)
     if body_uid != account * 1000000 + 1:
         from servidor.juego.shop import owned_items
         from servidor.juego.shop_catalog import catalog as shop_catalog, key
@@ -265,14 +293,17 @@ def change_composition(store, body, account=1):
 
 
 def encode_minishop_equip(account, appearance, whole_set=0xFFFFFFFF, accessories=()):
-    """Serializa el selector 3 de 2009/2010 (equipar desde Mini tienda): orden <cara, cabeza, torso, pantalon, zapatos>."""
+    """Serializa el selector 3 de 2009/2010 (equipar desde Mini tienda): <cabeza, cara, torso, pantalon, zapatos>.
+
+    El emisor 0x005a07b9 escribe las partes 1 (Head) y 0 (Face) y el receptor 0x0054582e las guarda igual;
+    Face = 0 y Head = 1 en la tabla de partes (0x007fd1f8 / 0x007fd207)."""
     head, face, top, bottom, shoes = appearance
     _gender, form = avatar_body(appearance)
     acc_list = tuple(accessories)[:52]
-    return struct.pack("<10IB", 0, 3, account, form, face, head, top, bottom, shoes, whole_set, len(acc_list)) + b"".join(struct.pack("<I", sn) for sn in acc_list)
+    return struct.pack("<10IB", 0, 3, account, form, head, face, top, bottom, shoes, whole_set, len(acc_list)) + b"".join(struct.pack("<I", sn) for sn in acc_list)
 
 
-MINISHOP_PREVIEW_SIZE = 248   # 2009/2010 selector 2: <10I> (tag, 2, cuenta, cuerpo, cara, cabeza, top, pantalon, zapatos, set) + 52 acc
+MINISHOP_PREVIEW_SIZE = 248   # 2009/2010 selector 2: <10I> (tag, 2, cuenta, cuerpo, cabeza, cara, top, pantalon, zapatos, set) + 52 acc
 
 
 def minishop_preview_problem(body):
@@ -291,10 +322,12 @@ def minishop_preview_problem(body):
     clothing, shop_items = avatar_items(), catalog()
     if clothing and any(str(sn) not in clothing for sn in parts):
         return "prenda_desconocida"
-    empty = (0, 0xFFFFFFFF)
-    if shop_items and whole_set not in empty and key(9, whole_set) not in shop_items:
+    if clothing and any(clothing[str(sn)].get("part", part) != part for sn, part in zip(parts, SLOT_PARTS)):
+        return "parte_incorrecta"
+    # Vacio es solo -1: con 0 el receptor lee la fila anterior a la tabla (0x00545970 / 0x00545a96).
+    if shop_items and whole_set != NO_ITEM and key(9, whole_set) not in shop_items:
         return "set_desconocido"
-    if shop_items and any(sn not in empty and key(7, sn) not in shop_items for sn in accessories):
+    if shop_items and any(sn != NO_ITEM and key(7, sn) not in shop_items for sn in accessories):
         return "accesorio_desconocido"
     return None
 
@@ -303,7 +336,7 @@ def equip_minishop(store, body, account=1):
     """Resuelve los SN enviados por CUIContent_MiniShop (2009, selector 3) a UIDs propios y los equipa."""
     if len(body) < 41 or body[40] > 52 or len(body) != 41 + body[40] * 4:
         return False, dict(reason="tamano", length=len(body))
-    tag, subcmd, req_account, body_form, face_sn, head_sn, top_sn, bottom_sn, shoes_sn, whole_set_sn = struct.unpack_from("<10I", body)
+    tag, subcmd, req_account, body_form, head_sn, face_sn, top_sn, bottom_sn, shoes_sn, whole_set_sn = struct.unpack_from("<10I", body)
     acc_sns = [sn for sn in struct.unpack_from(f"<{body[40]}I", body, 41) if sn != 0xFFFFFFFF]
     part_sns = [head_sn, face_sn, top_sn, bottom_sn, shoes_sn]
     detail = dict(body_form=body_form, item_sns=part_sns, set_sn=whole_set_sn, acc_sns=acc_sns)
@@ -311,12 +344,11 @@ def equip_minishop(store, body, account=1):
         return False, dict(detail, reason="selector")
     if req_account != account:
         return False, dict(detail, reason="otra_cuenta", req_account=req_account)
-    creation = store.get(account)
-    if creation is None:
+    if store.get(account) is None:
         return False, dict(detail, reason="sin_personaje")
     from servidor.juego.shop import owned_items
     from servidor.juego.shop_catalog import catalog as shop_catalog, key
-    creation_appearance = struct.unpack_from("<5I", creation, 20)
+    creation_appearance = store.base_outfit(account)
     original_form = character_form(creation_appearance)
     form = AVATAR_FORMS[body_form - 1] if 1 <= body_form <= len(AVATAR_FORMS) else selected_form(store, account)
     if form not in BODY_ITEMS:
@@ -380,8 +412,7 @@ def body_item(appearance):
 def event_inventory(store, account=1):
     if store.get(account) is None:
         return b"\0"
-    profile = store.profile(account)
-    selected = body_item(profile["appearance"])
+    selected = body_item(store.base_outfit(account))
     connection = store.connection
     with connection:
         connection.execute("CREATE TABLE IF NOT EXISTS character_event_inventory (account INTEGER PRIMARY KEY REFERENCES characters(account), uid INTEGER NOT NULL UNIQUE, item_sn INTEGER NOT NULL, selected INTEGER NOT NULL CHECK(selected = 1))")
@@ -404,7 +435,7 @@ def event_inventory(store, account=1):
 def clothing_inventory(store, account=1):
     if store.get(account) is None:
         return b"\0"
-    appearance = store.profile(account)["appearance"]
+    appearance = store.base_outfit(account)
     catalog = avatar_items()
     for identifier in appearance:
         if str(identifier) not in catalog:
@@ -420,14 +451,10 @@ def clothing_inventory(store, account=1):
     # type=1 (ItemTable). State=1 fills all five equipped slots in 0x00809d15.
     # Los objetos comprados se envian sin equipar (estado 0) tras las cinco prendas puestas.
     bought = store.purchases(account)
-    # Estado 1 = puesto. Sin conjunto guardado se llevan las cinco prendas de creacion; con uno guardado,
-    # las del conjunto. Los objetos de otro genero que el personaje no se envian al inventario.
-    saved = store.equipped(account)
-    form=selected_form(store,account)
+    # Estado 1 = puesto: una prenda por ranura, las mismas que el 14 y el 34 (worn_parts). Los objetos de otro
+    # genero que el personaje no se envian al inventario.
     owned_forms=owned_body_forms(store,account)
-    valid_saved=saved and all((entry:=catalog.get(str(store.item_for_uid(uid,account)),{})).get('part')==part and entry.get('class')==form for uid,part in zip(saved,SLOT_PARTS))
-    worn = set(saved) if valid_saved else {uid for uid, _ in entries}
-    gender = character_gender(appearance)
+    worn = {uid for uid, _ in store.worn_parts(account)}
     # El receptor 0x005e8260 (17) guarda el cuarto u32 (offset +0x12) como indice de clase/cuerpo 1..8,
     # no como cantidad; 0x00488a56->0x004889d8 y 0x0048f8ca rechazan equipar si no coincide con el cuerpo.
     records = [inventory_record(uid,item_sn,selected=int(uid in worn),quantity=item_form_id(item_sn,catalog))
@@ -460,13 +487,13 @@ def character_info(store, requested_name, account=1):
                      0, 0, 0, b"", 0, profile["level"], profile["experience"], b"")
     # Additional optional profile strings and social information remain empty.
     packet[158:178] = creation[:20]
-    # Receiver builds the appearance in order: header52, A, C, B, D, E, F, G.
-    # Slot0=head, slot1=face, slot2=top, slot3=bottom, slot4=shoes; G=whole set.
+    # Receptor 0x005e11d4..0x005e12dc: cuerpo, cabeza (parte 1), cara (parte 0), torso, pantalon, zapatos,
+    # conjunto; mismo orden que 14, 34 y 83.
     # El primer uint32 es el indice de cuerpo (0x0058b9c2 lee [0xd5bf1c + i*4]): 1 chico, 2 chica...
     # Con el numero de cuenta, cualquier cuenta distinta de 1 cerraba el juego al abrir la ficha.
     gender, form = avatar_body(appearance)
     packet[52] = gender  # primer argumento de 0x407a1e (genero); con 0 a una chica le falta la cara
-    struct.pack_into("<7I", packet, 338, form, face, head, top, bottom, shoes, whole)
+    struct.pack_into("<7I", packet, 338, form, head, face, top, bottom, shoes, whole)
     packet[366] = len(accessories)
     if accessories:
         struct.pack_into(f"<{len(accessories)}I", packet, 367, *accessories)
