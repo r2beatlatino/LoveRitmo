@@ -647,7 +647,7 @@ class LobbyTests(ServerTestCase):
         await alice.send(269, b"\x01\x01\x17\x00" + answers)
         await alice.send(269, b"\x02\x02\x12\x1e" + answers)
         await bob.send(270, b"\x01" + struct.pack("<I", self.alice))
-        self.assertEqual(await bob.receive(), (271, b"\x01" + struct.pack("<I", self.alice) + b"\x01\x01\x17" + answers))
+        self.assertEqual(await bob.receive(), (271, b"\x01" + struct.pack("<I", self.alice) + b"\x01\x01\x17" + answers + b"\0"))
         await bob.send(270, b"\x02" + struct.pack("<I", self.alice))
         self.assertEqual(await bob.receive(), (271, b"\x02" + struct.pack("<I", self.alice) + b"\x01\x02\x12\x1e" + answers))
         # Ruptura inmediata: confirmacion, aviso al otro, pareja destruida y nivel 0.
@@ -2271,6 +2271,7 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    @mock.patch("servidor.juego.room_runtime.FIGHT_SEQUENCES", 1)
     async def test_dance_fighter_fights(self):
         # Baile 1:1 (16): eco de saltar la intro, juicio con el total y fin de pelea en cada secuencia. El juicio del
         # juego ocupa 20 bytes (0x008bbd1b); lo demas del modo esta en test_reparacion2_pelea.py.
@@ -3349,14 +3350,14 @@ class RoomTests(LobbyTests):
         alice = await self.enter("alice", "secret1", "Alicia")
         await drain(alice)
         await alice.send(298, bytes((2, 7)))
-        self.assertEqual(await alice.receive(), (299, b"\x00"))          # sin corazones
+        self.assertEqual(await alice.receive(), (299, bytes(7)))          # sin corazones
         profile = self.server.characters.profile(self.alice)
         profile.update(hearts=5)
         self.server.characters.update_profile(profile, self.alice)
         await alice.send(298, bytes((2, 7)))
         self.assertEqual(await alice.receive(), (299, bytes((1, 2, 7)) + struct.pack("<I", 4)))
         await alice.send(211, bytes((1,)) + struct.pack("<I", 1))
-        self.assertEqual(await alice.receive(), (212, b"\x01"))
+        self.assertEqual(await alice.receive(), (212, b"\x01\x00"))
         # Superpoder (1504): sin sala u objeto, 1505 = 0; en la sala, gasta el objeto y la sala ve el efecto (test_bonos.py).
         await alice.send(1504, struct.pack("<I", 244))
         self.assertEqual(await alice.receive(), (1505, b"\x00"))

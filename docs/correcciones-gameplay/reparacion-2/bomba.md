@@ -52,7 +52,8 @@ Una partida real hasta los resultados y la vuelta a la sala. Si volviera a salir
 - **Cliente**: su registro de red dice `<Shutdown>` y el motivo (`PE_BADSIZE`, `PE_BADTYPE`…).
 
 ## El mismo fallo en otros sitios (corregido al integrar)
-Dos respuestas de error, fuera de las partidas, también van con un largo que el cliente rechaza (R registro; efecto I, no
+Tres respuestas, fuera de las partidas, también van con un largo que el cliente rechaza (R registro; efecto I, no
 visto en el juego):
 - **299** (horóscopo sin corazones suficientes): se mandaba 1 byte y exige 7.
 - **212** (compra en la tienda de evento): se mandaba 1 byte y exige 2.
+- **271** (colgante del destino, al leer las respuestas de alguien que sí las guardó): se mandaban 128 bytes y exige 129.

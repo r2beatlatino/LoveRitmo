@@ -21,7 +21,7 @@ dueño (ropa). Ahora el cliente de todas las pruebas (`FakeClient`) rechaza los 
 ## Para la próxima vez
 
 - `client_size` y `client_size_exact` en `servidor/packet_contracts.json`: el largo que admite el juego (R 0x6af5f2). Si
-  el servidor manda otro, anota `packet_size_mismatch`.
+  el servidor manda otro, anota `packet_size_mismatch`. Así salieron también el 299, el 212 y el 271 ([bomba.md](bomba.md)).
 - `LR_DIAGNOSTICO=1`: resumen de cada partida, con lo que quedó sin respuesta o rechazado.
 - Huella del código que corre y número de prendas de la tabla (`build` y `clothes` en el evento `listening`).
   Ver [despliegue/LEEME.md](../../../despliegue/LEEME.md), «Qué código está corriendo».

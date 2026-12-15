@@ -315,7 +315,8 @@ class CoupleStore:
             return (head + b"\0").ljust(129, b"\0")
         saved = bytes(row[0])
         if selector == 1:
-            return head + b"\x01" + saved[1:3] + saved[4:]      # genero, edad, 30 respuestas (128)
+            # genero, edad, 30 respuestas: 128, y el cliente exige 129 exactos (client_size): el ultimo no se usa.
+            return (head + b"\x01" + saved[1:3] + saved[4:]).ljust(129, b"\0")
         return head + b"\x01" + saved[1:4] + saved[4:]          # genero buscado, edad min y max (129)
 
 
