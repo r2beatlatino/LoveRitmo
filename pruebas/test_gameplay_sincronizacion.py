@@ -317,7 +317,13 @@ class BotMomentTests(unittest.TestCase):
     """El f32 de un juicio son los segundos de cancion desde el final de StartDelayTime (0x007f5e42)."""
 
     def session(self, mode):
-        session = room_runtime.RoomSession({}, mode=mode, bot_count=0)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        songs = Path(directory.name) / "songs.json"
+        songs.write_text("[]", encoding="utf-8")
+        # Ni las canciones ni las fichas de bots de fabrica: salen de las tablas del juego, que en la CI no estan.
+        with mock.patch("servidor.juego.bots.validate_settings", lambda value: {"count": 0, "profiles": []}):
+            session = room_runtime.RoomSession({}, mode=mode, bot_count=0, songs_path=songs)
         session.songs = {1: {"BPM": 120.0, "StartDelayTime": 16.0, "Second": 120.0}}
         session.song_id = 1
         session.bots = {1: {"name": "Bot", "level": 1, "accuracy": 100, "appearance": [7, 6, 624, 199, 13]}}

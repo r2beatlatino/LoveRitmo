@@ -29,7 +29,9 @@ class SalaSinRed(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         songs = Path(directory.name) / "songs.json"
         songs.write_text("[]", encoding="utf-8")
-        session = room_runtime.RoomSession({}, mode=mode, bot_count=0, songs_path=songs)
+        # Las fichas de bots de fabrica salen de las tablas del juego, que en la CI no estan.
+        with mock.patch("servidor.juego.bots.validate_settings", lambda value: {"count": 0, "profiles": []}):
+            session = room_runtime.RoomSession({}, mode=mode, bot_count=0, songs_path=songs)
         session.songs = {1: {"BPM": 120.0, "StartDelayTime": 0.0, "Second": 60.0}}
         session.song_id = 1
         for slot in range(1, humans):

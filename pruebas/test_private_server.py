@@ -905,7 +905,7 @@ class RoomTests(LobbyTests):
         self.assertEqual(await drain(bob), [])
         await alice.send(42, b"")
         for client in (alice, bob):
-            self.assertEqual(await drain(client), [(43, b"\x01"), (44, b"")])
+            self.assertEqual(await drain_until(client, lambda seen: any(i == 44 for i, _ in seen)), [(43, b"\x01"), (44, b"")])
         seeds = []
         for client in (alice, bob):
             await client.send(70, b"")
