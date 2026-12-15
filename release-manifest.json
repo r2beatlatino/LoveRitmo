@@ -146,7 +146,7 @@
     "pruebas/test_private_server.py": "b35646e1289fc333035183fb927ac28a00739639e244f202935cc0d5c1fd2573",
     "pruebas/test_ranuras.py": "bf46fea5347e4e62e497dca4448e1c4cf23654dada6fb7329ce76004ddc9a66e",
     "pruebas/test_teclas.py": "ca2cf3045c530eb22b48e2bd94f26fda42a9e9a3857c0174d2975974e07567aa",
-    "pruebas/test_voice_chat.py": "c02d98d408b543da06ce37e0e7bf82d4b3d5dc4c858e209e950f269a39159abc",
+    "pruebas/test_voice_chat.py": "47a3ad307021657e2bdf037359f8826c337abc0fe3c96a5a6dcab5306b5764bf",
     "requirements.txt": "ac19cd45d9dbb7d2e01ceb794be93616a9a12e6443c34003f500816f452ba913",
     "server.example.json": "17436f655aff54e6edb6324ff338df44eaab2286ea060aac900a258317cd213b",
     "servidor/__init__.py": "440eafe4bfffc2994f62d16adc6246dc2fc859736e9aab21c83acb6f12d4f914",

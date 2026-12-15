@@ -5,12 +5,20 @@ import math
 import socket
 import struct
 import sys
+import types
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# rooms -> progression lee data/levels.json, que no esta en un clon limpio (igual que test_private_server).
+if "servidor.juego.progression" not in sys.modules:
+    stub = types.ModuleType("servidor.juego.progression")
+    stub.LEVEL_XP = {level: level * 100 for level in range(1, 100)}
+    stub.experience_for_level = lambda level, experience: max(experience, 0)
+    sys.modules["servidor.juego.progression"] = stub
 
 from servidor.comun.voice_protocol import (
     FLAG_MIC_ON,
