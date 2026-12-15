@@ -79,6 +79,9 @@ PAIR_TEAMS = (1, 2, 3, 4)
 # Medidor de corazon de cada pareja (0..100): puntos por juicio del 147. El cliente no trae la tabla
 # (la calculaba el servidor original): propuesta, ajustable. Al llegar a 100 la pareja gana un corazon.
 GAUGE_POINTS = {4: 3, 3: 2, 2: 1}
+# Escenario amistoso (9): la estrella de cada pareja se dibuja con medidor / 100 (0x007616dd). Se llena con 6 WOW de
+# la pareja (regla pedida); los demas juicios la dejan igual. Llena, da el tiempo de amistad y vuelve a empezar.
+FRIENDSHIP_WOWS = 6
 # Parejas al ataque (15) y Salta salta (19) envian 186 y esperan un 187 con la pareja junta: el corazon de la
 # pareja (15) y el salto sincronizado (19) solo salen si los dos van en el mismo 187.
 # Cada cuanto mira la sala si hay jugadas que ya esperaron bastante.
@@ -536,7 +539,11 @@ class RoomSession:
         pairs = b""
         if state is not None:
             points = min(0xffffffff, sum(self.scores.get(s, 0) for s in self.pair_members(team)))
-            state["gauge"] = min(100, state["gauge"] + GAUGE_POINTS.get(judge, 0))
+            if self.mode == 9:
+                state["wows"] += judge == 4
+                state["gauge"] = min(100, round(100 * state["wows"] / FRIENDSHIP_WOWS))
+            else:
+                state["gauge"] = min(100, state["gauge"] + GAUGE_POINTS.get(judge, 0))
             # Con 100 el cliente lanza el baile del corazon o el tiempo de amistad; despues vuelve a empezar.
             pairs = struct.pack("<BIHh", team, points, state["gauge"], min(state["hearts"], 0x7fff))
             if state["gauge"] >= 100:

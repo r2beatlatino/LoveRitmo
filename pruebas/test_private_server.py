@@ -1023,7 +1023,7 @@ class RoomTests(LobbyTests):
         await self.couple_note_zero(3, gauge=3)
 
     async def test_best_friend_rejects_note_zero(self):
-        await self.couple_note_zero(9, gauge=3)   # 1 de los 6 WOW que llenan la estrella
+        await self.couple_note_zero(9, gauge=17)   # 1 de los 6 WOW que llenan la estrella
 
     async def test_couple_judgement_only_in_its_modes(self):
         # Solo las fabricas de los modos 3 y 9 registran el 148: en otro modo el 147 no suma ni se reenvia.

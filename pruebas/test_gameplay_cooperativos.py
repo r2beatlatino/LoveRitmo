@@ -472,6 +472,48 @@ class JumpTests(ClockTestCase):
         self.assertEqual(rewards.song_rewards(50, 1, 2, 19), rewards.song_rewards(5000, 1, 2))
 
 
+class FriendshipTests(SessionTestCase):
+    """Escenario amistoso (9): 6 WOW de la pareja llenan la estrella."""
+
+    def note(self, session, slot, note, judge):
+        body = session.couple_judgement(slot, struct.pack("<HIHBf", note, 10, 2, judge, 2.0 + note))
+        self.assertEqual(body[2], 1)
+        team, points, gauge, hearts = struct.unpack_from("<BIHh", body, 3)
+        return gauge, hearts
+
+    def test_six_wows_fill_the_star(self):
+        session = self.session(9, 2, pairs_of(2))
+        steps = [self.note(session, n % 2, 1 + n // 2, WOW) for n in range(13)]
+        self.assertEqual([gauge for gauge, _ in steps], [17, 33, 50, 67, 83, 100] * 2 + [17])
+        self.assertEqual([hearts for _, hearts in steps], [0] * 6 + [1] * 6 + [2])   # el cliente suma al ver 100
+
+    def test_other_judgements_keep_the_star(self):
+        session = self.session(9, 2, pairs_of(2))
+        self.note(session, 0, 1, WOW)
+        for note, judge in enumerate((BIEN, NORMAL, MAL, UY, 255), 2):
+            self.assertEqual(self.note(session, 0, note, judge)[0], 17)
+        self.assertEqual(self.note(session, 1, 2, WOW)[0], 33)
+
+    def test_repeated_wow_counts_once(self):
+        session = self.session(9, 2, pairs_of(2))
+        self.note(session, 0, 1, WOW)
+        self.assertEqual(self.note(session, 0, 1, WOW)[0], 17)
+        self.assertEqual(session.scores[0], 10)
+
+    def test_each_pair_has_its_star_and_it_restarts(self):
+        session = self.session(9, 4, pairs_of(4))
+        for n in range(1, 4):
+            self.note(session, 0, n, WOW)
+        self.assertEqual(self.note(session, 2, 1, WOW)[0], 17)
+        session.finish()
+        session.start()
+        self.assertEqual(self.note(session, 0, 1, WOW)[0], 17)
+
+    def test_the_party_of_couples_keeps_its_meter(self):
+        session = self.session(3, 2, pairs_of(2))
+        self.assertEqual(self.note(session, 0, 1, WOW)[0], 3)
+
+
 class CooperativeRoomTests(base.RoomTests):
     """Extremo a extremo, con clientes simulados."""
 
