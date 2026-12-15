@@ -154,6 +154,9 @@ En la plataforma, el servidor corre en un contenedor Linux armado con `despliegu
   | `LR_BEAT_MIN`, `LR_BEAT_MAX` (Beat por cada WOW en la Hora Beat de Mucho Beat, al azar entre los dos; por defecto 10 y 29) | `beat_reward_min`, `beat_reward_max` |
   | `LR_BONO_SUPERPODER` (% que da un superpoder, 100) | `power_percent` |
   | `LR_BONO_TOPE_EXP`, `LR_BONO_TOPE_BEAT` (tope de la suma de bonos, 300 y 150; ver [BONOS.md](BONOS.md)) | `exp_bonus_cap`, `beat_bonus_cap` |
+  | `LR_PUNTOS` (aumento de la puntuación en %, 150) y `LR_PUNTOS_MODO` (por modo: `17:120,30:90`); ver «Puntuación» | `score_percent`, `score_mode_percent` |
+  | `LR_PUNTOS_COMBO`, `LR_PUNTOS_LOCURA`, `LR_PUNTOS_BONO` (%, 100) | `score_combo_percent`, `score_fever_percent`, `score_bonus_percent` |
+  | `LR_PUNTOS_JUICIO` (puntos extra por frase: WOW, BIEN, NORMAL, MAL y UY; `0,0,0,0,0`) | `score_judge_points` |
 
 - **Panel del Coordinador y GM**: la puerta interna `/interno/panel` («contrato1») para gestionar jugadores (buscar, ficha, monedas, nivel, apodo, avisar, echar, borrar) y poner bots en una sala; los GM (asignados en el panel del Coordinador) ponen bots con `.bots` en el chat. Todo en [PANEL.md](PANEL.md).
 
@@ -163,6 +166,27 @@ En la plataforma, el servidor corre en un contenedor Linux armado con `despliegu
 - **IP real**: el ticket queda atado a la IP de quien canjea. Detrás de un proxy, la IP sale de `CF-Connecting-IP` o de la primera de `X-Forwarded-For`, pero solo si la conexión viene de una IP de `trusted_proxies`; si no, esas cabeceras se ignoran. Con esa IP se cuentan también el freno de 10 peticiones por minuto y los bloqueos.
 - **Música**: en `mode public` o con `LR_ENTORNO` el servidor no abre el 16180 aunque haya `MediaPath`; cada jugador usa el de su PC.
 - **Apagado**: en Linux, SIGTERM o SIGINT cierran las conexiones, guardan y hacen la copia «cierre». En Windows, Ctrl+C hace lo mismo.
+
+## Puntuación
+
+Los puntos de cada nota los calcula el cliente y el servidor los suma y devuelve el total. `servidor/juego/scoring.py` aumenta ese total con una sola configuración para todos los modos; la aplica `RoomSession.add_score` (y `add_bot_score` para los bots, con la misma escala). Todo va en % enteros y 100 es «sin cambio».
+
+Lo que ya trae el cliente: flecha correcta 1000 (2000 en locura); espacio de fin de frase 4000, 3000, 2000, 1000 o 0 según el tiempo (el doble en locura); bono de combo por acierto `(2000 × combo − 2000) / (combo + 50)`; y, en Sin parar (17), ×1, ×2 o ×3 por ronda. El servidor pone el ×3 de Sin parar de locura (18).
+
+| Opción | Qué hace | Por defecto |
+|---|---|---|
+| `score_percent` | Multiplicador de todos los modos | 150 |
+| `score_mode_percent` | Multiplicador de cada modo, encima del anterior: `{"17": 120}` | `{}` |
+| `score_judge_points` | Puntos extra por frase, según su juicio (WOW, BIEN, NORMAL, MAL, UY). No cambia los 1000..4000 del cliente: se suma a ellos | `[0, 0, 0, 0, 0]` |
+| `score_combo_percent` | Frases a partir de la 5.ª seguida con NORMAL o mejor. El bono de combo del cliente ya viene sumado: esto es aparte | 100 |
+| `score_fever_percent` | Frases en locura, en los modos que informan de ella (72 y 134). El ×2 del cliente ya viene sumado | 100 |
+| `score_bonus_percent` | Puntos de bonus sin juicio (74) | 100 |
+
+Ejemplos con 150 %: una frase de 10.547 puntos (6 flechas con su bono de combo y espacio perfecto) → 15.820; un total de 100.000 → 150.000.
+
+- **No suben**: la Exp, el Beat y las gemas, ni el daño al jefe del 30. Salen de los puntos sin aumentar (`RoomSession.base_score`).
+- **Son iguales** el marcador, los resultados (81) y lo guardado en `match_results`: los tres llevan el total aumentado. El tope es el de un u32.
+- **Límite del cliente**: en los modos 1, 4, 5, 6, 13, 17, 20, 23, 27, 29 y 30 el contador grande del propio jugador lo escribe el juego con su cuenta local, sin el aumento. La lista de puestos y los resultados sí lo llevan. Con `score_mode_percent` se puede dejar un modo sin aumento.
 
 ## Seguridad: leer antes de abrir a Internet
 

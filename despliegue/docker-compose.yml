@@ -44,6 +44,13 @@ services:
       LR_BONO_SUPERPODER: ${LR_BONO_SUPERPODER:-}
       LR_BONO_TOPE_EXP: ${LR_BONO_TOPE_EXP:-}
       LR_BONO_TOPE_BEAT: ${LR_BONO_TOPE_BEAT:-}
+      # puntuación en % (documentacion/SERVIDOR.md, «Puntuación»; vacías = 150 para todos y sin cambio el resto)
+      LR_PUNTOS: ${LR_PUNTOS:-}
+      LR_PUNTOS_MODO: ${LR_PUNTOS_MODO:-}
+      LR_PUNTOS_COMBO: ${LR_PUNTOS_COMBO:-}
+      LR_PUNTOS_LOCURA: ${LR_PUNTOS_LOCURA:-}
+      LR_PUNTOS_BONO: ${LR_PUNTOS_BONO:-}
+      LR_PUNTOS_JUICIO: ${LR_PUNTOS_JUICIO:-}
     ports:
       # login y juego: abiertos (el juego anuncia LR_IP_PUBLICA con estos mismos números)
       - "${LR_PUERTO_LOGIN:-16101}:${LR_PUERTO_LOGIN:-16101}"

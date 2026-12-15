@@ -78,6 +78,14 @@ DEFAULTS = {
     "power_percent": 100,
     "exp_bonus_cap": 300,
     "beat_bonus_cap": 150,
+    # Aumento de la puntuacion (servidor/juego/scoring.py, documentacion/SERVIDOR.md, «Puntuación»), en % (100 = sin cambio). La
+    # Exp, el Beat y el daño al jefe salen siempre de los puntos sin aumentar.
+    "score_percent": 150,               # todos los modos
+    "score_mode_percent": {},           # ademas, por modo: {"17": 120}
+    "score_combo_percent": 100,         # frases dentro de una racha (el bono de combo del cliente ya viene sumado)
+    "score_fever_percent": 100,         # frases en locura (el x2 del cliente ya viene sumado)
+    "score_bonus_percent": 100,         # puntos de bonus sin juicio (74)
+    "score_judge_points": [0, 0, 0, 0, 0],  # puntos extra por frase: WOW, BIEN, NORMAL, MAL y UY
 }
 
 # Variable de entorno -> (opcion, tipo). LR_CLAVE_PUBLICA gana a R2_CUENTAS_CLAVE_PUBLICA (el
@@ -108,6 +116,12 @@ ENVIRONMENT = (
     ("LR_BONO_SUPERPODER", "power_percent", int),
     ("LR_BONO_TOPE_EXP", "exp_bonus_cap", int),
     ("LR_BONO_TOPE_BEAT", "beat_bonus_cap", int),
+    ("LR_PUNTOS", "score_percent", int),
+    ("LR_PUNTOS_MODO", "score_mode_percent", list),
+    ("LR_PUNTOS_COMBO", "score_combo_percent", int),
+    ("LR_PUNTOS_LOCURA", "score_fever_percent", int),
+    ("LR_PUNTOS_BONO", "score_bonus_percent", int),
+    ("LR_PUNTOS_JUICIO", "score_judge_points", list),
 )
 ENVIRONMENTS = ("", "prod", "prueba")
 # Audiencia del pase (aud) cuando no se elige con LR_PASE_JUEGO o enenos_game.
@@ -262,6 +276,9 @@ def validate(raw, environ=None):
     _integer(config["power_percent"], "power_percent (LR_BONO_SUPERPODER)", 0, 1000)
     _integer(config["exp_bonus_cap"], "exp_bonus_cap (LR_BONO_TOPE_EXP)", 0, 1000)
     _integer(config["beat_bonus_cap"], "beat_bonus_cap (LR_BONO_TOPE_BEAT)", 0, 1000)
+    from servidor.juego import scoring
+    points = scoring.from_config(config)
+    config["score_mode_percent"], config["score_judge_points"] = points.mode_percent, points.judge_points
     if config["beat_reward_min"] > config["beat_reward_max"]:
         raise ValueError("beat_reward_min (LR_BEAT_MIN) no puede ser mayor que beat_reward_max (LR_BEAT_MAX)")
     for field in ("allow_registration", "capture_login_layout"):

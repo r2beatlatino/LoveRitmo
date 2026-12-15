@@ -48,7 +48,8 @@ class Clock:
 
 
 def public_config(**overrides):
-    return server_config.validate({"mode": "public", "bind_address": "127.0.0.1", "public_address": "198.51.100.20", **overrides})
+    # Puntos sin aumento: estas pruebas miran los paquetes de cada modo (el aumento, en test_gameplay_motor).
+    return server_config.validate({"score_percent": 100, "mode": "public", "bind_address": "127.0.0.1", "public_address": "198.51.100.20", **overrides})
 
 
 class AccountTests(unittest.TestCase):
