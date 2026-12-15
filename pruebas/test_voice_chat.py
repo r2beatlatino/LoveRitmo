@@ -332,6 +332,7 @@ class VoiceRelayRoomGatingTests(unittest.TestCase):
 
 
 class VoiceOverlayUiTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "el motor de audio usa winmm y kernel32")
     def test_microphone_starts_closed(self):
         # El jugador abre el microfono con el boton: no se manda su voz a la sala sin pedirlo.
         from cliente.voice_overlay import VoiceAudioEngine

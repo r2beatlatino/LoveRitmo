@@ -226,7 +226,8 @@ class _GdiplusStartupInput(ctypes.Structure):
     ]
 
 
-_WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+# El overlay solo corre en Windows; en Linux (la CI) el modulo se importa igual para probar su geometria.
+_WNDPROC = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
 
 
 class _WNDCLASSEXW(ctypes.Structure):

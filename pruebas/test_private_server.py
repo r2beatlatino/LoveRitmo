@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import json
 import os
+import random
 import struct
 import sys
 import tempfile
@@ -1339,6 +1340,8 @@ class RoomTests(LobbyTests):
         # Prueba aislada del generador: 10 000 eventos, siempre en [10, 29], aparecen los 20 valores, y ninguno
         # se aleja de la media esperada (500 por valor) mas de lo razonable para una uniforme.
         session = self.mucho_beat_session()
+        # Semilla fija: sin ella, la prueba de chi cuadrado a p = 0.001 falla por azar 1 de cada 1000 veces.
+        session.rng = random.Random(20261214)
         counts = {}
         for _ in range(10000):
             gained = session.bpp_add_beat(0, 4, 1)
@@ -3782,7 +3785,9 @@ class CreationAndShopTests(unittest.TestCase):
                                      (3000100, 1, 15, 12, 4, 0, 0, 0, "regalo", 1))
         coupons = lambda: store.connection.execute("SELECT uid FROM character_shop_items WHERE item_type=15").fetchall()
         request = shop.REQUEST.pack(2, 7, 50, 1, 15, 3000100)
-        with mock.patch.object(avatar_inventory, "owned_body_forms", lambda *_args: {"Form_00_Male"}):
+        # Sin las tablas del juego (la CI) no hay ropa basica por cuerpo: la ropa inicial no cuenta aqui.
+        with mock.patch.object(avatar_inventory, "owned_body_forms", lambda *_args: {"Form_00_Male"}), \
+                mock.patch.object(avatar_inventory, "body_starter_items", lambda *_args: []):
             _reply, detail = shop.buy(store, prices, request, 1)
             self.assertEqual(detail["result"], "saldo_insuficiente")
             self.assertEqual(coupons(), [(3000100,)])
