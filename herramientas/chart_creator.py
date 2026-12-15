@@ -912,12 +912,26 @@ def extract_ogg_from_overlay_song(ctx: dict, song_id: int) -> bytes:
     return bf.decrypt(header) + bf.decrypt(raw[:768]) + raw[768:]
 
 
-def _backup_musictable(server_root: Path, spak_path: Path) -> None:
-    bdir = server_root / "backups" / "charts"
-    bdir.mkdir(parents=True, exist_ok=True)
-    orig = bdir / "musictable.slk.spak.orig"
-    if not orig.is_file() and spak_path.is_file():
-        shutil.copy2(spak_path, orig)
+def _table_files(ctx: dict) -> list[Path]:
+    """Tablas, catalogo y canciones que puede reescribir un guardado (para la copia de seguridad)."""
+    overlay: Path = ctx["overlay"]
+    tables_dir = ctx["server_root"] / "evidence" / "tables"
+    return [
+        overlay / "PARAM" / "musictable.slk.spak",
+        overlay / "PARAM" / "soundhashtable.slk.spak",
+        tables_dir / "musictable.slk",
+        tables_dir / "soundhashtable.slk",
+        overlay / "soundhashtable.reconstructed.slk",
+        overlay / "soundhashtable.plana.slk",
+        ctx["catalog_path"],
+        ctx["settings_path"],
+        ctx["songs_path"],
+    ]
+
+
+def _backup_before_save(ctx: dict, extra: list[Path] = ()) -> Path | None:
+    """Copia con fecha de todo lo que va a escribir un guardado, en backups/charts/<fecha>/."""
+    return mp.backup_files(ctx["server_root"], [*_table_files(ctx), *extra], "charts", ctx["overlay"])
 
 
 # Columnas que el creador no muestra: (clave en meta, valor para una cancion nueva).
@@ -1090,11 +1104,22 @@ def save_chart_to_overlay(
     orig_row = next((r for r in rows[1:] if r.get(1, "").isdecimal() and int(r[1]) == sid), None)
     row_dict = build_song_row_dict(hdr, meta, bars, base_row=orig_row)
 
-    _backup_musictable(server_root, mt_spak)
-
     if orig_row is None:
         if ogg_bytes is None:
             raise ValueError("Para agregar una cancion nueva hace falta el audio OGG.")
+        # music_porter solo reescribe un .snb existente al reparar una cancion con el mismo titulo,
+        # artista y dificultad: se copian esos audios junto con las tablas.
+        col_by_name = {label: col for col, label in hdr.items()}
+        key_cols = [col_by_name.get(c, d) for c, d in (("Title", 2), ("Singer", 3), ("Difficulty", 4))]
+        same_song = [str(row_dict.get(c, "")).strip().casefold() for c in key_cols]
+        bkg = ctx["overlay"] / "Sound" / "BKG"
+        snb_names = {str(row_dict.get(col_by_name.get("Filename", 6), "")).strip()}
+        snb_names |= {
+            str(r.get(col_by_name.get("Filename", 6), "")).strip()
+            for r in rows[1:]
+            if [str(r.get(c, "")).strip().casefold() for c in key_cols] == same_song
+        }
+        backup = _backup_before_save(ctx, [bkg / f"{n}.snb" for n in snb_names if mp.AUDIO_NAME.fullmatch(n)])
         res = mp._apply_ogg_songs_to_overlay(
             ctx,
             [(hdr, row_dict, ogg_bytes, "chart_creator")],
@@ -1106,11 +1131,15 @@ def save_chart_to_overlay(
         item = res[0] if res else {}
         status = item.get("status", "")
         mode = {"imported": "created"}.get(status, status or "not_saved")
+        if status not in ("imported", "repaired") and backup is not None:
+            shutil.rmtree(backup, ignore_errors=True)  # no se escribio nada
+            backup = None
         filename = item.get("filename")
         return {
             "mode": mode,
             "id": int(item.get("id", sid)),
             "filename": Path(filename).stem if filename else None,
+            "backup": str(backup) if backup else None,
             "result": res,
         }
 
@@ -1171,7 +1200,8 @@ def save_chart_to_overlay(
             "Carga el audio o deja el nombre original."
         )
 
-    # Todo preparado y validado: primero el audio y sus tablas, la musictable al final.
+    # Todo preparado y validado: copia de seguridad, luego el audio y sus tablas, la musictable al final.
+    backup = _backup_before_save(ctx, [audio["snb_path"]] if audio is not None else [])
     tables_dir = server_root / "evidence" / "tables"
     if audio is not None:
         mp.write_atomic(audio["snb_path"], audio["snb_bytes"])
@@ -1195,7 +1225,7 @@ def save_chart_to_overlay(
     mp.write_atomic(mt_spak, encoded_spak)
 
     log(f"Chart actualizado en musictable ID {sid}: {meta['title']} ({len(bars)} bloques)")
-    return {"mode": "updated", "id": sid, "filename": new_fn, "bars": len(bars)}
+    return {"mode": "updated", "id": sid, "filename": new_fn, "bars": len(bars), "backup": str(backup) if backup else None}
 
 
 def export_chart_zip(

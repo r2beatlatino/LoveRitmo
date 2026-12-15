@@ -255,5 +255,40 @@ class ChartCreateStatusTests(SyntheticServerTest):
         self.assertIn(5001, read_rows(overlay))
 
 
+class ChartBackupTests(SyntheticServerTest):
+    """Hallazgo 5: cada guardado deja una copia con fecha de todo lo que reescribe, no solo la primera musictable."""
+
+    def test_every_save_backs_up_every_file_it_writes(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "Tema A", "tema_a")])
+        mt = overlay / "PARAM/musictable.slk.spak"
+        first_mt = mt.read_bytes()
+        first_snb = (overlay / "Sound/BKG/tema_a.snb").read_bytes()
+        first_catalog = (root / "data/music-catalog.json").read_bytes()
+        res1 = cc.save_chart_to_overlay(root, chart_meta(3001, "Tema A", "tema_a"), BARS, OGG)
+        second_mt = mt.read_bytes()
+        res2 = cc.save_chart_to_overlay(root, chart_meta(3001, "Tema A", "tema_a", bpm=150), BARS)
+
+        b1, b2 = Path(res1["backup"]), Path(res2["backup"])
+        self.assertNotEqual(b1, b2)
+        self.assertEqual(b1.parent, (root / "backups/charts").resolve())
+        self.assertEqual((b1 / "overlay/PARAM/musictable.slk.spak").read_bytes(), first_mt)
+        self.assertEqual((b1 / "overlay/Sound/BKG/tema_a.snb").read_bytes(), first_snb)
+        self.assertEqual((b1 / "data/music-catalog.json").read_bytes(), first_catalog)
+        for rel in ("overlay/PARAM/soundhashtable.slk.spak", "evidence/songs.json", "local_settings.json"):
+            self.assertTrue((b1 / rel).is_file(), rel)
+        self.assertEqual((b2 / "overlay/PARAM/musictable.slk.spak").read_bytes(), second_mt)
+
+    def test_new_song_backup_and_no_leftover_when_nothing_is_written(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "Tema A", "tema_a")])
+        before = (overlay / "PARAM/musictable.slk.spak").read_bytes()
+        created = cc.save_chart_to_overlay(root, chart_meta(5001, "Tema Nuevo", "tema_nuevo"), BARS, OGG)
+        self.assertEqual((Path(created["backup"]) / "overlay/PARAM/musictable.slk.spak").read_bytes(), before)
+        skipped = cc.save_chart_to_overlay(root, chart_meta(5002, "Tema A", "tema_a_bis"), BARS, OGG)
+        self.assertIsNone(skipped["backup"])
+        self.assertEqual(len(list((root / "backups/charts").iterdir())), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
