@@ -151,7 +151,8 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - Pareja asignada al azar entre personajes sin pareja (292/293).
 - Medidor con puntos por partida jugada en la misma sala, y premio por correo: oro en los niveles 1 a 4 y, en el 5, el accesorio FootHold elegido (chico o chica), por un mes.
 - **Extras de boda** (solo casados): historia de amor e historia de boda con sus recompensas (EXP de boda y objetos por correo), nivel de boda que mejora el anillo (1 a 12) y «Recuerdo infinito» (un objeto deja de caducar). El árbol del amor contesta, pero no se puede jugar: no hay agua del amor.
-- **Horóscopo** del diario (298 → 299) por 1 corazón, **emoción especial** en la sala de espera (1504 → 1505) y la tienda de eventos contesta sin colgarse (211 → 212).
+- **Horóscopo** del diario (298 → 299) por 1 corazón y la tienda de eventos contesta sin colgarse (211 → 212).
+- **Dobladores y superpoderes**: «Dobla tu EXP» y «Dobla tus Beats» dan el doble durante 100 canciones, y los superpoderes (1504 → 1505) suben el premio de toda la sala por una canción. Detalle en [BONOS.md](BONOS.md).
 - **Ranking** (231–236, 285/286): nivel, popular (por amigos), pareja y boda, con páginas y búsqueda por nombre. También Fam (por puntos) y guerra de Fam. **Semana pasada:** foto semanal de todos los tableros, que también da el puesto anterior de cada uno.
 
 ## 9. Fam

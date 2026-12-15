@@ -198,7 +198,7 @@ class Room:
     def info_packet(self):
         # El uint32 de SC_SEND_ROOMINFO es el numero de sala (el cliente lo compara con 301/302).
         return 39, encode_room_info(self.id, self.session.room_name, self.session.room_mode,
-                                    self.session.password, self.session.theme_id)
+                                    self.session.password, self.session.theme_id, map_id=self.session.power_sn)
 
     def occupied(self):
         return set(self.session.occupied()) | set(self.seats)
@@ -324,7 +324,8 @@ class Room:
                 icons[slot] = ICON_GIRL
         name = bytes(self.session.room_name).split(b"\0", 1)[0][:19]
         return struct.pack("<IBB20sBIBB24sIIII", self.id, int(bool(self.session.started)), int(self.has_password()),
-                           name, self.session.room_mode, self.session.theme_id, len(occupied), self.open_count(), bytes(icons), 0, 0, 0, 0)
+                           name, self.session.room_mode, self.session.theme_id, len(occupied), self.open_count(), bytes(icons),
+                           self.session.power_sn, 0, 0, 0)   # SN del superpoder: su icono en la lista (0x00516c92)
 
     # --- entrar y salir ---------------------------------------------------------------------------
     def join(self, seat, password=bytes(CREATE_ROOM_PASSWORD_SIZE)):
@@ -944,6 +945,7 @@ class RoomRegistry:
         room.on_title_award = self.on_title_award
         room.resolve_theme = self.resolve_theme
         room.wallet = self.wallet
+        session.bonuses = getattr(self.wallet, "bonuses", None)
         room.start_lucky()
         self.rooms[room_id] = room
         return room

@@ -40,6 +40,10 @@ services:
       # Mucho Beat: Beat por cada WOW en Hora Beat, al azar entre los dos (vacías = 10 y 29)
       LR_BEAT_MIN: ${LR_BEAT_MIN:-}
       LR_BEAT_MAX: ${LR_BEAT_MAX:-}
+      # bonos (documentacion/BONOS.md): % de un superpoder y topes de EXP y Beat (vacías = 100, 300 y 150)
+      LR_BONO_SUPERPODER: ${LR_BONO_SUPERPODER:-}
+      LR_BONO_TOPE_EXP: ${LR_BONO_TOPE_EXP:-}
+      LR_BONO_TOPE_BEAT: ${LR_BONO_TOPE_BEAT:-}
     ports:
       # login y juego: abiertos (el juego anuncia LR_IP_PUBLICA con estos mismos números)
       - "${LR_PUERTO_LOGIN:-16101}:${LR_PUERTO_LOGIN:-16101}"

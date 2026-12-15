@@ -2,7 +2,7 @@
 
 Notación: **R** = leído en el desensamblado (con dirección); **I** = inferido.
 Todos los cuerpos van tras la cabecera de 0xd bytes, en little endian. «sel» = primer byte de 272/273.
-Implementado en `servidor/juego/wedding.py` (extras de boda, tablas en `wedding_tables.json`) y `servidor/main.py` (298, 1504, 211); 2083 en `servidor/juego/fam.py`. La caja aleatoria y la combinación quedan pendientes: el juego no trae qué dan.
+Implementado en `servidor/juego/wedding.py` (extras de boda, tablas en `wedding_tables.json`) y `servidor/main.py` (298, 211) y `servidor/juego/bonuses.py` (1504); 2083 en `servidor/juego/fam.py`. La caja aleatoria y la combinación quedan pendientes: el juego no trae qué dan.
 Envío: 0x40150f sobre [0xd58d40]. Las cadenas de texto se buscan en [0xd5c6c4] (systemmsg, clave N = fila SN N).
 
 ## A1. 208–224: evento de tienda, palabras y cupones
@@ -52,14 +52,16 @@ Envío: 0x40150f sobre [0xd58d40]. Las cadenas de texto se buscan en [0xd5c6c4] 
 - **Sin respuesta:** el popup no avanza; no hay cuelgue (I).
 - **Servidor mínimo:** restar N corazones (I) y responder `[1][sangre][signo][corazones restantes]`; si no alcanzan, `[0]`.
 
-## A3. 1504/1505: no es la caja aleatoria, sino la emoción especial por SN
+## A3. 1504/1505: el superpoder de la sala de espera (no es la caja aleatoria ni una emoción)
 
 - R **1504** CS_REQ_SNEMOTION: `[u32 SN]`, enviado desde CGameStage_WaitingRoom_Renew::OnWaitingRoomSpecialItemStart_Open (0x53836c; envío en 0x5384d5).
   - SN viene de SpecialtemInfo.slk ([0xd5c798]).
 - R **1505** (0x544fea): `[u8 res]`.
   - res≠1 → mensaje de chat SUPERNATURAL_NOUSEITEM.
-  - res=1 → `[u32 idx usuario][u32 SN][u32 ?]` → notificación 0xd3f304 → 0x579173 reproduce el efecto sobre ese jugador.
-- **Servidor mínimo:** comprobar que el usuario tiene el objeto, gastarlo y difundir 1505 `[1][userindex][SN][0]` a toda la sala (I).
+  - res=1 → `[u32 idx usuario][u32 SN][u32 ?]` → notificación 0xd3f304 → 0x579173 reproduce el efecto sobre ese jugador y guarda el tipo del superpoder para toda la sala ([0xd5cae4]+0xfa, 0x5791c5).
+  - R: 0x5791bc lee la ficha de SpecialtemInfo **sin comprobar nulo**: un SN que no esté en esa tabla cierra el cliente de toda la sala.
+- R: el nombre SNEMOTION engaña. La tabla SpecialtemInfo solo tiene superpoderes (244–246, 255–261, 351–353, 363–365 y 380).
+- El uso, el apagado y los resultados están en [documentacion/BONOS.md](../../documentacion/BONOS.md).
 
 ### Caja aleatoria real (184/185 y 1500)
 
@@ -211,6 +213,6 @@ Recordatorio de 273/5 (spec_couple3): byte 34 nivel de boda, 35 EXP, 40 índice 
 ## C. Ids que NO existen (o no son lo que parecen) en el cliente
 
 - Sin envío: 213, 214, 215, 217, 219, 221, 223. Sin receptor: 218, 222, 224, 1501. Stub: 216.
-- 357 es un SN de objeto, no un paquete. 1504 es la emoción por SN, no la caja aleatoria; la caja usa 184/185 + 1500.
+- 357 es un SN de objeto, no un paquete. 1504 es el superpoder de la sala, no la caja aleatoria; la caja usa 184/185 + 1500.
 - No hay paquete de nivel de boda ni de mejora de anillo. 273/0x74 no tiene receptor (ya conocido).
 - 139 también está registrado en CGameStage_Event (0x4fb384); no se ha analizado.

@@ -125,6 +125,7 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
     attend_box = random_boxes.is_attend_box(sn)
     shop_box = random_boxes.is_shop_box(sn)
     is_randbox = xmas or package or attend_box or shop_box
+    # Los dobladores se gastan solos al terminar cada cancion y los superpoderes se usan con 1504 (bonuses.py).
     failed = [(SC_SEND_USEITEM, struct.pack('<IB', sn, 0))]
     if hearts is None and title_action is None and not is_randbox:
         return failed, dict(item_sn=sn, result='uso_pendiente')

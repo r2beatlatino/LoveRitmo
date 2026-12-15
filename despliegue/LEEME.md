@@ -50,6 +50,8 @@ curl http://127.0.0.1:16103/salud
 | `R2_CUENTAS_URL` (alias `LR_PERMISOS_URL`) | `permisos_url` | URL **interna** del servicio de cuentas del Coordinador (red de Docker; en el compose del Coordinador, `http://cuentas:48195`): quién es GM en el chat (`.bots`) se asigna en el panel y el servidor le pregunta ahí (`GET …/cuentas/interno/permisos/<Eñeños ID>?juego=…`, con la ficha) |
 | `LR_GM_ENENOS` | `gm_enenos` | **solo respaldo del laboratorio local sin Coordinador** (con `R2_CUENTAS_URL` no se usa): Eñeños ID de los GM, separados por coma. Vacío = nadie |
 | `LR_BEAT_MIN`, `LR_BEAT_MAX` | `beat_reward_min`, `beat_reward_max` | Mucho Beat: Beat por cada WOW en Hora Beat, al azar entre los dos (ambos incluidos). Vacías = 10 y 29 |
+| `LR_BONO_SUPERPODER` | `power_percent` | % de EXP, Beat o EXP de pareja que da un superpoder durante una canción. Vacía = 100 |
+| `LR_BONO_TOPE_EXP`, `LR_BONO_TOPE_BEAT` | `exp_bonus_cap`, `beat_bonus_cap` | Tope de la suma de porcentajes de bono; los dobladores van después. Vacías = 300 y 150 |
 
 ## Afuera
 

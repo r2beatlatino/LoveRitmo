@@ -51,6 +51,7 @@ plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también
 | **Música**: formato, llaves, importar, recuperar, publicar | [documentacion/MUSICA.md](documentacion/MUSICA.md) → [documentacion/LLAVES_MUSICA.md](documentacion/LLAVES_MUSICA.md), [documentacion/MUSICA_SIN_LLAVES.md](documentacion/MUSICA_SIN_LLAVES.md) |
 | Cualquier resolución y proporción (parche) | [documentacion/PANTALLA_LIBRE.md](documentacion/PANTALLA_LIBRE.md) |
 | Teclas de juego elegidas, como WASD (parche) | [documentacion/TECLAS.md](documentacion/TECLAS.md) |
+| Bonos: dobladores, superpoderes, topes y lo que falta | [documentacion/BONOS.md](documentacion/BONOS.md) |
 | Panel del Coordinador, GM y `.bots` | [documentacion/PANEL.md](documentacion/PANEL.md) |
 | Lo hecho / lo que falta / lo que falta probar | [documentacion/HECHO.md](documentacion/HECHO.md), [documentacion/PENDIENTES.md](documentacion/PENDIENTES.md), [documentacion/PROBAR.md](documentacion/PROBAR.md) |
 | Testers | [documentacion/GUIA_TESTERS.md](documentacion/GUIA_TESTERS.md) |

@@ -13,6 +13,8 @@ XMAS_BOX_BODIES = {
 
 # Paquetes (limit_single_quantity > 1 con ServerSendSN apuntando al objeto real).
 PACK_ITEMS = {
+    9: (9, 100),       # Dobla tu EXP -> 100 canciones (la cantidad son usos, servidor/juego/bonuses.py)
+    10: (10, 100),     # Dobla tus Beats -> 100 canciones
     1428: (1422, 11),  # X-mas Box M (10+1)
     1429: (1423, 11),  # X-mas Box M3 (10+1)
     1430: (1424, 11),  # X-mas Box M4 (10+1)

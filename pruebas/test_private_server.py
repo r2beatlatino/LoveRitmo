@@ -2948,7 +2948,7 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
-    async def test_horoscope_event_shop_and_special_emotion(self):
+    async def test_horoscope_event_shop_and_superpower(self):
         alice = await self.enter("alice", "secret1", "Alicia")
         await drain(alice)
         await alice.send(298, bytes((2, 7)))
@@ -2960,15 +2960,15 @@ class RoomTests(LobbyTests):
         self.assertEqual(await alice.receive(), (299, bytes((1, 2, 7)) + struct.pack("<I", 4)))
         await alice.send(211, bytes((1,)) + struct.pack("<I", 1))
         self.assertEqual(await alice.receive(), (212, b"\x01"))
-        # Emocion especial: sin sala u objeto, 1505 = 0; en la sala, gasta el objeto y la sala ve el efecto.
-        await alice.send(1504, struct.pack("<I", 77))
+        # Superpoder (1504): sin sala u objeto, 1505 = 0; en la sala, gasta el objeto y la sala ve el efecto (test_bonos.py).
+        await alice.send(1504, struct.pack("<I", 244))
         self.assertEqual(await alice.receive(), (1505, b"\x00"))
         await alice.send(25, create_room_body())
         await drain(alice)
-        self.server.characters.connection.execute("INSERT INTO character_shop_items VALUES (3000050, ?, 8, 77, 4, 0, 0, 0, 'cash', 1)", (self.alice,))
-        await alice.send(1504, struct.pack("<I", 77))
+        self.server.characters.connection.execute("INSERT INTO character_shop_items VALUES (3000050, ?, 8, 244, 4, 0, 0, 0, 'cash', 1)", (self.alice,))
+        await alice.send(1504, struct.pack("<I", 244))
         self.assertEqual(await drain_until(alice, lambda p: len(p) >= 2),
-                         [(128, struct.pack("<BBBI", 1, 1, 8, 3000050)), (1505, struct.pack("<BIII", 1, self.alice, 77, 0))])
+                         [(128, struct.pack("<BBBI", 1, 1, 8, 3000050)), (1505, struct.pack("<BIII", 1, self.alice, 244, 0))])
         alice.close()
 
     async def test_shout_megaphone_and_visit_friend(self):
