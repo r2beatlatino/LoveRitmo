@@ -1756,9 +1756,8 @@ class RoomSession:
             # el carril sale con basura (0x008b4d21 indexa con el sin comprobar).
             return [(135, self.team_score(slot, total, body[4:6] + body[7:16], body[16] if self.mode == 7 else 0))]
         if identifier == 149:
-            # Tras explotar la bomba (0x0087d7f0), cada cliente programa CBombEvent_ReqBombMission y,
-            # pasada la espera, manda el 149 vacio (0x009131a7) para pedir la siguiente. El primero que
-            # llega la reparte; los demas 149 de la misma explosion no cambian nada.
+            # CBombEvent_ReqBombMission: pasada su espera, cada cliente manda el 149 vacio (0x009131a7) para pedir la
+            # bomba. El primero que llega la reparte; los demas no cambian nada.
             if body or not self.started or self.mode != 4:
                 raise ValueError("Peticion de bomba invalida")
             state, carrier = self.mode_state, self.mode_state.get("carrier")
@@ -1773,6 +1772,10 @@ class RoomSession:
             # Revientate bomba (0x0087e0f0): el 72 sin los tres ultimos bytes. 154 (16 bytes, 0x0087dd43):
             # puesto | u32 total | el resto. Quien lleva la bomba (151) lo decide bomb_step.
             if len(body) != 15 or not self.started or self.mode != 4:
+                raise ValueError("Juicio de bomba inválido")
+            lane, key, judge = struct.unpack_from("<HHB", body, 6)
+            if judge != 255 and (judge > 4 or (lane != 0xFFFF and key == 0)):
+                # El receptor indexa sin comprobar el juicio (0x0087dd6a) y la nota (key*4-4, 0x0087df82).
                 raise ValueError("Juicio de bomba inválido")
             total = self.add_score(slot, struct.unpack_from("<I", body)[0])
             return [(154, bytes((slot,)) + struct.pack("<I", total) + body[4:15])] + self.bomb_step(slot, body[10])

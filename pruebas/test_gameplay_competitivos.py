@@ -629,5 +629,115 @@ class PeleaEnRedTests(SalaEnRed):
         alice.close()
 
 
+class ClienteBomba:
+    """Etapa del 4: receptores del 154 (0x0087dcaa) y del 151 (0x0087e1dc) con los indices que usan sin comprobar."""
+
+    CARRILES, NOTAS = 4, 60
+
+    def __init__(self, slots):
+        self.slots, self.scores, self.carrier, self.explosions, self.passes = set(slots), {}, None, 0, []
+
+    def receive(self, packets):
+        for identifier, body in packets:
+            if identifier == 154:
+                assert len(body) == 16
+                slot, total, _, lane, key, judge, _ = struct.unpack("<BIHhHBf", body)
+                assert slot in self.slots                           # 0x00802609, 0x006da284
+                self.scores[slot] = total
+                if judge != NADA:
+                    assert judge <= 4                               # 0x0087dd6a
+                    if lane != -1:
+                        assert 0 <= lane < self.CARRILES            # 0x0087dd9c
+                        assert 1 <= key <= self.NOTAS               # 0x0087df82
+                    if slot == self.carrier and judge != WOW:
+                        self.explosions += 1
+            else:
+                assert (identifier, len(body), body[3:]) == (151, 8, bytes(5)), identifier
+                assert body[0] in self.slots and (body[1] in self.slots or body[1] == 0xFF)
+                self.carrier = body[0]
+                self.passes.append(body[0])
+
+
+class BombaTests(SalaSinRed):
+    def nota(self, session, slot, value, key, judge, lane=1):
+        return session.handle(153, struct.pack("<IHhHBf", value, 0, lane, key, judge, key * 2.0), slot=slot)
+
+    def test_partidas_enteras_con_salidas_y_revancha(self):
+        # 2, 4 y 6 jugadores, tres partidas seguidas en la misma sala, con notas sin tocar, repetidas, 149 repetidos y
+        # salidas a mitad (a veces, la de quien lleva la bomba). Cada paquete respeta lo que el cliente indexa.
+        rng = random.Random(4)
+        for humans in (2, 4, 6):
+            for seed in range(20):
+                session = self.sala(4, humans)
+                for _ in range(3):
+                    now = 1000.0
+                    with mock.patch.object(room_runtime.time, "monotonic", side_effect=lambda: now):
+                        self.empezar(session)
+                        client = ClienteBomba(session.humans)
+                        for slot in list(session.humans):
+                            client.receive(session.handle(149, b"", slot=slot))
+                        for key in range(1, ClienteBomba.NOTAS + 1):
+                            now += 2.0
+                            if len(session.humans) > 1 and rng.random() < 0.03:
+                                slot = client.carrier if rng.random() < 0.5 and client.carrier in session.humans else rng.choice(sorted(session.humans))
+                                session.remove_human(slot)
+                                client.slots.discard(slot)
+                            for slot in rng.sample(sorted(session.humans), len(session.humans)):
+                                judge = rng.choice((WOW, WOW, BIEN, NORMAL, MAL, UY, NADA))
+                                lane = -1 if judge == NADA else rng.randrange(4)
+                                for _ in range(2 if rng.random() < 0.05 else 1):
+                                    client.receive(self.nota(session, slot, 100, 0 if lane == -1 else key, judge, lane))
+                                if rng.random() < 0.05:
+                                    client.receive(session.handle(149, b"", slot=slot))
+                        result = session.finish()             # la cancion acaba con la bomba activa
+                    self.assertEqual({result[27 + i * 78] for i in range(result[26])}, set(session.humans))
+                    self.assertIn(client.carrier, range(humans))
+                    self.assertGreater(len(client.passes), 1)
+                    # Entran otros en los puestos libres antes de la siguiente partida.
+                    for slot in set(range(humans)) - set(session.humans):
+                        session.add_human(slot, 200 + slot, b"N%d" % slot, 1, 1)
+
+    def test_notas_que_cerrarian_el_juego_de_los_demas_se_rechazan(self):
+        session = self.empezar(self.sala(4))
+        for key, judge in ((0, WOW), (1, 5), (1, 254)):
+            with self.assertRaises(ValueError):
+                self.nota(session, 0, 100, key, judge)
+        self.assertEqual(session.scores[0], 0)
+        self.assertEqual(self.nota(session, 0, 50, 0, NADA, lane=-1)[0][0], 154)
+
+
+class BombaEnRedTests(SalaEnRed):
+    async def test_partida_con_salida_del_que_lleva_la_bomba(self):
+        clients = await self.started_room(4, 2)
+        alice, bob = clients
+        room = self.server.rooms.get(1)
+        events = []
+        self.server.event = lambda kind, **_: events.append(kind)
+        seen = lambda packets: any(identifier == 154 for identifier, _ in packets)
+        view = ClienteBomba({0, 1})
+        for key in range(1, 9):
+            for slot, client in enumerate(clients):
+                judge = (WOW, BIEN, UY, WOW)[(key + slot) % 4]
+                await client.send(153, struct.pack("<IHhHBf", 100, 0, 1, key, judge, key * 2.0))
+                for other in clients:
+                    packets = await base.drain_until(other, seen)
+                    if other is bob:
+                        view.receive(packets)
+        # Se corta la conexion de quien la lleva: el otro sigue jugando, recibe la bomba y sus resultados.
+        room.session.bomb_give(0, None)
+        alice.close()
+        left = await base.drain_until(bob, lambda packets: any(identifier == 35 for identifier, _ in packets))
+        self.assertIn(35, [identifier for identifier, _ in left])
+        view.slots = {1}
+        await bob.send(153, struct.pack("<IHhHBf", 100, 0, 1, 9, WOW, 18.0))
+        view.receive(await base.drain_until(bob, seen))
+        self.assertEqual(view.carrier, 1)
+        await bob.send(80, b"")
+        packets = await base.drain_until(bob, lambda packets: any(identifier == 81 for identifier, _ in packets))
+        self.assertIn(81, [identifier for identifier, _ in packets])
+        self.assertFalse({"server_error", "protocol_error", "room_request_rejected", "room_delivery_failed"} & set(events), events)
+        bob.close()
+
+
 if __name__ == "__main__":
     unittest.main()
