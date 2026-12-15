@@ -19,6 +19,9 @@ COUPLE_ITEM=11   # objetos de pareja (newcoupleiteminfotable)
 FAM_ITEM=12      # skins de Fam (famitemtable)
 COUPON_ITEM=15   # cupones de descuento (discountcuponiteminfo)
 DAYS={1:1,2:7,3:30,4:0}
+# Regla propia (documentacion/PROBAR.md): cajas que la tabla del juego trae con precio 0 y SoldOut y que
+# este servidor vende igual. 8:435 "Random (Cupon de DC)" a 500 Cash.
+BOX_CASH_PRICES = {435: 500}
 # El byte de duracion que llega en la compra (104) es la opcion de la tienda (1 dia, 2 semana, 3 mes,
 # 4 indefinido: CPurchaseDayType 0x005a63cc-0x005a65d6), pero en el objeto del inventario (105, 17,
 # 18, 24, 2006 y regalos) es el tipo de periodo: 1 = sin caducidad y 2 = tiempo restante. El propio
@@ -261,8 +264,8 @@ def check(store,prices,request,account=1,now=None):
         if field is None or {'GMoney': 'beat', 'Cash': 'cash'}.get(entry['currency']) != field:
             return fail('moneda_incompatible')
         price = entry['prices'][duration - 1]
-        if price <= 0 and is_box and sn == 435 and field == 'cash':
-            price = 500
+        if price <= 0 and is_box and field == 'cash':
+            price = BOX_CASH_PRICES.get(sn, price)
     if price <= 0:
         return fail('precio_no_disponible')
     now_ts = int(time.time() if now is None else now)
