@@ -290,6 +290,9 @@ def expiry(entry,duration,now):
 def new_uid(connection):
     return connection.execute('SELECT MAX(COALESCE(MAX(uid),2999999)+1,3000000) FROM character_shop_items').fetchone()[0]
 
+class _BuyRejected(Exception):
+    """Compra rechazada dentro de la transaccion de buy (motivo, codigo)."""
+
 def buy(store,prices,body,account=1,now=None):
     now=int(time.time() if now is None else now)
     try:request=parse_request(body)
@@ -307,40 +310,45 @@ def buy(store,prices,body,account=1,now=None):
     connection=store.connection
     stackable = kind == 8 and expires == 0 and granted_entry['dates'] == 'NoneDateType'
     coupon_rem_qty = 0
-    with connection:
-        existing = connection.execute(
-            'SELECT uid, quantity FROM character_shop_items '
-            'WHERE account=? AND item_type=8 AND item_sn=? AND expires=0 ORDER BY uid LIMIT 1',
-            (account, granted_sn),
-        ).fetchone() if stackable else None
-        clothing_count = len(store.purchases(account)) + 5 + len(body_starter_items(store, account))
-        count=clothing_count if kind==1 else len(owned_items(store,kind,account,now))
-        if kind==8 and entry["avatar_class"] in BODY_ITEMS and entry["avatar_class"] not in owned_body_forms(store, account) and clothing_count+5>250:
-            return fail("inventario_lleno",3)
-        if existing is None and count>=250:return fail('inventario_lleno',3)
-        limit=granted_entry.get('max_quantity',0) or entry.get('max_quantity',0)
-        owned_qty=connection.execute('SELECT COALESCE(SUM(quantity),0) FROM character_shop_items WHERE account=? AND item_type=? AND item_sn=? AND (expires=0 OR expires>?)',(account,kind,granted_sn,now)).fetchone()[0]
-        if limit>0 and owned_qty+granted_qty>limit:return fail('limite_del_objeto')
-        if coupon_used is not None:
-            if coupon_used['quantity'] > 1:
-                coupon_rem_qty = coupon_used['quantity'] - 1
-                updated_c = connection.execute('UPDATE character_shop_items SET quantity=quantity-1 WHERE uid=? AND account=? AND quantity>=2', (coupon_used['uid'], account)).rowcount
+    # Todo o nada: un rechazo sale con excepcion y sqlite deshace el saldo y el cupon. Antes el cupon
+    # se gastaba antes de cobrar, y un return dentro del with confirmaba la transaccion sin la compra.
+    try:
+        with connection:
+            existing = connection.execute(
+                'SELECT uid, quantity FROM character_shop_items '
+                'WHERE account=? AND item_type=8 AND item_sn=? AND expires=0 ORDER BY uid LIMIT 1',
+                (account, granted_sn),
+            ).fetchone() if stackable else None
+            clothing_count = len(store.purchases(account)) + 5 + len(body_starter_items(store, account))
+            count=clothing_count if kind==1 else len(owned_items(store,kind,account,now))
+            if kind==8 and entry["avatar_class"] in BODY_ITEMS and entry["avatar_class"] not in owned_body_forms(store, account) and clothing_count+5>250:
+                raise _BuyRejected("inventario_lleno",3)
+            if existing is None and count>=250:raise _BuyRejected('inventario_lleno',3)
+            limit=granted_entry.get('max_quantity',0) or entry.get('max_quantity',0)
+            owned_qty=connection.execute('SELECT COALESCE(SUM(quantity),0) FROM character_shop_items WHERE account=? AND item_type=? AND item_sn=? AND (expires=0 OR expires>?)',(account,kind,granted_sn,now)).fetchone()[0]
+            if limit>0 and owned_qty+granted_qty>limit:raise _BuyRejected('limite_del_objeto')
+            connection.execute('INSERT OR IGNORE INTO character_settings(account) VALUES (?)',(account,))
+            changed=connection.execute(f'UPDATE character_settings SET {field}={field}-? WHERE account=? AND {field}>=?',(price,account,price)).rowcount
+            if not changed:raise _BuyRejected('saldo_insuficiente',NOCASH if field=='cash' else NOMONEY)
+            if coupon_used is not None:
+                if coupon_used['quantity'] > 1:
+                    coupon_rem_qty = coupon_used['quantity'] - 1
+                    updated_c = connection.execute('UPDATE character_shop_items SET quantity=quantity-1 WHERE uid=? AND account=? AND quantity>=2', (coupon_used['uid'], account)).rowcount
+                else:
+                    coupon_rem_qty = 0
+                    updated_c = connection.execute('DELETE FROM character_shop_items WHERE uid=? AND account=?', (coupon_used['uid'], account)).rowcount
+                if not updated_c:
+                    raise _BuyRejected('sin_cupon', NOBUY)
+            if existing is not None:
+                uid, prev_qty = existing
+                total_qty = min(65535, prev_qty + granted_qty)
+                connection.execute('UPDATE character_shop_items SET quantity=?, purchased=? WHERE uid=? AND account=?', (total_qty, now, uid, account))
             else:
-                coupon_rem_qty = 0
-                updated_c = connection.execute('DELETE FROM character_shop_items WHERE uid=? AND account=?', (coupon_used['uid'], account)).rowcount
-            if not updated_c:
-                return fail('sin_cupon', NOBUY)
-        connection.execute('INSERT OR IGNORE INTO character_settings(account) VALUES (?)',(account,))
-        changed=connection.execute(f'UPDATE character_settings SET {field}={field}-? WHERE account=? AND {field}>=?',(price,account,price)).rowcount
-        if not changed:return fail('saldo_insuficiente',NOCASH if field=='cash' else NOMONEY)
-        if existing is not None:
-            uid, prev_qty = existing
-            total_qty = min(65535, prev_qty + granted_qty)
-            connection.execute('UPDATE character_shop_items SET quantity=?, purchased=? WHERE uid=? AND account=?', (total_qty, now, uid, account))
-        else:
-            uid=new_uid(connection)
-            total_qty = granted_qty
-            connection.execute('INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)',(uid,account,kind,granted_sn,duration,expires,now,price,field,granted_qty))
+                uid=new_uid(connection)
+                total_qty = granted_qty
+                connection.execute('INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)',(uid,account,kind,granted_sn,duration,expires,now,price,field,granted_qty))
+    except _BuyRejected as rejected:
+        return fail(*rejected.args)
     profile=store.profile(account)
     balances=tuple(profile[k] for k in ('beat','cash','bonus_cash','hearts','points'))
     key64 = uid if kind == 8 else expires

@@ -3078,6 +3078,38 @@ class CreationAndShopTests(unittest.TestCase):
                 store.create(name.ljust(20, b"\0")[:20] + bytes(20), 1)
         store.create("Aliçia".encode("cp1252").ljust(20, b"\0") + bytes(20), 1)
 
+    def test_rejected_purchase_keeps_the_discount_coupon(self):
+        # Sin saldo para pagar ni con el descuento, la compra falla y el cupon sigue ahi: antes se borraba
+        # antes de cobrar y el return dentro de la transaccion la confirmaba igual.
+        from servidor.juego import avatar_inventory, shop
+        from servidor.juego.characters import CharacterStore
+        store = CharacterStore(":memory:")
+        self.addCleanup(store.close)
+        store.create(b"Alicia".ljust(20, b"\0") + struct.pack("<5I", 1, 2, 3, 4, 5), 1)
+        item = lambda kind, sn, currency: dict(kind=kind, sn=sn, name="x", sell=True, condition="Default", currency=currency,
+                                               dates="ALL", prices=[1000, 2, 3, 1000], server_sn=sn, avatar_class="Common",
+                                               gender="1", max_quantity=0, minimum_level=0)
+        prices = {"7:50": item(7, 50, "GMoney"),
+                  "15:12": dict(item(15, 12, "Cash"), discount_rate=50, price_type="AllPrice", condition_type=[],
+                                class_type="Common", buy_date_type="ALL", item_filters=[])}
+        with store.connection:
+            store.connection.execute("INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                     (3000100, 1, 15, 12, 4, 0, 0, 0, "regalo", 1))
+        coupons = lambda: store.connection.execute("SELECT uid FROM character_shop_items WHERE item_type=15").fetchall()
+        request = shop.REQUEST.pack(2, 7, 50, 1, 15, 3000100)
+        with mock.patch.object(avatar_inventory, "owned_body_forms", lambda *_args: {"Form_00_Male"}):
+            _reply, detail = shop.buy(store, prices, request, 1)
+            self.assertEqual(detail["result"], "saldo_insuficiente")
+            self.assertEqual(coupons(), [(3000100,)])
+            with store.connection:
+                store.connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (1)")
+                store.connection.execute("UPDATE character_settings SET beat=500 WHERE account=1")
+            _reply, detail = shop.buy(store, prices, request, 1)
+        self.assertEqual(detail["result"], "comprado", detail)
+        self.assertEqual(detail["price"], 500)
+        self.assertEqual(coupons(), [])
+        self.assertEqual(store.profile(1)["beat"], 0)
+
     def test_granted_experience_never_lowers_a_level_set_by_hand(self):
         # Asistencia y correo suman experiencia con grant_experience: un nivel puesto por el GM no baja.
         from servidor.juego.characters import CharacterStore
