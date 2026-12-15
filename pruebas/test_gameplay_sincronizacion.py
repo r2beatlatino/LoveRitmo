@@ -226,6 +226,39 @@ class DeliveryTests(GameTests):
         self.assertFalse(self.room.session.started)
 
 
+class TimerTests(GameTests):
+    async def test_old_finish_timer_does_not_end_the_next_game(self):
+        alice, bob = await self.playing(await self.waiting_room(2))
+        with mock.patch.object(rooms, "FINISH_GRACE_S", 4):
+            await alice.send(80, b"")                   # Alicia termina y empieza la espera por Roberto
+            self.assertTrue(await base.wait_for_condition(lambda: self.room.finish_task is not None))
+            bob.close()                                 # se va: los resultados salen ya
+            await base.drain_until(alice, lambda batch: any(i == 81 for i, _ in batch))
+            await self.playing([alice])
+            self.assertEqual(await self.only(alice, 81, 4.5), [])
+        self.assertTrue(self.room.session.started)
+
+    async def test_a_lone_pair_note_waits_only_its_own_time(self):
+        await self.waiting_room(1)
+        session, flushed = self.room.session, []
+        session.pending = {1: {"since": time.monotonic()}}
+
+        def flush_stale(age):
+            for team, pending in list(session.pending.items()):
+                if time.monotonic() - pending["since"] >= age:
+                    flushed.append((team, time.monotonic() - pending["since"]))
+                    del session.pending[team]
+            return []
+        with mock.patch.object(rooms, "PAIR_FLUSH_S", 1.0), mock.patch.object(session, "flush_stale", flush_stale):
+            task = asyncio.create_task(self.room._flush_pairs())
+            await asyncio.sleep(0.3)
+            session.pending = {2: {"since": time.monotonic()}}     # la de la 1 ya salio completa
+            await asyncio.wait_for(task, 10)
+        (team, waited), = flushed
+        self.assertEqual(team, 2)
+        self.assertLess(waited, 1.5)                    # antes: hasta casi el doble
+
+
 class StabilityTests(GameTests):
     async def test_a_broken_judgement_is_logged_and_expels_nobody(self):
         alice, bob = await self.playing(await self.waiting_room(2))

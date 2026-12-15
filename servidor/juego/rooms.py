@@ -881,7 +881,9 @@ class Room:
 
     async def _flush_pairs(self):
         while self.session.pending:
-            await asyncio.sleep(PAIR_FLUSH_S)
+            # Hasta que venza la jugada mas antigua: con un ritmo fijo, una podia esperar casi el doble.
+            oldest = min(pending["since"] for pending in self.session.pending.values())
+            await asyncio.sleep(max(0.01, oldest + PAIR_FLUSH_S - time.monotonic()))
             # Margen para la resolucion del reloj de Windows (unos 15 ms).
             packets = self.session.flush_stale(PAIR_FLUSH_S * 0.9)
             if packets:
