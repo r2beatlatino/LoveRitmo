@@ -117,7 +117,7 @@ class ScoreRaiseTests(SessionCase):
                 4: (153, short, 1), 5: (163, short + b"\x02\xff", 1), 8: (179, short, 13),
                 3: (147, struct.pack("<HIHBf", 1, value, 0, 4, 1.0), 14), 9: (147, struct.pack("<HIHBf", 1, value, 0, 4, 1.0), 14),
                 12: (186, struct.pack("<HBIHHBf", 12, 2, value, 0, 0, 4, 1.0), 4), 13: (186, note_186(13, value), 4),
-                14: (186, note_186(14, value), 4), 16: (186, struct.pack("<HBIHHBf", 16, 1, value, 0, 0, 4, 1.0), 4),
+                14: (186, note_186(14, value), 4), 16: (186, struct.pack("<HBIHHBf4x", 16, 1, value, 0, 0, 4, 1.0), 4),
                 17: (186, nonstop(17, value), 4), 18: (186, nonstop(18, value), 4),
                 20: (186, struct.pack("<HBIHhHBf", 20, 1, value, 0, -1, 0, 4, 1.0), 4),
                 21: (186, note_186(21, value, sub=5), 4),
