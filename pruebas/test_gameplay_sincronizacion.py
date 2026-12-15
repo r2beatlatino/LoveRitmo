@@ -212,6 +212,7 @@ class DeliveryTests(GameTests):
         self.assertEqual(sum(i == 73 for i, _ in packets), 5)
         self.assertLess(loop.time() - before, 1.9)     # antes: 2 s por cada juicio
         self.assertIn(self.bob, [s.account for s in self.room.members()])
+        bob.writer.transport.abort()   # con su bufer lleno, cerrar el servidor lo esperaria
 
     async def test_one_that_does_not_read_is_cut_and_the_game_goes_on(self):
         with mock.patch.object(main, "SEND_DRAIN_TIMEOUT_S", 0.5):
