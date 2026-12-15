@@ -365,14 +365,16 @@ class BeatModeTests(SessionCase):
         # Sigue con WOW y con los tramos sin juicio; el primer juicio distinto la apaga y la barra vuelve a 0.
         self.assertEqual([self.note(session, judge)[0] for judge in (4, 255, 4, 3, 4, 4, 2, 4)], [1, 1, 1, 0, 0, 0, 0, 1])
 
-    def test_wow_and_bien_give_beat_with_and_without_beat_time(self):
+    def test_wow_and_bien_give_beat_only_in_beat_time(self):
         session = self.session(13)
         self.assertEqual((session.beat_reward, session.beat_good), ((20, 30), (10, 15)))
         session.beat_cap = 10 ** 6
-        seen, total = {4: set(), 3: set()}, 0
-        for judge in (4, 3, 2, 1, 0, 255) * 150:
-            shown = self.note(session, judge, client_beat=60000)[1]
-            if judge in seen:
+        seen, total, beat_time = {4: set(), 3: set()}, 0, 0
+        # Cada vuelta llena la barra (3 WOW), suma un WOW y sale con el BIEN, que tambien suma.
+        for judge in (4, 4, 4, 255, 4, 3, 3, 2, 1, 0) * 150:
+            before = beat_time
+            beat_time, shown = self.note(session, judge, client_beat=60000)
+            if before and judge in seen:
                 seen[judge].add(shown - total)
             else:
                 self.assertEqual(shown, total)
@@ -381,23 +383,23 @@ class BeatModeTests(SessionCase):
 
     def test_beat_cap_and_results(self):
         session = self.session(13, 2, beat_reward=(30, 30), beat_good=(10, 10), beat_cap=100)
-        shown = [self.note(session, judge)[1] for judge in (4, 4, 3, 4, 4)]
-        self.assertEqual(shown, [30, 60, 70, 100, 100])
-        self.assertEqual(self.note(session, 3, slot=1), (0, 10))
+        shown = [self.note(session, judge)[1] for judge in (4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 4)]
+        self.assertEqual(shown, [0, 0, 0, 30, 60, 70, 70, 70, 70, 100, 100])
+        self.assertEqual([self.note(session, judge, slot=1) for judge in (4, 4, 4, 3)], [(0, 0), (0, 0), (1, 0), (0, 10)])
         results = self.results(session)
-        self.assertEqual(results[0][2], song_rewards(50, 1, 2)[1] + 100)
-        self.assertEqual(results[1][2], song_rewards(10, 2, 2)[1] + 10)
+        self.assertEqual(results[0][2], song_rewards(110, 1, 2)[1] + 100)
+        self.assertEqual(results[1][2], song_rewards(40, 2, 2)[1] + 10)
 
     def test_players_bots_and_rematch_are_independent(self):
         for humans in (1, 2, 4, 6):
             session = self.session(13, humans)
             for slot in session.humans:
                 self.assertEqual([self.note(session, 4, slot)[0] for _ in range(3)], [0, 0, 1])
+                self.assertGreaterEqual(self.note(session, 4, slot)[1], 20)
             session.finish()
             session.started = False
             session.start()
-            self.assertEqual(self.note(session, 4), (0, session.pair_beat[0]))
-            self.assertLessEqual(session.pair_beat[0], 30)
+            self.assertEqual(self.note(session, 4), (0, 0))
 
     def test_configuration(self):
         config = server_config.validate({})

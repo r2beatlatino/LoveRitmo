@@ -70,7 +70,7 @@ DEFAULTS = {
     "permisos_url": "",
     # Respaldo solo para el laboratorio local SIN Coordinador: Eñeños ID de los GM. Vacia = nadie.
     "gm_enenos": [],
-    # Mucho Beat (13): Beat por cada WOW y por cada BIEN, al azar entre los dos valores (ambos incluidos), y tope por
+    # Mucho Beat (13): Beat por cada WOW y por cada BIEN en Hora Beat, al azar entre los dos valores (ambos incluidos), y tope por
     # cancion. El tope de los demas modos con Beat propio (15, 21 y 25) es room_runtime.BONUS_BEAT_MAX.
     "beat_reward_min": 20,
     "beat_reward_max": 30,

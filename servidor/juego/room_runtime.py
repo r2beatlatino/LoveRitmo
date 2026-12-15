@@ -46,8 +46,8 @@ SURVIVAL_ALIVE, SURVIVAL_OUT = 1, 2
 DUEL_NOTES = 4           # Batalla de puntaje (12): frases/compases de los duelistas por cruce (~5-6 s)
 BPP_BEAT_WOWS = 3        # Mucho Beat (13): WOW que llenan la barra y activan Hora Beat (0x0095b4fa)
 # Mucho Beat (13): Beat de cada WOW y de cada BIEN, al azar entre los dos valores (ambos incluidos), con el generador
-# de la sala, y tope de Beat por cancion. Regla pedida por el equipo: en el juego original solo se ganaba Beat en Hora
-# Beat y lo calculaba el cliente. Se cambian en server.json o con LR_BEAT_* (servidor/comun/server_config.py).
+# de la sala, y tope de Beat por cancion. Solo se gana en Hora Beat, como en el cliente (0x00873d43); las cantidades son
+# regla pedida por el equipo. Se cambian en server.json o con LR_BEAT_* (servidor/comun/server_config.py).
 BEAT_REWARD_MIN = 20
 BEAT_REWARD_MAX = 30
 BEAT_GOOD_MIN = 10
@@ -64,7 +64,8 @@ FIGHT_NOTES = 8
 # La del 18 (6) los deja igual (0x009030b0) aunque el 18 dibuja siempre "x3" (0x008a75fa), y su contador propio
 # solo cambia con el total del 187 (0x008a8664): el x3 lo pone el servidor (inferido). Sobre cada flecha el cliente
 # dibuja sus puntos seguidos de "x3" (0x008a6dbc, 0x00779533), igual que en el 17, donde si los multiplica. En el 17
-# el bono de combo queda fuera del multiplicador (se suma despues, 0x00903216); en el 18 llega junto y va dentro.
+# el bono de combo queda fuera del multiplicador (se suma despues, 0x00903216); en el 18 llega junto y va dentro. El
+# cartel «Puntajes x3» que sale un momento en cada parte es solo una imagen (0x008a7311): el x3 vale toda la partida.
 NONSTOP_FACTOR = {17: 1, 18: 3}
 ROUND_TOTAL = 4
 ROUND_RATES = (30, 30, 40, 40)
@@ -926,8 +927,9 @@ class RoomSession:
                 return [(187, struct.pack("<HBB", 13, 1, len(self.occupied())))]
             if sub == 2 and len(body) == 20 and body[13] in (0, 1, 2, 3, 4, 255):
                 # 0x00876af3 (22 bytes): ... | u8 tiempo de Beat (1 activo, 0 inactivo) | u16 Beat acumulado.
-                beat_time = self.bpp_step(body[13], slot)
+                # Primero el Beat: cuenta la Hora Beat con la que se jugo la frase, no la que deja su juicio.
                 self.bpp_add_beat(slot, body[13])
+                beat_time = self.bpp_step(body[13], slot)
                 return [(187, relay(18, bytes((beat_time,)) + struct.pack("<H", self.pair_beat.get(slot, 0))))]
         elif mode == 20:
             if sub == 1 and len(body) == 18:
@@ -1068,10 +1070,13 @@ class RoomSession:
         return beat_time
 
     def bpp_add_beat(self, slot, judge):
-        """Beat de una frase de Mucho Beat (13): un WOW da beat_reward y un BIEN beat_good, en Hora Beat o fuera de
-        ella (regla pedida). El cliente asigna el acumulado del 187 sub 2 (0x00876bd3) y enseña la diferencia sobre
-        cada puesto sin mirar si hay Hora Beat (0x008754ce). El u16 que manda el cliente (lo que el habria ganado en
-        Hora Beat, 0x00873d43) no se usa."""
+        """Beat de una frase de Mucho Beat (13): un WOW da beat_reward y un BIEN beat_good, solo si la frase se jugo en
+        Hora Beat. Por eso va antes de bpp_step, en el orden del cliente (0x0095b48b): el WOW que llena la barra no
+        suma y el juicio que apaga Hora Beat si. Al apagarse se conserva lo juntado, y la siguiente sigue desde ahi.
+        El cliente asigna el acumulado del 187 sub 2 (0x00876bd3) y enseña la diferencia sobre cada puesto sin mirar
+        si hay Hora Beat (0x008754ce). El u16 que manda (lo que habria ganado el, 0x00873d43) no se usa."""
+        if not self.mode_state["beat_time"].get(slot, 0):
+            return 0
         low_high = {4: self.beat_reward, 3: self.beat_good}.get(judge)
         gained = self.rng.randint(*low_high) if low_high else 0
         if gained:
@@ -1982,8 +1987,8 @@ class RoomSession:
                     packets.append((187, struct.pack("<HBBIHHHBfBH", 14, 2, slot, self.bot_scores[slot],
                         0, 1, 0, judge, moment, marca, title_pts)))
                 elif self.mode == 13:
-                    beat_time = self.bpp_step(judge, slot)
                     self.bpp_add_beat(slot, judge)
+                    beat_time = self.bpp_step(judge, slot)
                     packets.append((187, struct.pack("<HBBIHHHBfBH", 13, 2, slot, self.bot_scores[slot],
                         0, 1, 0, judge, moment, beat_time, self.pair_beat.get(slot, 0))))
                 elif self.mode == 12:

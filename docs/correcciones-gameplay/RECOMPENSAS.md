@@ -10,11 +10,12 @@
 
 | | Antes | Ahora |
 |---|---|---|
-| WOW | 10–29, solo en Hora Beat | 20–30 siempre |
-| BIEN | 0 | 10–15 siempre |
+| WOW | 10–29, solo en Hora Beat | 20–30, solo en Hora Beat |
+| BIEN | 0 | 10–15, solo en Hora Beat |
 | Tope por canción | 500 | 500 (`beat_song_cap`) |
 
-Se configura con `beat_reward_min/max`, `beat_good_min/max` y `beat_song_cap` (`LR_BEAT_*`). Con estos valores, 20 WOW o 40 BIEN ya llegan al tope.
+Se configura con `beat_reward_min/max`, `beat_good_min/max` y `beat_song_cap` (`LR_BEAT_*`). Con estos valores, 20 WOW en Hora Beat ya llegan al tope.
+Detalle en [reparacion-2/mucho-beat.md](reparacion-2/mucho-beat.md).
 
 ## Derrota al monstruo (30)
 
