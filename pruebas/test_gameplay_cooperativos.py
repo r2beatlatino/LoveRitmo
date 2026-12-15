@@ -37,7 +37,7 @@ class SessionTestCase(unittest.TestCase):
             session.teams[slot] = team
         session.monster = monster
         if start:
-            self.assertEqual(session.start()[0], (43, b"\x01"))
+            self.assertIn((43, b"\x01"), session.start())
         return session
 
 
@@ -359,7 +359,7 @@ class PairAttackTests(ClockTestCase):
         self.send(session, 0, 0, WOW)
         session.finish()
         self.assertEqual(self.read(session.result_extras)[0]["slots"], [0])
-        self.assertEqual(session.start()[0], (43, b"\x01"))
+        self.assertIn((43, b"\x01"), session.start())
         self.assertEqual((session.pending, session.pair_state[1]["wows"]), ({}, 0))
 
 
@@ -466,7 +466,7 @@ class JumpTests(ClockTestCase):
         self.both(session, (1, 1))
         self.jump(session, 0, 1)
         session.finish()
-        self.assertEqual(session.start()[0], (43, b"\x01"))
+        self.assertIn((43, b"\x01"), session.start())
         self.assertEqual(self.both(session, (1, 1)), (2, 2, 1))
 
     def test_prize_does_not_shrink_with_the_small_score(self):

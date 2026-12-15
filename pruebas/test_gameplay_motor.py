@@ -435,6 +435,8 @@ class ServerScoreTests(base.ServerTestCase):
         self.assertEqual(self.server.scoring, scoring.from_config(self.server.config))
         self.server.scoring = scoring.from_config(server_config.validate({}))
         alice, bob, _, _ = await self.two_players_in_a_room()
+        await bob.send(40, b"\x01")   # sin su listo no empieza
+        await base.drain_until(alice, lambda got: any(i == 41 for i, _ in got))
         await alice.send(42, b"")
         for client in (alice, bob):
             await base.drain(client)

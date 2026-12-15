@@ -332,6 +332,30 @@ class ReadyTests(RoomCase):
         await master.send(42, b"")
         self.assertEqual(await base.drain(master), [(43, b"\x01"), (44, b"")])
 
+    async def test_a_stuck_game_is_released_without_losing_the_marks(self):
+        """Nadie termino la cancion y todos volvieron a la sala: el listo cuenta y las marcas coinciden con el servidor."""
+        alice, bob, carla = await self.people(3)
+        for client in (bob, carla):
+            await self.ready(client)
+        await alice.send(42, b"")
+        await self.drain_all()
+        self.assertTrue(self.room.session.started)
+        mark = (41, struct.pack("<BBI", 1, 1, self.bob))
+        self.assertEqual(await self.ready(bob), [mark])
+        self.assertEqual(self.ready_slots(), [1])
+        with base.mock.patch.object(base.rooms, "PLAYING_IDLE_S", 0):
+            await alice.send(42, b"")   # suelta la partida colgada, pero falta Carla
+            seen = await self.drain_all()
+            self.assertIn((43, b"\x02"), seen[0])
+            self.assertFalse(self.room.session.started)
+            self.assertNotIn(mark, seen[1])
+            # Carla vuelve: recibe la marca de Bob y la suya, una vez cada una. A Bob no se le invierte la propia.
+            got = await self.ready(carla)
+            self.assertEqual([body[1] for identifier, body in got if identifier == 41], [1, 2])
+            self.assertNotIn(mark, await base.drain(bob))
+            await alice.send(42, b"")
+            self.assertIn((44, b""), await base.drain(carla))
+
     async def test_mark_is_a_toggle_and_repeats_do_not_flip_it(self):
         alice, bob, carla = await self.people(3)
         mark = (41, struct.pack("<BBI", 1, 1, self.bob))

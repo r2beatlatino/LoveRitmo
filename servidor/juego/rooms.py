@@ -369,11 +369,13 @@ class Room:
             await self.deliver([seat], [packet, packet])
             return True
         wanted = body == b"\x01"
-        if self.session.started or wanted == seat.ready:
+        # Con la partida en curso tambien vale: solo se pulsa desde la sala de espera, asi que esa partida quedo colgada
+        # y el 42 del dueño la va a soltar. Si se ignorara, su cliente enseñaria una marca que el servidor no tiene.
+        if wanted == seat.ready:
             await self.deliver([seat], [packet])
             return True
         seat.ready = wanted
-        await self.deliver(self.present(), [packet])
+        await self.deliver([seat, *(other for other in self.present() if other is not seat)], [packet])
         return True
 
     def look_changed(self, seat):
@@ -391,7 +393,7 @@ class Room:
         if seat.away == PRESENT or self.session.started or self.seat_of(seat.account) is not seat:
             return
         seat.away = PRESENT
-        packets = [self.ready_packet(other) for _slot, other in sorted(self.seats.items()) if other.ready]
+        packets = [self.ready_packet(other) for _slot, other in sorted(self.seats.items()) if other.ready and other is not seat]
         packets += self.session.bot_ready_packets()
         packets += [packet for account, packet in self.looks.items() if account != seat.account]
         await self.deliver([seat], packets)

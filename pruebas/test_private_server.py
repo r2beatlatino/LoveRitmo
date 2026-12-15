@@ -2470,6 +2470,8 @@ class RoomTests(LobbyTests):
             await bob.send(72, struct.pack("<I", 500) + bytes(14))
             await drain(bob)
             await asyncio.sleep(0.2)
+            await bob.send(40, b"\x01")   # volvio a la sala de espera y confirma, aunque la partida siga abierta
+            self.assertEqual([identifier for identifier, _ in await drain(bob)], [41])
             await alice.send(42, b"")
             self.assertEqual([identifier for identifier, _ in await drain(bob)][-2:], [43, 44])
         self.assertEqual(self.server.rooms.get(1).session.scores[1], 0)
@@ -5299,7 +5301,7 @@ class XmasBoxTests(ServerTestCase):
         change83 = next(body for cmd, body in bob_packets if cmd == 83)
         self.assertEqual(struct.unpack_from("<I", change83, 28)[0], 608)
         self.assertEqual(change83[57], 2)
-        self.assertEqual(struct.unpack_from("<2I", change83, 58), (110, 3226))
+        self.assertEqual(struct.unpack_from("<IQIQ", change83, 58), (110, 0, 3226, 0))   # SN y 8 bytes mas: 0x00544e32
 
         # Al consultar Info personal (553 -> 554), deben venir el conjunto (362) y los 2 accesorios (366..375),
         # preservando la pose/fondo/piel del diario y el visible=1 al final (412 + 8).
@@ -5324,7 +5326,7 @@ class XmasBoxTests(ServerTestCase):
         alice_room34 = next(body for cmd, body in carla_packets if cmd == 34 and struct.unpack_from("<I", body, 0)[0] == self.alice)
         self.assertEqual(struct.unpack_from("<I", alice_room34, 129)[0], 608)
         self.assertEqual(alice_room34[164], 2)
-        self.assertEqual(struct.unpack_from("<2I", alice_room34, 165), (110, 3226))
+        self.assertEqual(struct.unpack_from("<IQIQ", alice_room34, 165), (110, 0, 3226, 0))   # 0x00543ec5
 
         couple_row = dict(idx=1, a=self.alice, b=self.bob, deco=b"", title=0, level=1, exp=0, title_flag=0, married=0, wedding_date=0, created=1700000000, divorce_by=0, message=b"")
         app = self.server.characters.current_appearance(self.alice)
