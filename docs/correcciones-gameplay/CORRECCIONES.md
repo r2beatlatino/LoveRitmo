@@ -32,7 +32,7 @@ Cada sistema se hizo en su rama y se unió en `fix/gameplay-integracion`.
 
 | Constante | Valor | Dónde |
 |---|---|---|
-| `FIGHT_SEQUENCES` / `FIGHT_WAIT_S` | 1 secuencia por pelea (16), 1 s de espera | `room_runtime.py` |
+| `FIGHT_SEQUENCES` / `FIGHT_WAIT_S` | 4 secuencias por pelea (16), 1 s de espera | `room_runtime.py` |
 | `TOURNAMENT_WAIT_S` / `WOW_SAME_NOTE_S` | 1 s / 0,4 s | `room_runtime.py` |
 | `MONSTER_HP`, `MONSTER_DAMAGE` | vida por nivel, daño por juicio | `room_runtime.py` |
 | `PAIR_FLUSH_S`, `FRIENDSHIP_WOWS` | 2 s, 6 WOW | `room_runtime.py` |

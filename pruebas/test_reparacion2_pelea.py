@@ -8,9 +8,11 @@ if __package__ in (None, ""):  # ejecutado como archivo: la raiz del repositorio
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
 import struct
 import unittest
+from unittest import mock
 
 from pruebas import test_private_server as base
 from pruebas.test_gameplay_competitivos import SalaEnRed, SalaSinRed
+from servidor.juego import room_runtime
 
 WOW, BIEN, NORMAL, MAL, UY = 4, 3, 2, 1, 0
 RELLENO = bytes.fromhex("7c35f719")      # lo que habia en la pila del cliente: no significa nada
@@ -91,6 +93,7 @@ class Pantalla:
         return 0
 
 
+@mock.patch.object(room_runtime, "FIGHT_SEQUENCES", 1)      # una pelea por secuencia: se ve cada cierre
 class PeleaTests(SalaSinRed):
     def empezada(self, jugadores, equipos=None):
         sala = self.empezar(self.sala(16, jugadores, teams=equipos))
@@ -207,7 +210,27 @@ class PeleaTests(SalaSinRed):
         self.assertEqual(sala.mode_state, {})
 
 
+class DuracionTests(SalaSinRed):
+    """Con la duracion de verdad: se conservan casi todas las notas de la cancion."""
+    empezada, secuencia = PeleaTests.empezada, PeleaTests.secuencia
+
+    def test_notas_y_marcador_de_una_cancion_entera(self):
+        for secuencias in (12, 33, 34, 35):
+            sala, pantalla = self.empezada(4)
+            con_notas = sum(self.secuencia(sala, pantalla, numero, {0: 900, 1: 400, 2: 100, 3: 100}) for numero in range(secuencias))
+            self.assertGreaterEqual(con_notas, secuencias * 0.8)
+            antes = len(pantalla.cierres)
+            self.assertEqual(antes, secuencias // 5 + (secuencias % 5 == 4))
+            totales = tuple(sum(v for s, v in sala.scores.items() if sala.teams[s] == t) for t in (1, 2))
+            sala.finish()
+            pantalla.recibe(sala.result_extras)
+            self.assertEqual(pantalla.marcador, totales, secuencias)      # tambien lo de la pelea a medias
+            self.assertEqual(len(pantalla.cierres) - antes, int(secuencias % 5 in (1, 2, 3)))
+            self.assertEqual(pantalla.ganador(), 1)
+
+
 class PeleaConServidorTests(SalaEnRed):
+    @mock.patch.object(room_runtime, "FIGHT_SEQUENCES", 1)
     async def test_partida_como_la_del_registro(self):
         # Lo que mandaron los dos clientes en la partida fallida: sub 3 los dos, sub 4 el dueño, juicios de 20 y 80.
         alice, bob = await self.started_room(16, 2)
@@ -241,6 +264,7 @@ class PeleaConServidorTests(SalaEnRed):
                 self.assertTrue(exp > 0 and beat > 0)
             cliente.close()
 
+    @mock.patch.object(room_runtime, "FIGHT_SEQUENCES", 1)
     async def test_si_uno_calla_el_servidor_cierra_solo(self):
         alice, bob = await self.started_room(16, 2)
         await alice.send(186, juicio(0, 1000))

@@ -55,8 +55,9 @@ BEAT_GOOD_MAX = 15
 # Baile 1:1 (16): secuencias que dura cada pelea. Todos mandan un juicio por secuencia, peleen o no (0x00904d0a), y solo
 # cuentan los de los dos luchadores. Inferido, el cliente no trae la regla: el marcador de los equipos solo se llena al
 # cerrar la pelea (0x008c052a), el cierre deja un juicio pendiente por puesto (0x008c02ff) y el empate no enseña nada y
-# siguen los mismos. Tras cada victoria el cliente gasta una secuencia sin notas en cambiar de sitio (0x008c02eb).
-FIGHT_SEQUENCES = 1
+# siguen los mismos. Tras cada victoria el cliente gasta una secuencia sin notas en cambiar de sitio (0x008c02eb): con una
+# secuencia por pelea, media cancion quedaria sin notas; con 4, como mucho una de cada cinco.
+FIGHT_SEQUENCES = 4
 FIGHT_WAIT_S = 1.0       # espera a los que faltan por juzgar: entre el juicio y la secuencia siguiente hay 1,45 s o mas
 # Rodolfo (20), PARAM\EventModeRoundCount.slk: TOTAL_ROUND = 4 y ROUNDRATE_1..4. La barra de cada ronda se
 # llena con los WOW de todos; su objetivo es max(1, (compases - 2) * ROUNDRATE * jugadores / 100) (0x0086d697).
@@ -532,6 +533,9 @@ class RoomSession:
             raise ValueError("No hay partida iniciada para terminar")
         # Lo que esperaba a un compañero cuenta y se ve: va antes del 81.
         self.result_extras = [packet for team in list(self.pending) for packet in self.flush_pair(team)] + self.result_extras
+        if self.mode == 16:
+            # La cancion acaba a mitad de una pelea: se cierra, para que cuente y el marcador final sea el de verdad.
+            self.result_extras = self.dance_close(final=True) + self.result_extras
         # Receptor 0x00860284: cabecera 27 bytes y un registro de jugador de 78 bytes: slot en 0,
         # puntuacion en 1, Exp ganada (int16) en 5 y Beat ganado (int16) en 7. El byte 69 es una pieza
         # de puzzle y el uint32 en 70 puntos de gremio: a cero, o el cliente muestra premios falsos.
@@ -1304,18 +1308,19 @@ class RoomSession:
             if state["fighters"][team] == slot:
                 state["fighters"][team] = None
 
-    def dance_close(self, sequence=None):
+    def dance_close(self, sequence=None, final=False):
         """Cierra la secuencia que espera y, si con ella acaba la pelea, manda el 187 sub 2. `sequence`: la que ya ha
-        empezado, si se cierra tarde."""
+        empezado, si se cierra tarde. `final`: acaba la cancion, y con ella la pelea aunque vaya a medias."""
         pending, state = self.pending.pop(0, None), self.mode_state
-        if pending is None or not self.started:
+        if not self.started or pending is None and not (final and state["played"]):
             return []
         fighters, points = state["fighters"], state["points"]
-        for team in (1, 2):
-            points[team] += pending["records"].get(fighters[team], 0)
-        state["played"] += 1
-        state["closed"] = pending["key"]
-        if state["played"] < FIGHT_SEQUENCES and None not in fighters.values():
+        if pending is not None:
+            for team in (1, 2):
+                points[team] += pending["records"].get(fighters[team], 0)
+            state["played"] += 1
+            state["closed"] = pending["key"]
+        if not final and state["played"] < FIGHT_SEQUENCES and None not in fighters.values():
             return []
         red, blue = points[1], points[2]
         totals = self.team_total(1), self.team_total(2)
@@ -1328,7 +1333,7 @@ class RoomSession:
             winner = 1 if first > second else 2 if second > first else 0
         if winner:
             # La secuencia siguiente es la del cambio de sitio: nadie manda juicio (0x00903bfb, 0x008c065a).
-            state["closed"] = (pending["key"] if sequence is None else sequence) + 1
+            state["closed"] = (state["closed"] if sequence is None else sequence) + 1
             self.dance_rotate(3 - winner)
         state.update(played=0, points={1: 0, 2: 0})
         # ganador 0..2 (sin comprobar en 0x008c0340) | puntos de la pelea (el cliente no los lee) | puntaje

@@ -29,16 +29,17 @@ El servidor rechazaba todos los juicios por su longitud.
 - Se acepta el juicio de 20 bytes.
 - El servidor lleva los mismos luchadores que el cliente y solo compara los puntos de esos dos.
 - La pelea se cierra cuando han juzgado todos, o tras `FIGHT_WAIT_S` = 1 s si falta alguien. Entre un juicio y la secuencia siguiente hay al menos 1,45 s (R `songs.json`).
-- `FIGHT_NOTES = 8` pasa a `FIGHT_SEQUENCES = 1`.
+- `FIGHT_NOTES = 8` pasa a `FIGHT_SEQUENCES = 4`.
 
 ## Reglas inferidas
 El cliente no trae estas reglas y no se encontró ninguna fuente pública que las describa.
 
-- **Una pelea dura una secuencia (I).** El marcador solo se llena al cerrar, el cierre deja un juicio pendiente por puesto (0x8c02ff), el empate no enseña nada y el cartel dice «Misión de pelea». Consecuencia: si hay ganador siempre, la mitad de las secuencias son de cambio de sitio, sin notas. Con `FIGHT_SEQUENCES = 4` sería una de cada cinco.
+- **Una pelea dura 4 secuencias (I, elección propia).** El cliente no trae la duración. Tras cada victoria esconde las notas una secuencia entera (R 0x8c02eb): con una secuencia por pelea, media canción quedaría sin notas; con 4, como mucho una de cada cinco. Es `FIGHT_SEQUENCES`.
+- **La pelea a medias se cierra al acabar la canción (I),** para que cuente y el marcador final incluya todos los puntos.
 - **Gana quien suma más puntos (I).** El sub 2 reserva dos u32 antes de los totales de equipo, que el cliente no lee.
 
 ## Pruebas
-`pruebas/test_reparacion2_pelea.py` (11): cliente simulado a partir del ejecutable, de 1c1 a 4c4, y partida por red con la misma secuencia de paquetes del registro. Sin el arreglo fallan las 11.
+`pruebas/test_reparacion2_pelea.py` (12): cliente simulado a partir del ejecutable, de 1c1 a 4c4, y partida por red con la misma secuencia de paquetes del registro. Sin el arreglo fallan las 11.
 
 ## Pendiente
 - Ver en el juego marcador, carteles, baile de los luchadores y pausa tras cada victoria.
