@@ -980,8 +980,9 @@ class RoomSession:
                     song = self.songs.get(self.song_id) or {}
                     interval = 240.0 / max(1.0, float(song.get("BPM", 120)))
                     start = max(0.0, float(song.get("StartDelayTime", 0)))
-                    self.bot_clock = now_mono - moment
-                    self.bot_step = max(self.bot_step, max(0, int((moment - start) // interval)))
+                    # `moment` no incluye StartDelayTime (0x007f5e42).
+                    self.bot_clock = now_mono - start - moment
+                    self.bot_step = max(self.bot_step, int(moment // interval))
             if client_round >= 1:
                 state["client_round"] = max(state.get("client_round", 0), client_round)
                 target_duel = client_round - 1
@@ -1508,7 +1509,9 @@ class RoomSession:
         # Programación propia por compases, independiente de las pulsaciones humanas.
         while start + (self.bot_step + 1) * interval <= limit:
             self.bot_step += 1
-            moment = start + self.bot_step * interval
+            # El instante de los juicios cuenta sin StartDelayTime (0x007f5e42), como el que mandan los clientes:
+            # con el, el baile del bot se programaba StartDelayTime segundos tarde (0x006d9df8).
+            moment = self.bot_step * interval
             for slot, profile in self.bots.items():
                 if self.mode == 12:
                     state = self.mode_state

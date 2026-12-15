@@ -158,5 +158,48 @@ class SongStartTests(GameTests):
         self.assertEqual(session.bot_clock, 500.25)
 
 
+class BotMomentTests(unittest.TestCase):
+    """El f32 de un juicio son los segundos de cancion desde el final de StartDelayTime (0x007f5e42)."""
+
+    def session(self, mode):
+        session = room_runtime.RoomSession({}, mode=mode, bot_count=0)
+        session.songs = {1: {"BPM": 120.0, "StartDelayTime": 16.0, "Second": 120.0}}
+        session.song_id = 1
+        session.bots = {1: {"name": "Bot", "level": 1, "accuracy": 100, "appearance": [7, 6, 624, 199, 13]}}
+        session.bot_count = 1
+        session.bot_scores, session.bot_combos, session.bot_wows = {1: 0}, {1: 0}, {1: 0}
+        session.teams = {0: 1, 1: 2}
+        self.assertEqual(session.start()[0], (43, b"\x01"))
+        return session
+
+    def test_moment_does_not_include_the_start_delay(self):
+        session = self.session(1)
+        session.bot_clock = 100.0
+        self.assertEqual(session.tick_bots(now=117.9), [])          # la introduccion y el primer compas
+        (identifier, body), = session.tick_bots(now=118.0)
+        self.assertEqual((identifier, struct.unpack_from("<f", body, 13)[0]), (73, 2.0))
+        (_, body), = session.tick_bots(now=120.0)
+        self.assertEqual(struct.unpack_from("<f", body, 13)[0], 4.0)
+
+    def test_presentation_of_the_stage_delays_the_bots(self):
+        for mode, extra in ((1, 0.0), (14, 11.0), (21, 10.0)):
+            session = self.session(mode)
+            with mock.patch.object(room_runtime.time, "monotonic", return_value=50.0):
+                session.song_started(0.5)
+            self.assertEqual(session.bot_clock, 50.5 + extra)
+
+    def test_score_battle_follows_the_clock_of_the_human(self):
+        session = self.session(12)
+        with mock.patch.object(room_runtime.time, "monotonic", return_value=1000.0):
+            session.song_started()
+            session.handle(186, struct.pack("<HB", 12, 1))
+        # El humano toca el compas 5 (10 s de cancion) a los 26,5 s: 16 de introduccion y medio de retraso.
+        with mock.patch.object(room_runtime.time, "monotonic", return_value=1026.5):
+            session.handle(186, struct.pack("<HBIHHBf", 12, 2, 100, 1, 1, 4, 10.0))
+        self.assertEqual((session.bot_clock, session.bot_step), (1000.5, 5))
+        moments = [struct.unpack_from("<f", body, 13)[0] for _, body in session.tick_bots(now=1028.6) if body[2] == 2]
+        self.assertEqual(moments, [12.0])
+
+
 if __name__ == "__main__":
     unittest.main()
