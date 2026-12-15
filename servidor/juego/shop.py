@@ -131,6 +131,10 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
     package = random_boxes.is_package_box(sn)
     attend_box = random_boxes.is_attend_box(sn)
     shop_box = random_boxes.is_shop_box(sn)
+    if hearts is not None:
+        # 336..338 estan en HEART_PACKS y tambien en las Starbox (_STARBOX_FIXED): manda el pack de corazones,
+        # como antes. Sin esto, con el sorteo antes de gastar se daban los corazones y ademas un premio de caja.
+        xmas = package = attend_box = shop_box = False
     is_randbox = xmas or package or attend_box or shop_box
     failed = [(SC_SEND_USEITEM, struct.pack('<IB', sn, 0))]
     if hearts is None and title_action is None and not is_randbox:

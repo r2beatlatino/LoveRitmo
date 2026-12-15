@@ -1547,7 +1547,10 @@ class LabServer:
                             (account, sn, int(time.time())),
                         ).fetchone()
                         if row is not None and room is not None and seat is not None:
-                            consume_packets = shop._consume_general_row(self.characters, account, row[0], row[1])
+                            shop._consume_general_row(connection, account, row[0], row[1])
+                    if row is not None and room is not None and seat is not None:
+                        # Fuera de la transaccion, como en shop.use_item (event_inventory confirma la suya).
+                        consume_packets = shop._consumed_packets(self.characters, account, row[0], row[1])
                     event("sn_emotion", item_sn=sn, ok=row is not None and room is not None)
                     if row is None or room is None or seat is None:
                         await send(SC_SN_EMOTION, b"\x00")
