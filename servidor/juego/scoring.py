@@ -16,6 +16,8 @@ U32 = 0xffffffff
 PERCENT_MAX = 1000
 JUDGE_POINTS_MAX = 5000
 MODES = range(1, 33)
+# Salta salta (19) cuenta de 1 en 1 y su marcador solo sabe dibujar ganancias de 1, 2, 4 y 8 (0x0077e467): no se aumenta.
+FIXED_MODES = (19,)
 # Orden de score_judge_points: WOW, BIEN, NORMAL, MAL y UY (juicios 4, 3, 2, 1 y 0 del cliente).
 JUDGES = (4, 3, 2, 1, 0)
 # Frases seguidas con NORMAL o mejor para que cuente score_combo_percent (regla pedida; el corte es el de los bots).
@@ -45,6 +47,8 @@ class Scoring:
 
     def rate(self, mode):
         """Multiplicador global por el del modo, sobre 10000."""
+        if mode in FIXED_MODES:
+            return 10000
         return self.percent * self.mode_percent.get(mode, 100)
 
     def points(self, delta, judge=None, streak=0, fever=False, bonus=False):

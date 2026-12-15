@@ -155,6 +155,7 @@ class Room:
         self.master = 0
         self.master_group = 0
         self.finished = set()
+        self.result_sent = set()   # cuentas que ya recibieron el 81 de la ultima cancion
         self.finish_task = None
         # Envia las jugadas de los modos 15/19 cuyo compañero no respondio a tiempo.
         self.pair_task = None
@@ -584,9 +585,16 @@ class Room:
             replies = self.session.monster_request(body, seat.slot, self.master)
             await self.deliver(self.seats.values() if body[:1] == b"\x02" else [seat], replies)
             return True
+        if (identifier == 186 and self.session.mode == 30 and body[2:3] == b"\x05" and self.wallet is not None
+                and self.wallet.hearts_of(seat.account) < self.session.monster_card_cost(seat.slot)):
+            # Segunda carta del jefe sin corazones para pagarla: no hay carta.
+            self.event("monster_card_refused", room_id=self.id, account_id=seat.account)
+            return True
         replies = self.session.handle(identifier, body, seat.slot)
         if replies is None:
             return False
+        # Las cartas se cobran y se guardan antes de contestar: si el jugador se cae al recibirla, ya es suya.
+        paid = self.pay_cards()
         if identifier == 68 and self.session.mode in PAIR_MODES and self.session.bots:
             # Paso a un modo de parejas: los bots salen de la sala, como al crearla (set_bots no los deja).
             replies = replies + self.set_bots(0, [])
@@ -624,16 +632,11 @@ class Room:
             self.finished.clear()
             self.activity.clear()
             self.cancel_finish_timer()
+            self.session.genders = self.genders()
             if self.session.started and self.session.mode == 30 and self.wallet is not None:
                 await self.charge_all(MONSTER_COST[self.session.monster[1]])
-        if self.session.beat_grants and self.wallet is not None:
-            grants, self.session.beat_grants = self.session.beat_grants, []
-            for slot, beat in grants:
-                await self.grant(slot, beat)
-        if self.session.heart_charges and self.wallet is not None:
-            charges, self.session.heart_charges = self.session.heart_charges, []
-            for slot, hearts in charges:
-                await self.charge(slot, 0, hearts)
+        for target, packets in paid:
+            await self.deliver([target], packets)
         return True
 
     # --- bots que pone un GM o el panel ----------------------------------------------------------
@@ -801,15 +804,35 @@ class Room:
             # Saldos absolutos: da igual si el cliente ya lo habia descontado por su cuenta.
             await self.deliver([target], [packet])
 
-    async def grant(self, slot, beat):
-        """Abona Beat a un jugador sentado y le manda sus saldos (136 absoluto)."""
-        human, target = self.session.humans.get(slot), self.seats.get(slot)
-        if human is None:
-            return
-        packet = self.wallet.give(human["account"], beat)
-        self.event("room_beat_granted", room_id=self.id, account_id=human["account"], beat=beat)
-        if target is not None:
-            await self.deliver([target], [packet])
+    def pay_cards(self):
+        """Cobra los corazones y guarda el premio de las cartas del jefe recien elegidas. Devuelve lo que hay que
+        mandar a cada uno despues de la carta: el 136 con sus saldos y, si va por correo, el aviso."""
+        from servidor.juego import monster_prizes as prizes
+        if self.wallet is None:
+            return []
+        chosen, self.session.card_prizes = self.session.card_prizes, []
+        result = []
+        for slot, cost, prize in chosen:
+            human, target = self.session.humans[slot], self.seats.get(slot)
+            account, kind, value, packets = human["account"], prize["kind"], prize["value"], []
+            if cost and self.wallet.charge(account, 0, cost) is None:
+                self.event("room_charge_failed", room_id=self.id, account_id=account, beat=0, hearts=cost)
+            beat, hearts = value * (kind == prizes.BEAT), value * (kind == prizes.HEARTS)
+            if kind == prizes.EXP:
+                # El cliente la suma con el 81 (session.finish la añade ahi); la cuenta, ya.
+                self.wallet.give_experience(account, value)
+                human["level"], human["experience"] = self.wallet.level_of(account)
+                card_exp = self.session.mode_state["card_exp"]
+                card_exp[slot] = card_exp.get(slot, 0) + value
+            elif kind in (prizes.GEM, prizes.ITEM):
+                notice = self.wallet.give_monster_item(account, kind, value, prize["duration"])
+                if notice is not None:
+                    packets.append(notice)
+            packets.append(self.wallet.give(account, beat, hearts))
+            self.event("monster_card", room_id=self.id, account_id=account, kind=kind, value=value, hearts_paid=cost)
+            if target is not None:
+                result.append((target, packets))
+        return result
 
     def fix_teams(self, teams):
         """Partida rapida de Fam: cada Fam en su equipo. Devuelve los 112 de quien ya estaba sentado."""
@@ -983,7 +1006,10 @@ class Room:
     async def finish_request(self, seat):
         """Resultados cuando todos terminaron, o tras FINISH_GRACE_S para no esperar a nadie colgado."""
         if self.session.final_result is not None:
-            await self.deliver([seat], [(81, self.session.final_result)])
+            # Un 80 repetido no vuelve a traer el 81: el cliente suma su Exp y su Beat cada vez que lo recibe (0x008607bb).
+            if seat.account not in self.result_sent:
+                self.result_sent.add(seat.account)
+                await self.deliver([seat], [(81, self.session.final_result)])
             return
         if not self.session.started:
             return
@@ -994,9 +1020,10 @@ class Room:
             self.finish_task = asyncio.create_task(self._finish_later())
 
     async def publish_results(self):
-        if self.session.final_result is None and not self.session.started:
-            return
+        if not self.session.started:
+            return   # ya publicados: volver a hacerlo pagaria los premios otra vez
         result = self.session.finish()
+        self.result_sent = {seat.account for seat in self.members()}
         self.finished.clear()
         self.cancel_finish_timer()
         self.reset_start()

@@ -123,6 +123,16 @@ class ScoreRaiseTests(SessionCase):
                 29: (186, struct.pack("<HBfIIHHB", 29, 1, 1.0, value, 0, 0, 0, 4), 8),
                 30: (186, struct.pack("<HBI3xh2xBfB", 30, 1, value, 1, 4, 1.0, 0), 5)}
 
+    @staticmethod
+    def next_note(mode, body, step):
+        """La nota siguiente en los modos que descartan el mismo juicio repetido: otro momento y otra secuencia."""
+        body = bytearray(body)
+        if mode in (3, 9, 15, 30):
+            struct.pack_into("<f", body, {3: 9, 9: 9, 15: 14, 30: 15}[mode], 1.0 + step)
+        if mode == 30:
+            struct.pack_into("<H", body, 12, step)
+        return bytes(body)
+
     def test_every_mode_raises_screen_results_and_not_the_prizes(self):
         for mode, (identifier, body, at) in self.notes(4001).items():
             with self.subTest(mode=mode):
@@ -131,7 +141,8 @@ class ScoreRaiseTests(SessionCase):
                     humans, teams = (2, {0: 1, 1: 1}) if mode in (3, 9) else (2, {0: 1, 1: 2}) if mode in room_runtime.TEAM_MODES else (1, None)
                     session = self.session(mode, humans, teams=teams, score_config=config, beat_reward=(1, 1))
                     totals = []
-                    for _ in range(30):
+                    for step in range(30):
+                        body = self.next_note(mode, body, step)
                         packets = ([(148, session.couple_judgement(0, body))] if identifier == 147
                                    else session.handle(identifier, body, slot=0))
                         totals.append(next(struct.unpack_from("<I", b, at)[0] for _, b in packets if len(b) >= at + 4))
@@ -147,17 +158,25 @@ class ScoreRaiseTests(SessionCase):
                 self.assertEqual(raised[2], plain[0])
 
     def test_pair_modes_with_a_shared_packet(self):
-        # 15: los dos van en el mismo 187. 19: los puntos los pone el servidor por cada salto.
-        for mode, value, body in ((15, 1001, note_186(15, 1001, sub=1)),
-                                  (19, 100, struct.pack("<HBHHBfB", 19, 1, 3, 0, 1, 0.0, 1))):
-            for config, raised in ((scoring.NEUTRAL, value * 2), (UP, value * 3)):
-                session = self.session(mode, 2, teams={0: 1, 1: 1}, score_config=config)
-                for slot in (0, 1, 0, 1):
-                    packets = session.handle(186, body, slot=slot)
-                self.assertEqual((session.scores, session.base_score(0)), ({0: raised, 1: raised}, value * 2), mode)
-                points = struct.unpack_from("<I", packets[0][1], 7 if mode == 15 else 8)[0]
-                self.assertEqual(points, raised * 2)
-                self.assertEqual(self.results(session)[0][1:], song_rewards(value * 2, 1, 2))
+        # 15: los dos van en el mismo 187.
+        for config, raised in ((scoring.NEUTRAL, 2002), (UP, 3003)):
+            session = self.session(15, 2, teams={0: 1, 1: 1}, score_config=config)
+            for turn, slot in enumerate((0, 1, 0, 1)):
+                packets = session.handle(186, self.next_note(15, note_186(15, 1001, sub=1), turn // 2), slot=slot)
+            self.assertEqual((session.scores, session.base_score(0)), ({0: raised, 1: raised}, 2002))
+            self.assertEqual(struct.unpack_from("<I", packets[0][1], 7)[0], raised * 2)
+            self.assertEqual(self.results(session)[0][1:], song_rewards(2002, 1, 2))
+
+    def test_jump_points_are_never_raised(self):
+        # 19: el marcador solo sabe dibujar ganancias de 1, 2, 4 y 8 (0x0077e467); con el aumento, 2 pasaria a 3.
+        self.assertEqual(scoring.Scoring(150, {19: 300}).rate(19), 10000)
+        body = struct.pack("<HBHHBfB", 19, 1, 3, 0, 1, 0.0, 3)
+        for config in (scoring.NEUTRAL, UP):
+            session = self.session(19, 2, teams={0: 1, 1: 1}, score_config=config)
+            for slot in (0, 1):
+                session.handle(186, body, slot=slot)
+            self.assertEqual(session.scores, {0: 2, 1: 2})
+            self.assertEqual(self.results(session)[0][1:], song_rewards(2, 1, 2, 19))
 
     def test_saved_results_match_the_screen(self):
         saved = []
@@ -229,20 +248,19 @@ class ScoreRaiseTests(SessionCase):
             self.assertEqual(totals[1], {slot: score * 3 // 2 for slot, score in totals[0].items()}, mode)
 
     def test_boss_is_not_cheaper(self):
+        # El daño sale del juicio (MONSTER_DAMAGE), no de los puntos: el aumento no abarata al jefe.
         for config in (scoring.NEUTRAL, UP):
             session = self.session(30, 1, score_config=config)
-            body = bytearray(20)
-            struct.pack_into("<HBI", body, 0, 30, 1, 100000)
-            body[14] = 4
             damage = []
-            for _ in range(3):
-                (_, record), = session.handle(186, bytes(body), slot=0)
+            for step in range(3):
+                body = bytearray(20)
+                struct.pack_into("<HBI", body, 0, 30, 1, 100000)
+                body[14] = 4
+                (_, record), = session.handle(186, self.next_note(30, body, step), slot=0)
                 damage.append(struct.unpack_from("<I", record, 4 + 22)[0])
-                if len(damage) == 2:
-                    with self.assertRaises(ValueError):
-                        session.handle(186, struct.pack("<HBB", 30, 4, 1), slot=0)
-            self.assertEqual(damage, [100000, 200000, 250000])
-            self.assertEqual(len(session.handle(186, struct.pack("<HBB", 30, 4, 1), slot=0)), 1)
+            self.assertEqual(damage, [room_runtime.MONSTER_DAMAGE[4] * n for n in (1, 2, 3)])
+            with self.assertRaises(ValueError):
+                session.handle(186, struct.pack("<HBB", 30, 4, 1), slot=0)
 
     def test_rival_of_the_tournament_keeps_its_strength(self):
         def play(config):
