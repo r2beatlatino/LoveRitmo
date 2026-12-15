@@ -54,6 +54,8 @@ services:
       LR_PUNTOS_LOCURA: ${LR_PUNTOS_LOCURA:-}
       LR_PUNTOS_BONO: ${LR_PUNTOS_BONO:-}
       LR_PUNTOS_JUICIO: ${LR_PUNTOS_JUICIO:-}
+      # diagnóstico temporal: 1 = resumen de cada partida en el registro (vacía = apagado)
+      LR_DIAGNOSTICO: ${LR_DIAGNOSTICO:-}
     ports:
       # login y juego: abiertos (el juego anuncia LR_IP_PUBLICA con estos mismos números)
       - "${LR_PUERTO_LOGIN:-16101}:${LR_PUERTO_LOGIN:-16101}"

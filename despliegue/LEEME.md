@@ -56,6 +56,7 @@ curl http://127.0.0.1:16103/salud
 | `LR_BONO_TOPE_EXP`, `LR_BONO_TOPE_BEAT` | `exp_bonus_cap`, `beat_bonus_cap` | Tope de la suma de porcentajes de bono; los dobladores van después. Vacías = 300 y 150 |
 | `LR_PUNTOS`, `LR_PUNTOS_MODO` | `score_percent`, `score_mode_percent` | Aumento de la puntuación en %: de todos los modos (vacía = 150) y de cada modo (`17:120,30:90`). No cambia la Exp ni el Beat. Detalle en `documentacion/SERVIDOR.md`, «Puntuación» |
 | `LR_PUNTOS_COMBO`, `LR_PUNTOS_LOCURA`, `LR_PUNTOS_BONO`, `LR_PUNTOS_JUICIO` | `score_combo_percent`, `score_fever_percent`, `score_bonus_percent`, `score_judge_points` | Aumentos aparte por racha, locura, bonus y juicio (`WOW,BIEN,NORMAL,MAL,UY` en puntos). Vacías = sin cambio |
+| `LR_DIAGNOSTICO` | `match_diagnostics` | Temporal: `1` escribe un resumen de cada partida en el registro (`match_trace`) y quién salió a mitad (`match_left`). Vacía = apagado |
 
 ## Afuera
 
@@ -83,6 +84,24 @@ curl http://127.0.0.1:16103/salud
   de adentro (`R2_CUENTAS_URL`, en el compose del Coordinador `http://cuentas:48195`, con la ficha
   `R2_CUENTAS_FICHA_INTERNA`): el contenedor tiene que poder llegar a él.
   Si no responde, nadie es GM en ese momento (el jugador recibe «No se pudo comprobar el permiso, intente de nuevo»).
+
+## Qué código está corriendo
+
+La «Versión» del panel y el `build` del evento `listening` son la huella de los `.py` de `servidor/`. En una copia de la
+rama, `python servidor/comun/version.py` tiene que dar lo mismo; si no, el contenedor no tiene ese código (la imagen no
+se arma si falla una prueba, y sigue andando la anterior).
+
+```bash
+docker exec loveritmo-prueba python servidor/comun/version.py
+```
+
+Con `LR_DIAGNOSTICO=1`, al acabar cada partida sale un evento `match_trace`: por puesto, cuántos paquetes de cada clase
+(`id/subcomando/bytes`) mandó y recibió el cliente, cuáles se quedaron **sin respuesta** o se rechazaron (con un ejemplo),
+los puntos, los equipos y el estado del modo. No lleva nombres, IP ni chat.
+
+```bash
+docker logs loveritmo-prueba 2>&1 | grep -E '"match_(trace|left)"|judgement_failed|protocol_error|server_error|rate_limited|send_stalled' | tail -n 30
+```
 
 ## Administrar cuentas
 

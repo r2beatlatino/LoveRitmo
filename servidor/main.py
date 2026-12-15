@@ -28,6 +28,7 @@ from servidor.comun.protocol import ROOM_LOGGED_BODY_IDS, SC_BROADCAST_JOIN_ROOM
 from servidor.comun.registro import LogWriter
 from servidor.comun.transport import Codec, read_packet, write_packets
 from servidor.comun import rutas
+from servidor.comun import version
 from servidor.comun.red import normal_ip
 from servidor.juego.room_runtime import BEAT_GOOD_MAX, BEAT_GOOD_MIN, BEAT_REWARD_MAX, BEAT_REWARD_MIN, BONUS_BEAT_MAX, COUPLE_JUDGE_MODES, PAIR_MODES, TEAM_MODES, RoomSession, encode_chat
 from servidor.juego.bots import load_settings as load_bots
@@ -90,7 +91,7 @@ from servidor.login.auth_protocol import ConnectionGuard, PacketRate, extract_cr
 from servidor.juego import shop
 
 
-BUILD = "2026-10-28-inventory-body-starters"
+BUILD = version.huella()   # la misma que da `python servidor/comun/version.py` en una copia igual
 SEND_DRAIN_TIMEOUT_S = 10      # un cliente que no lee en este tiempo se desconecta
 SEND_BUFFER_LIMIT = 1 << 20    # o si acumula mas de 1 MiB sin leer
 CS_PING = 0x385                # 901 -> 902: aviso de que sigue conectado y medida de latencia
@@ -189,6 +190,7 @@ class LabServer:
         self.rooms.on_title_award = self.award_title
         self.rooms.resolve_theme = self.resolve_room_theme
         self.rooms.wallet = self
+        self.rooms.diagnostics = bool((self.config or {}).get("match_diagnostics"))
         self.voice = VoiceRelayServer(self)
         self.rooms.on_voice_change = self.voice.notify_room
         self.layout = layout
