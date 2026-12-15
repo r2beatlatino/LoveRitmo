@@ -357,9 +357,8 @@ class RoomSession:
             players.extend(record)
         self.final_result = bytes(header + players)
         if self.mode == 14 and not self.mode_state.get("winner_sent"):
-            # Ganador del titulo antes del 81 (0x008c4952; 255 = nadie).
-            self.mode_state["winner_sent"] = True
-            self.result_extras = [(187, struct.pack("<HBB", 14, 4, self.title_winner()))]
+            # Respaldo: si nadie cerro la votacion, el ganador va antes del 81 (0x008c4952; 255 = nadie).
+            self.result_extras = self.title_close()
         if self.results is not None:
             for slot, human in self.humans.items():
                 match = self.match_id if slot == 0 else f"{self.match_id}-{slot}"
@@ -802,7 +801,8 @@ class RoomSession:
                 "intro": set(),
             }
         if self.mode == 14:
-            return {"title": self.rng.randint(1, TITLE_COUNT), "votes": {}, "wows": {}}
+            # votes: bolas recibidas por puesto; thrown: bolas lanzadas por puesto; closing: quien ya termino de votar.
+            return {"title": self.rng.randint(1, TITLE_COUNT), "votes": {}, "wows": {}, "thrown": {}, "closing": set()}
         if self.mode == 4:
             return {"carrier": None, "since": time.monotonic(), "exploded": None}
         if self.mode == 8:
@@ -1196,29 +1196,46 @@ class RoomSession:
             return [(187, struct.pack("<HBBI", 14, 2, slot, total) + body[7:18] + bytes((marca,))
                      + struct.pack("<H", points))]
         if sub == 3 and len(body) == 4:
-            # Voto (0x008c4911 suma sin comprobar el puesto): uno por jugador y solo a puestos ocupados.
-            if body[3] not in self.occupied() or slot in state["votes"]:
+            # Bola lanzada (0x008c541f): cada jugador lanza tantas bolas como gano en la cancion (su valor, WOW // 3,
+            # 0x008c5f76) y manda un 186 sub 3 por bola. El contador de cada puesto solo sube con el eco 187 sub 3
+            # (0x008c4938, suma sin comprobar el puesto): sin eco, la bola no cuenta en ninguna pantalla.
+            target = body[3]
+            if (target not in self.occupied() or target == slot or state.get("winner_sent")
+                    or state["thrown"].get(slot, 0) >= state["wows"].get(slot, 0) // 3):
                 return []
-            state["votes"][slot] = body[3]
-            return [(187, struct.pack("<HBB", 14, 3, body[3]))]
+            state["thrown"][slot] = state["thrown"].get(slot, 0) + 1
+            state["votes"][target] = state["votes"].get(target, 0) + 1
+            return [(187, struct.pack("<HBB", 14, 3, target))]
         if sub == 4 and len(body) == 3:
-            # Fin de votacion emitido por el cliente (0x008c4ce0): entrega el ganador antes del 80.
+            # Fin de la votacion de este cliente (0x008c4ce0): el ganador sale cuando terminaron todos (o al
+            # vencer el plazo que lleva rooms.py), no con el primero: si no, se perdian los votos de los demas.
             if state.get("winner_sent"):
                 return []
-            state["winner_sent"] = True
-            return [(187, struct.pack("<HBB", 14, 4, self.title_winner()))]
+            state["closing"].add(slot)
+            return self.title_close() if self.title_ready() else []
         raise ValueError(f"Subcomando de Titulo no implementado: {sub}")
 
+    def title_ready(self):
+        """Todos los humanos que siguen en la sala terminaron de votar."""
+        state = self.mode_state
+        return self.mode == 14 and not state.get("winner_sent") and bool(state.get("closing")) and set(self.humans) <= state["closing"]
+
+    def title_close(self):
+        """187 sub 4 con el ganador, una sola vez por partida."""
+        if self.mode_state.get("winner_sent"):
+            return []
+        self.mode_state["winner_sent"] = True
+        return [(187, struct.pack("<HBB", 14, 4, self.title_winner()))]
+
     def title_winner(self):
+        """Gana quien recibio mas bolas. Con empate el cliente pasa por ResultScore, que resalta a los empatados con
+        su puntuacion (0x0076d68c, 0x0076c996), y despues muestra el premio del ganador que mande el servidor: se
+        desempata por puntuacion (inferido) y, si sigue igual, por el puesto mas bajo. Sin bolas, 255 (nadie)."""
         occupied = self.occupied()
-        # El voto a uno mismo no cuenta: si no, bastaria votarse para ganar un titulo guardado.
-        votes = [s for voter, s in self.mode_state.get("votes", {}).items() if s in occupied and s != voter]
+        votes = {s: n for s, n in self.mode_state.get("votes", {}).items() if s in occupied and n > 0}
         if not votes:
             return 0xFF
-        counts = {s: votes.count(s) for s in set(votes)}
-        best = max(counts.values())
-        winners = [s for s, n in counts.items() if n == best]
-        return winners[0] if len(winners) == 1 else 0xFF
+        return max(votes, key=lambda s: (votes[s], self.slot_score(s), -s))
 
     def fam_score(self, sub, body, slot):
         """Batalla Fam (22): 3 rondas de supervivencia por equipos. Receptor 187 en 0x008d3bd1."""

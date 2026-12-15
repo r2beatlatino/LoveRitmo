@@ -59,6 +59,9 @@ LIST_SLOTS = 8
 MAX_ROOMS = 999
 SEND_TIMEOUT_S = 2.0
 FINISH_GRACE_S = 15.0
+# Titulo arriba (14): tras el primer fin de votacion se espera a los demas como mucho este tiempo (regla propia;
+# los clientes que ya terminaron esperan el 187 sub 4 en su pantalla de votacion).
+TITLE_VOTE_GRACE_S = 6.0
 # Las partidas mas cortas no dan experiencia de pareja ni puntos de amigo secreto: empezar y
 # terminar al instante no puede servir para acumularlos.
 from servidor.juego.rewards import MIN_REWARD_S  # noqa: E402  (un solo umbral para todos los premios)
@@ -164,6 +167,7 @@ class Room:
         # Partida rapida de Fam: equipo fijo de cada cuenta (1 la Fam del creador, 2 la otra).
         self.fixed_teams = {}
         self.lucky_task = None
+        self.title_task = None
 
     # --- consulta -------------------------------------------------------------------------------
     def seat_of(self, account):
@@ -396,6 +400,9 @@ class Room:
         packets = [(SC_BROADCAST_LEAVE_ROOM, bytes((seat.slot, 0))),
                    (SC_BROADCAST_SLOT, bytes((seat.slot, 0, SLOT_CLOSED if seat.slot in self.closed else SLOT_OPEN)))]
         packets += promoted
+        if self.session.started and self.session.title_ready():
+            # Se fue el ultimo que faltaba por votar: el ganador sale ya para los demas.
+            packets += self._apply_title_award(self.session.title_close())
         if seat.slot == self.master:
             self.master = min(self.seats)
             packets.append(self.master_packet())
@@ -515,6 +522,10 @@ class Room:
             # Paso a un modo de parejas: los bots salen de la sala, como al crearla (set_bots no los deja).
             replies = replies + self.set_bots(0, [])
         replies = self._apply_title_award(replies)
+        if (identifier == 186 and self.session.mode == 14 and body[2:3] == b"\x04" and not replies
+                and self.session.started and not self.session.mode_state.get("winner_sent")
+                and (self.title_task is None or self.title_task.done())):
+            self.title_task = asyncio.create_task(self._close_title_later(self.session.mode_state))
         if identifier in SCORES:
             self.note_activity(seat.slot)
         if identifier == 42 and replies == [(43, b"\x02")]:
@@ -868,6 +879,12 @@ class Room:
                 await self.on_results(self)
             except Exception as error:
                 self.event("room_results_hook_failed", room_id=self.id, detail=str(error))
+
+    async def _close_title_later(self, state):
+        """Cierra la votacion del titulo si alguien no la termina (se colgo o tarda)."""
+        await asyncio.sleep(TITLE_VOTE_GRACE_S)
+        if self.session.mode_state is state and self.session.mode == 14 and not state.get("winner_sent"):
+            await self.deliver(self.members(), self._apply_title_award(self.session.title_close()))
 
     def cancel_finish_timer(self):
         if self.finish_task is not None and self.finish_task is not asyncio.current_task():

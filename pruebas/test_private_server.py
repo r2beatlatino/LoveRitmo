@@ -1250,13 +1250,12 @@ class RoomTests(LobbyTests):
             expected_points = 1 if step == 3 else 0
             expected_marca = bytes((1 if step == 3 else 0,))
             self.assertEqual(await alice.receive(), (187, struct.pack("<HBBI", 14, 2, 0, 5 * step) + note[7:18] + expected_marca + struct.pack("<H", expected_points)))
-        await alice.send(186, struct.pack("<HBB", 14, 3, 0))
-        self.assertEqual(await alice.receive(), (187, struct.pack("<HBB", 14, 3, 0)))
+        # La bola lanzada a uno mismo no cuenta y no tiene eco (el contador del cliente solo sube con el eco).
         await alice.send(186, struct.pack("<HBB", 14, 3, 0))
         self.assertEqual(await drain(alice), [])
         await alice.send(80, b"")
         packets = await drain(alice)
-        # El voto a uno mismo se acepta pero no cuenta: no hay ganador ni titulo guardado.
+        # Nadie recibio bolas: no hay ganador ni titulo guardado.
         self.assertEqual([i for i, _ in packets][:2], [187, 81])
         self.assertEqual(packets[0][1], struct.pack("<HBB", 14, 4, 0xFF))
         self.assertEqual(self.server.characters.titles(self.alice), ((0, 0, 0), 0))
@@ -1293,6 +1292,133 @@ class RoomTests(LobbyTests):
         profile = self.server.characters.profile(account)
         profile["beat"], profile["hearts"] = beat, hearts
         self.server.characters.update_profile(profile, account)
+
+    def title_session(self, humans=3):
+        from servidor.juego import room_runtime
+        session = room_runtime.RoomSession({}, mode=14, bot_count=0, songs_path=self.server.songs_path)
+        session.songs = {1: {"BPM": 120.0, "StartDelayTime": 0.0, "Second": 60.0}}
+        session.song_id = 1
+        for slot in range(1, humans):
+            session.add_human(slot, 100 + slot, b"P%d" % slot, 1, 1)
+        self.assertEqual(session.start()[0], (43, b"\x01"))
+        return session
+
+    @staticmethod
+    def title_wows(session, slot, wows, value=10):
+        for _ in range(wows):
+            session.handle(186, struct.pack("<HBIHHHBfH", 14, 2, value, 0, 1, 2, 4, 0.5, 0), slot=slot)
+
+    @staticmethod
+    def title_throw(session, slot, target):
+        return session.handle(186, struct.pack("<HBB", 14, 3, target), slot=slot)
+
+    def test_title_balls_one_vote_per_ball(self):
+        # Cada jugador lanza tantas bolas como gano (WOW // 3, 0x008c5f76), un 186 sub 3 por bola (0x008c541f).
+        session = self.title_session(3)
+        self.title_wows(session, 0, 7)       # 2 bolas
+        self.title_wows(session, 1, 3)       # 1 bola
+        echo = lambda target: [(187, struct.pack("<HBB", 14, 3, target))]
+        self.assertEqual(self.title_throw(session, 0, 1), echo(1))
+        self.assertEqual(self.title_throw(session, 0, 2), echo(2))
+        self.assertEqual(self.title_throw(session, 0, 2), [])          # ya no le quedan bolas
+        self.assertEqual(self.title_throw(session, 1, 1), [])          # a uno mismo: sin eco
+        self.assertEqual(self.title_throw(session, 1, 5), [])          # puesto vacio
+        self.assertEqual(self.title_throw(session, 1, 2), echo(2))
+        self.assertEqual(self.title_throw(session, 2, 0), [])          # sin bolas
+        self.assertEqual(session.mode_state["votes"], {1: 1, 2: 2})
+        self.assertEqual(session.title_winner(), 2)
+
+    def test_title_winner_waits_for_every_voter(self):
+        # El ganador sale cuando terminaron todos, no con el primero: los votos de los demas cuentan.
+        session = self.title_session(3)
+        self.title_wows(session, 0, 3)
+        self.title_wows(session, 2, 6)
+        self.title_throw(session, 0, 1)
+        close = struct.pack("<HB", 14, 4)
+        self.assertEqual(session.handle(186, close, slot=0), [])
+        self.title_throw(session, 2, 0)
+        self.title_throw(session, 2, 0)
+        self.assertEqual(session.handle(186, close, slot=1), [])
+        self.assertEqual(session.handle(186, close, slot=2), [(187, struct.pack("<HBB", 14, 4, 0))])
+        # Una sola vez: ni otro cierre ni el 81 lo repiten, y ya no se aceptan bolas.
+        self.assertEqual(session.handle(186, close, slot=2), [])
+        self.assertEqual(self.title_throw(session, 0, 2), [])
+        session.finish()
+        self.assertEqual(session.result_extras, [])
+
+    def test_title_tie_goes_to_the_best_score(self):
+        # Empate de bolas: el cliente pasa por ResultScore (0x0076c996) y luego muestra el premio del ganador:
+        # gana el de mas puntuacion; con la misma, el puesto mas bajo. Sin bolas, 255.
+        session = self.title_session(3)
+        self.title_wows(session, 0, 6)
+        self.title_wows(session, 1, 3, value=100)
+        self.title_wows(session, 2, 3, value=50)
+        self.title_throw(session, 0, 1)
+        self.title_throw(session, 0, 2)
+        self.assertEqual(session.title_winner(), 1)
+        session.scores[2] = session.scores[1]
+        self.assertEqual(session.title_winner(), 1)
+        session.scores[2] += 1
+        self.assertEqual(session.title_winner(), 2)
+        self.assertEqual(self.title_session(2).title_winner(), 0xFF)
+        # Si nadie cierra la votacion, el 81 lleva el ganador como respaldo.
+        session.finish()
+        self.assertEqual(session.result_extras, [(187, struct.pack("<HBB", 14, 4, 2))])
+
+    async def test_title_slots_keep_the_old_titles(self):
+        # Un hueco vacio en medio no hace perder el titulo de la izquierda.
+        alice = await self.enter("alice", "secret1", "Alicia")
+        self.server.characters.connection.execute("INSERT INTO character_titles VALUES (?, 7, 0, 9, 0)", (self.alice,))
+        self.assertTrue(self.server.characters.grant_title(12, self.alice))
+        self.assertEqual(self.server.characters.titles(self.alice), ((7, 9, 12), 0))
+        self.assertFalse(self.server.characters.grant_title(13, self.alice))
+        alice.close()
+
+    async def title_room(self):
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        await alice.send(25, create_room_body(mode=14))
+        await drain(alice)
+        await bob.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        await drain(bob)
+        await drain(alice)
+        await alice.send(42, b"")
+        await drain(alice, 1.5)
+        await drain(bob, 1.5)
+        note = struct.pack("<HBIHHHBfH", 14, 2, 5, 0, 1, 2, 4, 0.5, 0)
+        for _ in range(3):
+            await bob.send(186, note)
+        await drain(alice)
+        await drain(bob)
+        await bob.send(186, struct.pack("<HBB", 14, 3, 0))
+        await drain(alice)
+        await drain(bob)
+        return alice, bob
+
+    async def test_title_vote_closes_after_the_grace_time(self):
+        from servidor.juego import rooms as rooms_module
+        alice, bob = await self.title_room()
+        with mock.patch.object(rooms_module, "TITLE_VOTE_GRACE_S", 0.5):
+            await alice.send(186, struct.pack("<HB", 14, 4))
+            self.assertEqual(await drain(alice, 0.2), [])
+            packets = await drain(alice, 1.0)
+        # Bob no cerro: al vencer el plazo el ganador (Alicia) sale para los dos, con su 34 y su titulo guardado.
+        self.assertEqual([i for i, _ in packets], [34, 187])
+        self.assertEqual(packets[1][1], struct.pack("<HBB", 14, 4, 0))
+        self.assertEqual([i for i, _ in await drain(bob)], [34, 187])
+        title_id = self.server.rooms.get(1).session.mode_state["title"]
+        self.assertEqual(self.server.characters.titles(self.alice), ((0, 0, title_id), 0))
+        alice.close()
+        bob.close()
+
+    async def test_title_vote_closes_when_the_last_voter_leaves(self):
+        alice, bob = await self.title_room()
+        await alice.send(186, struct.pack("<HB", 14, 4))
+        self.assertEqual(await drain(alice, 0.2), [])
+        bob.close()
+        packets = await drain(alice, 1.0)
+        self.assertIn((187, struct.pack("<HBB", 14, 4, 0)), packets)
+        alice.close()
 
     async def test_monster_hit_points_and_cards(self):
         # Derrota al monstruo (30): jefe elegido con 2024/2025, coste en Beat, vida al empezar, daño y
