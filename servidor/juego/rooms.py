@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, ROOM_SLOT_BYTES, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
 from servidor.juego import lucky_box
 from servidor.juego.avatar_inventory import character_gender
-from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, encode_chat
+from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, PAIR_MODES, encode_chat
 
 CS_JOIN_ROOM = 27
 SC_JOIN_ROOM_RESULT = 29
@@ -59,6 +59,9 @@ LIST_SLOTS = 8
 MAX_ROOMS = 999
 SEND_TIMEOUT_S = 2.0
 FINISH_GRACE_S = 15.0
+# Titulo arriba (14): tras el primer fin de votacion se espera a los demas como mucho este tiempo (regla propia;
+# los clientes que ya terminaron esperan el 187 sub 4 en su pantalla de votacion).
+TITLE_VOTE_GRACE_S = 6.0
 # Las partidas mas cortas no dan experiencia de pareja ni puntos de amigo secreto: empezar y
 # terminar al instante no puede servir para acumularlos.
 from servidor.juego.rewards import MIN_REWARD_S  # noqa: E402  (un solo umbral para todos los premios)
@@ -169,6 +172,7 @@ class Room:
         self.active_powers = {}
         self.match_powers = {}
         self.lucky_task = None
+        self.title_task = None
 
     def activate_power(self, account, item_sn):
         from servidor.juego.rewards import combine_powers
@@ -445,6 +449,9 @@ class Room:
         packets = [(SC_BROADCAST_LEAVE_ROOM, bytes((seat.slot, 0))),
                    (SC_BROADCAST_SLOT, bytes((seat.slot, 0, SLOT_CLOSED if seat.slot in self.closed else SLOT_OPEN)))]
         packets += promoted
+        if self.session.started and self.session.title_ready():
+            # Se fue el ultimo que faltaba por votar: el ganador sale ya para los demas.
+            packets += self._apply_title_award(self.session.title_close())
         if was_master:
             self.master, self.master_group = min(self.seats), 0
             packets.append(self.master_packet())
@@ -564,7 +571,14 @@ class Room:
         replies = self.session.handle(identifier, body, seat.slot)
         if replies is None:
             return False
+        if identifier == 68 and self.session.mode in PAIR_MODES and self.session.bots:
+            # Paso a un modo de parejas: los bots salen de la sala, como al crearla (set_bots no los deja).
+            replies = replies + self.set_bots(0, [])
         replies = self._apply_title_award(replies)
+        if (identifier == 186 and self.session.mode == 14 and body[2:3] == b"\x04" and not replies
+                and self.session.started and not self.session.mode_state.get("winner_sent")
+                and (self.title_task is None or self.title_task.done())):
+            self.title_task = asyncio.create_task(self._close_title_later(self.session.mode_state))
         if identifier in SCORES:
             self.note_activity(seat.slot)
         if identifier == 42 and replies == [(43, b"\x02")]:
@@ -593,6 +607,10 @@ class Room:
             self.cancel_finish_timer()
             if self.session.started and self.session.mode == 30 and self.wallet is not None:
                 await self.charge_all(MONSTER_COST[self.session.monster[1]])
+        if self.session.beat_grants and self.wallet is not None:
+            grants, self.session.beat_grants = self.session.beat_grants, []
+            for slot, beat in grants:
+                await self.grant(slot, beat)
         if self.session.heart_charges and self.wallet is not None:
             charges, self.session.heart_charges = self.session.heart_charges, []
             for slot, hearts in charges:
@@ -764,6 +782,16 @@ class Room:
             # Saldos absolutos: da igual si el cliente ya lo habia descontado por su cuenta.
             await self.deliver([target], [packet])
 
+    async def grant(self, slot, beat):
+        """Abona Beat a un jugador sentado y le manda sus saldos (136 absoluto)."""
+        human, target = self.session.humans.get(slot), self.seats.get(slot)
+        if human is None:
+            return
+        packet = self.wallet.give(human["account"], beat)
+        self.event("room_beat_granted", room_id=self.id, account_id=human["account"], beat=beat)
+        if target is not None:
+            await self.deliver([target], [packet])
+
     def fix_teams(self, teams):
         """Partida rapida de Fam: cada Fam en su equipo. Devuelve los 112 de quien ya estaba sentado."""
         self.fixed_teams = dict(teams)
@@ -921,6 +949,12 @@ class Room:
                 await self.on_results(self)
             except Exception as error:
                 self.event("room_results_hook_failed", room_id=self.id, detail=str(error))
+
+    async def _close_title_later(self, state):
+        """Cierra la votacion del titulo si alguien no la termina (se colgo o tarda)."""
+        await asyncio.sleep(TITLE_VOTE_GRACE_S)
+        if self.session.mode_state is state and self.session.mode == 14 and not state.get("winner_sent"):
+            await self.deliver(self.members(), self._apply_title_award(self.session.title_close()))
 
     def cancel_finish_timer(self):
         if self.finish_task is not None and self.finish_task is not asyncio.current_task():

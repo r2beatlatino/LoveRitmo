@@ -70,6 +70,9 @@ DEFAULTS = {
     "permisos_url": "",
     # Respaldo solo para el laboratorio local SIN Coordinador: Eñeños ID de los GM. Vacia = nadie.
     "gm_enenos": [],
+    # Mucho Beat (13): Beat por cada WOW en Hora Beat, al azar entre estos dos (ambos incluidos).
+    "beat_reward_min": 10,
+    "beat_reward_max": 29,
 }
 
 # Variable de entorno -> (opcion, tipo). LR_CLAVE_PUBLICA gana a R2_CUENTAS_CLAVE_PUBLICA (el
@@ -95,6 +98,8 @@ ENVIRONMENT = (
     ("LR_PERMISOS_URL", "permisos_url", str),
     ("R2_CUENTAS_URL", "permisos_url", str),
     ("LR_GM_ENENOS", "gm_enenos", list),
+    ("LR_BEAT_MIN", "beat_reward_min", int),
+    ("LR_BEAT_MAX", "beat_reward_max", int),
 )
 ENVIRONMENTS = ("", "prod", "prueba")
 # Audiencia del pase (aud) cuando no se elige con LR_PASE_JUEGO o enenos_game.
@@ -129,7 +134,7 @@ def env_overrides(environ=None):
             continue
         if kind is int:
             if not value.isdigit():
-                raise ValueError(f"{variable}: se espera un numero de puerto")
+                raise ValueError(f"{variable}: se espera un numero entero")
             value = int(value)
         elif kind is list:
             value = [part.strip() for part in value.split(",") if part.strip()]
@@ -244,6 +249,10 @@ def validate(raw, environ=None):
                              ("lockout_s", 10, 604800), ("session_ttl_s", 10, 3600),
                              ("backup_interval_s", 300, 86400), ("backup_keep", 1, 1000)):
         _integer(config[field], field, low, high)
+    _integer(config["beat_reward_min"], "beat_reward_min (LR_BEAT_MIN)", 0, 1000)
+    _integer(config["beat_reward_max"], "beat_reward_max (LR_BEAT_MAX)", 0, 1000)
+    if config["beat_reward_min"] > config["beat_reward_max"]:
+        raise ValueError("beat_reward_min (LR_BEAT_MIN) no puede ser mayor que beat_reward_max (LR_BEAT_MAX)")
     for field in ("allow_registration", "capture_login_layout"):
         if type(config[field]) is not bool:
             raise ValueError(f"{field}: debe ser true o false")

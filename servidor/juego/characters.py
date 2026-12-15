@@ -155,7 +155,8 @@ class CharacterStore:
         (t1, t2, t3), keep = self.titles(account)
         if t1 and t2 and t3:
             return False
-        updated = (t2, t3, int(title_id))
+        # Los que ya tiene, juntos a la derecha y el nuevo el ultimo: con (a, 0, b) no se pierde a.
+        updated = tuple(([0, 0, 0] + [t for t in (t1, t2, t3) if t] + [int(title_id)])[-3:])
         with self.connection:
             self.connection.execute(
                 "INSERT INTO character_titles VALUES (?, ?, ?, ?, ?) ON CONFLICT(account) DO UPDATE SET title1=excluded.title1, title2=excluded.title2, title3=excluded.title3",

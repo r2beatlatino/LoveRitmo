@@ -194,9 +194,14 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
 
             # Captura real de 18 B en modo 20 subcomando 1 (judge=4 WOW)
             pkt_wow = bytes.fromhex("140001245b00000000f9001d00042fba0043")
+            # Baile >= 0 (fin del compas 29): el bot contesta con ese mismo compas, antes que el humano.
             replies = session.mode_score(pkt_wow, slot=0)
-            self.assertEqual(len(replies), 1)
-            resp_id, resp_body = replies[0]
+            self.assertEqual(len(replies), 2)
+            bot_id, bot_body = replies[0]
+            self.assertEqual((bot_id, len(bot_body)), (187, 19))
+            self.assertEqual(struct.unpack("<HBBIHhHBf", bot_body)[2], 1)
+            self.assertEqual(struct.unpack("<HBBIHhHBf", bot_body)[6], 29)
+            resp_id, resp_body = replies[-1]
             self.assertEqual(resp_id, 187)
             self.assertEqual(len(resp_body), 19)
             mode, sub, slot, total, res16, h1, h2, judge, moment = struct.unpack("<HBBIHhHBf", resp_body)
@@ -211,11 +216,9 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             r3 = session.mode_score(bytes.fromhex("140003"), slot=0)
             self.assertEqual(r3, [(187, struct.pack("<HBB", 20, 3, 0))])
 
-            # Bots en modo 20 emiten 187 de 19 B y suman puntos
+            # En el modo 20 los bots solo contestan al compas del humano: sin reloj propio.
             session.bot_clock = 0.0
-            bot_pkts = session.tick_bots(now=30.0)
-            self.assertTrue(bot_pkts)
-            self.assertTrue(all(pid == 187 and len(payload) == 19 for pid, payload in bot_pkts))
+            self.assertEqual(session.tick_bots(now=30.0), [])
 
     def test_bomb_meeting_nonstop_and_team_modes(self):
         import json, struct
@@ -367,6 +370,8 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             catalog = SimpleNamespace(entries={"0:2124": {}})
             session = room_runtime.RoomSession(catalog, mode=13, songs_path=songs_path, bot_count=1)
             session.start()
+            # Un Beat por evento para seguir la cuenta (el valor real sale al azar de beat_reward).
+            session.beat_reward = (1, 1)
 
             def send_phrase(judge, client_beat=0, slot=0):
                 pkt = bytearray(bytes.fromhex("0d000280100000000029000000040000403f0000"))
