@@ -176,5 +176,65 @@ class ChartKeepsOriginalColumnsTests(SyntheticServerTest):
         self.assertEqual((fresh[8], fresh[9], fresh[10], fresh[23]), ("Dance", "0", "1", "50000"))
 
 
+class ChartAudioReplacementTests(SyntheticServerTest):
+    """Hallazgo 3: cambiar el audio de una cancion existente sin pisar audios ajenos y con su fila de hash."""
+
+    def hashes(self, overlay: Path) -> dict[str, str]:
+        _, text, _ = fake_decode(overlay / "PARAM/soundhashtable.slk.spak", None)
+        return {r[1]: r.get(2, "") for r in mp.sylk_rows(text)[1:]}
+
+    def test_audio_shared_with_another_song_is_not_overwritten(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "Tema A", "compartido"), song_row(3002, "Tema B", "compartido", singer="Otro")])
+        snb = overlay / "Sound/BKG/compartido.snb"
+        before_snb, before_mt = snb.read_bytes(), (overlay / "PARAM/musictable.slk.spak").read_bytes()
+        with self.assertRaisesRegex(ValueError, "otras canciones"):
+            cc.save_chart_to_overlay(root, chart_meta(3001, "Tema A", "compartido"), BARS, OGG)
+        self.assertEqual(snb.read_bytes(), before_snb)
+        self.assertEqual((overlay / "PARAM/musictable.slk.spak").read_bytes(), before_mt)
+
+    def test_other_difficulties_of_the_same_song_follow_the_new_audio(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "Tema A", "tema_a"), song_row(3003, "Tema A", "tema_a", difficulty=8)])
+        cc.save_chart_to_overlay(root, chart_meta(3001, "Tema A", "tema_a"), BARS, OGG)
+        snb = (overlay / "Sound/BKG/tema_a.snb").read_bytes()
+        self.assertEqual(snb, b"SNB" + OGG)
+        self.assertEqual(self.hashes(overlay)["tema_a.snb"], mp.client_md5(snb))
+        entries = json.loads((root / "data/music-catalog.json").read_text(encoding="utf-8"))["entries"]
+        self.assertEqual(entries["0:3001"]["header_hex"], "aa" * 128)
+        self.assertEqual(entries["0:3003"]["header_hex"], "aa" * 128)
+
+    def test_new_filename_gets_its_hash_row(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "Tema A", "compartido"), song_row(3002, "Tema B", "compartido", singer="Otro")])
+        cc.save_chart_to_overlay(root, chart_meta(3001, "Tema A", "tema_a_propio"), BARS, OGG)
+        hashes = self.hashes(overlay)
+        self.assertEqual(hashes["tema_a_propio.snb"], mp.client_md5(b"SNB" + OGG))
+        self.assertIn("compartido.snb", hashes)
+        self.assertEqual(read_rows(overlay)[3001]["Filename"], "tema_a_propio")
+        self.assertEqual(read_rows(overlay)[3002]["Filename"], "compartido")
+        entries = json.loads((root / "data/music-catalog.json").read_text(encoding="utf-8"))["entries"]
+        self.assertEqual(entries["0:3001"]["filename"], "tema_a_propio.snb")
+        self.assertEqual(entries["0:3002"]["filename"], "compartido.snb")
+
+    def test_plana_catalog_keeps_the_ogg_unencrypted(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "Tema A", "tema_a")], plana=True)
+        cc.save_chart_to_overlay(root, chart_meta(3001, "Tema A", "tema_a"), BARS, OGG)
+        self.assertEqual((overlay / "Sound/BKG/tema_a.snb").read_bytes(), OGG)
+        entry = json.loads((root / "data/music-catalog.json").read_text(encoding="utf-8"))["entries"]["0:3001"]
+        self.assertNotIn("key_hex", entry)
+        self.assertEqual(entry["md5"], mp.client_md5(OGG))
+        self.assertTrue((overlay / "soundhashtable.plana.slk").is_file())
+        self.assertFalse((root / "evidence/tables/soundhashtable.slk").exists())
+
+    def test_renaming_the_file_without_new_audio_is_rejected(self):
+        root = self.tmp / "srv"
+        overlay = make_server(root, [song_row(3001, "Tema A", "tema_a")])
+        with self.assertRaisesRegex(ValueError, "sin cargar audio"):
+            cc.save_chart_to_overlay(root, chart_meta(3001, "Tema A", "otro_nombre"), BARS)
+        self.assertEqual(read_rows(overlay)[3001]["Filename"], "tema_a")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -972,6 +972,95 @@ def build_song_row_dict(
     return row
 
 
+def _prepare_audio_replacement(
+    ctx: dict,
+    rows: list[dict[int, str]],
+    hdr: dict[int, str],
+    row_dict: dict[int, str],
+    sid: int,
+    ogg_bytes: bytes,
+) -> dict:
+    """Prepara en memoria el cambio de audio de una cancion que ya esta en el juego, sin escribir nada.
+
+    - No pisa un .snb que usa otra cancion (otro titulo o artista; las otras dificultades del mismo tema
+      si lo comparten, igual que en music_porter): para esas hay que elegir otro nombre de archivo.
+    - Si el archivo es nuevo, agrega su fila a soundhashtable; si ya estaba, actualiza su MD5.
+    - Respeta el modo plano del catalogo (ctx["plana"]): el .snb es el Ogg completo, sin cifrar.
+    - Actualiza en ctx["catalog"] la entrada de este ID y la de todo ID que use el mismo archivo.
+    """
+    overlay: Path = ctx["overlay"]
+    target_exe: Path = ctx["target_exe"]
+    col_by_name = {label: col for col, label in hdr.items()}
+    fn_col = col_by_name.get("Filename", 6)
+    title_col = col_by_name.get("Title", 2)
+    singer_col = col_by_name.get("Singer", 3)
+
+    base_fn = mp._safe_audio_name(str(row_dict.get(fn_col, "")))
+    snb_name = f"{base_fn}.snb"
+    snb_key = snb_name.casefold()
+    bkg = (overlay / "Sound" / "BKG").resolve()
+    snb_path = (bkg / snb_name).resolve()
+    if snb_path.parent != bkg:
+        raise ValueError(f"Ruta de audio fuera de Sound/BKG: {snb_name}")
+
+    def owner_of(r: dict[int, str]) -> tuple[str, str]:
+        return (str(r.get(title_col, "")).strip().casefold(), str(r.get(singer_col, "")).strip().casefold())
+
+    me = owner_of(row_dict)
+    others = sorted({
+        f"{r.get(title_col, '')} (ID {r.get(1, '')})"
+        for r in rows[1:]
+        if str(r.get(fn_col, "")).strip().casefold() == base_fn.casefold()
+        and not (r.get(1, "").isdecimal() and int(r[1]) == sid)
+        and owner_of(r) != me
+    })
+    if others:
+        raise ValueError(
+            f"El audio {snb_name} tambien lo usan otras canciones ({', '.join(others[:5])}). "
+            "Cambia 'Archivo' a un nombre nuevo para no cambiarles la musica."
+        )
+
+    if ctx.get("plana"):
+        # Musica sin llaves: el archivo del disco ES el Ogg completo.
+        if not ogg_bytes.startswith(b"OggS") or len(ogg_bytes) < 1024:
+            raise ValueError("El archivo Ogg de entrada es invalido o demasiado pequeno")
+        snb_bytes, header_hex, key_hex = ogg_bytes, None, None
+    else:
+        snb_bytes, header_hex, key_hex = mp.encrypt_ogg_to_snb(ogg_bytes, target_exe)
+    digest = mp.client_md5(snb_bytes)
+
+    sh_spak = overlay / "PARAM" / "soundhashtable.slk.spak"
+    sh_pfx, sh_txt, sh_enc = mp.decode_spak_table(sh_spak, target_exe)
+    sh_body, sh_max_y = mp.clean_sylk_body(sh_txt)
+    known = {r.get(1, "").strip().casefold() for r in mp.sylk_rows(sh_txt)[1:] if r.get(1, "").strip()}
+    if snb_key in known:
+        sh_upd = mp.update_soundhashtable_hashes(sh_body, {snb_key: digest}) + "E\r\n"
+    else:
+        y = sh_max_y + 1
+        sh_upd = sh_body + f'C;X1;Y{y};K"{snb_name}"\r\nC;X2;Y{y};K"{digest}"\r\n' + "E\r\n"
+
+    entry = {
+        "key_hex": key_hex,
+        "header_hex": header_hex,
+        "filename": snb_name,
+        "reconstruction": "chart_creator",
+    } if key_hex else {"filename": snb_name, "reconstruction": "chart_creator", "md5": digest}
+    entries = ctx["catalog"]["entries"]
+    # Las otras dificultades que comparten el archivo necesitan el encabezado nuevo para seguir sonando.
+    for key in [k for k, e in entries.items() if k.startswith("0:") and str(e.get("filename", "")).casefold() == snb_key]:
+        entries[key] = dict(entry)
+    entries[f"0:{sid}"] = dict(entry)
+
+    return {
+        "snb_path": snb_path,
+        "snb_bytes": snb_bytes,
+        "sh_spak": sh_spak,
+        "sh_spak_bytes": mp.encode_spak_table(sh_pfx, sh_upd, target_exe, sh_enc),
+        "sh_plain": mp.encode_table_text(sh_upd, sh_enc, "soundhashtable"),
+        "digest": digest,
+    }
+
+
 def save_chart_to_overlay(
     server_root: Path,
     meta: dict,
@@ -1052,38 +1141,46 @@ def save_chart_to_overlay(
     encoded_spak = mp.encode_spak_table(mt_prefix, updated_txt, target_exe, mt_enc)
     encoded_plain = mp.encode_table_text(updated_txt, mt_enc, "musictable")
 
-    mp.write_atomic(mt_spak, encoded_spak)
-    tables_dir = server_root / "evidence" / "tables"
-    if tables_dir.is_dir():
-        mp.write_atomic(tables_dir / "musictable.slk", encoded_plain)
-
     songs_path = ctx["songs_path"]
     songs_list = json.loads(songs_path.read_text(encoding="utf-8")) if songs_path.is_file() else []
     songs_list = [s for s in songs_list if int(s.get("ID", -1)) != sid]
     songs_list.append(mp.parse_song_record(hdr, row_dict))
     songs_list.sort(key=lambda s: int(s.get("ID", 0)))
-    mp.write_atomic(songs_path, json.dumps(songs_list))
 
+    col_by_name = {label: col for col, label in hdr.items()}
+    fn_col = col_by_name.get("Filename", 6)
+    new_fn = str(row_dict.get(fn_col, "")).strip()
+    audio = None
     if ogg_bytes is not None:
-        # Actualizar tambien el .snb del overlay si se sustituyo el audio
-        snb_name = f"{mp._safe_audio_name(meta['filename'])}.snb"
-        snb_bytes, hdr_hex, key_hex = mp.encrypt_ogg_to_snb(ogg_bytes, target_exe)
-        mp.write_atomic(overlay / "Sound" / "BKG" / snb_name, snb_bytes)
-        sh_spak = overlay / "PARAM" / "soundhashtable.slk.spak"
-        sh_pfx, sh_txt, sh_enc = mp.decode_spak_table(sh_spak, target_exe)
-        sh_body, _ = mp.clean_sylk_body(sh_txt)
-        digest = mp.client_md5(snb_bytes)
-        sh_upd = mp.update_soundhashtable_hashes(sh_body, {snb_name.casefold(): digest}) + "E\r\n"
-        mp.write_atomic(sh_spak, mp.encode_spak_table(sh_pfx, sh_upd, target_exe, sh_enc))
-        if tables_dir.is_dir():
-            mp.write_atomic(tables_dir / "soundhashtable.slk", mp.encode_table_text(sh_upd, sh_enc, "soundhashtable"))
-        ctx["catalog"]["entries"][f"0:{sid}"] = {
-            "key_hex": key_hex,
-            "header_hex": hdr_hex,
-            "filename": snb_name,
-            "reconstruction": "chart_creator",
-        }
+        audio = _prepare_audio_replacement(ctx, rows, hdr, row_dict, sid, ogg_bytes)
+    elif new_fn.casefold() != str(orig_row.get(fn_col, "")).strip().casefold():
+        raise ValueError(
+            f"Cambiaste 'Archivo' a {new_fn!r} sin cargar audio nuevo: la cancion quedaria sin musica. "
+            "Carga el audio o deja el nombre original."
+        )
+
+    # Todo preparado y validado: primero el audio y sus tablas, la musictable al final.
+    tables_dir = server_root / "evidence" / "tables"
+    if audio is not None:
+        mp.write_atomic(audio["snb_path"], audio["snb_bytes"])
+        mp.write_atomic(audio["sh_spak"], audio["sh_spak_bytes"])
+        if ctx.get("plana"):
+            # La tabla de evidence/ describe el overlay recifrado: la plana queda solo en su carpeta.
+            mp.write_atomic(overlay / "soundhashtable.plana.slk", audio["sh_plain"])
+        else:
+            if tables_dir.is_dir():
+                mp.write_atomic(tables_dir / "soundhashtable.slk", audio["sh_plain"])
+            reconstructed_copy = overlay / "soundhashtable.reconstructed.slk"
+            if reconstructed_copy.is_file():
+                mp.write_atomic(reconstructed_copy, audio["sh_plain"])
         mp.write_atomic(ctx["catalog_path"], json.dumps(ctx["catalog"], indent=2))
+        ctx["settings"]["playable_songs"] = sum(1 for k in ctx["catalog"]["entries"] if k.startswith("0:"))
+        mp.write_atomic(ctx["settings_path"], json.dumps(ctx["settings"], indent=2))
+
+    mp.write_atomic(songs_path, json.dumps(songs_list))
+    if tables_dir.is_dir():
+        mp.write_atomic(tables_dir / "musictable.slk", encoded_plain)
+    mp.write_atomic(mt_spak, encoded_spak)
 
     log(f"Chart actualizado en musictable ID {sid}: {meta['title']} ({len(bars)} bloques)")
     return {"mode": "updated", "id": sid, "bars": len(bars)}
