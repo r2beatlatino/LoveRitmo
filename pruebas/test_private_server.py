@@ -230,10 +230,12 @@ class ProtocolHelperTests(unittest.TestCase):
 
 
 class FakeClient:
-    """Cliente minimo con el mismo intercambio de claves y cifrado que el juego."""
+    """Cliente minimo con el mismo intercambio de claves y cifrado que el juego, y con su misma comprobacion del largo
+    de cada paquete: el juego corta la conexion si no cuadra (PE_BADSIZE, 0x006aefca)."""
 
     def __init__(self, server):
         self.codec = Codec(server.modes)
+        self.contracts = server.records
 
     async def connect(self, port):
         self.reader, self.writer = await asyncio.open_connection("127.0.0.1", port)
@@ -252,7 +254,12 @@ class FakeClient:
         await self.writer.drain()
 
     async def receive(self):
-        return await asyncio.wait_for(read_packet(self.reader, self.codec), 5)
+        identifier, body = await asyncio.wait_for(read_packet(self.reader, self.codec), 5)
+        contract = self.contracts.get(identifier, {})
+        size = contract.get("client_size")
+        if size is not None and (len(body) != size if contract["client_size_exact"] else len(body) > size):
+            raise AssertionError(f"El juego cortaria la conexion: {identifier} de {len(body)} bytes y acepta {size}")
+        return identifier, body
 
     async def closed(self):
         try:

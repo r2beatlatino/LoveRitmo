@@ -13,6 +13,7 @@ servidor con paquetes que el cliente original ya maneja (FF existentes). **No se
 | [RECOMPENSAS.md](RECOMPENSAS.md) | EXP, Beat, cartas del monstruo y gemas |
 | [PRUEBAS.md](PRUEBAS.md) | Lo ejecutado y lo que hay que mirar en el juego |
 | [PENDIENTES.md](PENDIENTES.md) | Lo que falta, lo bloqueado y lo que hay que decidir |
+| [reparacion-2/](reparacion-2/README.md) | Segunda vuelta, con los informes de fallo del 15-12: Bomba, Escalera, Pelea en equipo, ropa, Mucho Beat y x3 |
 
 **Evidencia.** R = leído (dirección del exe, tabla o registro). I = inferido. «Regla pedida» = la pidió el equipo, no es original.
 «Regla propia» = la eligió el servidor porque el cliente no la trae.
@@ -31,7 +32,7 @@ IMPLEMENTADO: corregido y con pruebas automáticas, pero falta verlo en el juego
 | 5 | Salta salta: animaciones y combo disparado | Cada 187 borraba el salto de los demás, y el servidor sumaba 100 por salto | Toda la sala en el mismo 187; 1, 2, 4 u 8 puntos | `room_runtime.py`, `rewards.py` | IMPLEMENTADO | `test_gameplay_cooperativos` |
 | 6 | Pareja: el corazón no crece | Se esperaba 0,3 s al compañero y los clientes iban separados 1,3 s; los tramos sin juicio lo vaciaban | El WOW espera hasta 2 s al de la pareja; esos tramos no vacían el corazón | `room_runtime.py`, `rooms.py` | IMPLEMENTADO (falta un bono: ver PENDIENTES) | `test_gameplay_cooperativos` |
 | 7 | El bono de combo no se contabiliza | No reproducido: el cliente lo suma dentro de los puntos que manda y el servidor lo cuenta | Prueba que lo fija; multiplicador de combo configurable | `scoring.py` | IMPLEMENTADO | `test_gameplay_motor` |
-| 8 | Pelea de equipo sin puntaje | El marcador solo cambia al acabar una pelea, y cada pelea duraba 30 notas: una o ninguna por canción. El reparto de equipos al empezar no se avisaba | Peleas de 8 notas; 112 antes de empezar; sin bots en el 16 | `room_runtime.py`, `rooms.py` | IMPLEMENTADO (puntos, marcador y 81 comprobados por red) | `test_gameplay_competitivos` |
+| 8 | Pelea de equipo sin puntaje | El juego manda el juicio con 20 bytes y el servidor exigía 16: rechazaba todas las notas | Acepta los 20; pelean los mismos luchadores que en el cliente, 4 secuencias por pelea ([reparación 2](reparacion-2/pelea_equipo.md)); 112 antes de empezar; sin bots en el 16 | `room_runtime.py`, `rooms.py` | IMPLEMENTADO (duración de la pelea: regla propia) | `test_reparacion2_pelea` |
 | 9 | Listo no obligatorio | El 42 nunca se validaba, y al entrar se mandaba un 41 que invierte la marca: todos salían listos | El servidor rechaza con 43 (2) mientras falte alguien; marcas sincronizadas | `rooms.py`, `protocol.py` | VERIFICADO | `test_gameplay_personajes`, `test_gameplay_integracion` |
 | 10 | Bomba: el juego se cierra y expulsa | El 151 iba con 8 bytes y el cliente exige 7: cortaba la conexión él mismo | 151 de 7 bytes ([reparacion-2/bomba.md](reparacion-2/bomba.md)) | `room_runtime.py` | IMPLEMENTADO; falta verlo en el juego | `test_reparacion2_bomba` |
 | 11 | Retraso entre jugadores | Cada PC empezaba la canción al terminar de cargar (0,97 a 1,18 s de diferencia en las capturas) | Arranque común (45 → 46), reparto sin esperas | `rooms.py`, `main.py`, `transport.py`, `registro.py` | VERIFICADO en el servidor; el texto del juicio REQUIERE CAMBIOS EN CLIENTE | `test_gameplay_sincronizacion`, banco |

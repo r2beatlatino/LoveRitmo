@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from servidor.juego.characters import CharacterStore
-from servidor.juego.avatar_inventory import event_inventory, clothing_inventory, character_info, purchased_inventory, creation_problem
+from servidor.juego.avatar_inventory import avatar_items, event_inventory, clothing_inventory, character_info, purchased_inventory, creation_problem
 from servidor.juego.tutorials import CS_REQ_TUTORIAL, SC_SEND_TUTORIAL, TutorialStore
 from servidor.juego.musicdata import MusicCatalog
 from servidor.login.bkg_http import BkgHttpServer
@@ -2072,7 +2072,7 @@ async def run(args, stop=None):
             server = await asyncio.start_server(implementation.handle, bind, port)
             servers.append(server)
             scope = ("login-server" if port == args.port else "game-server") if implementation.public else "prototype-character-bootstrap"
-            implementation.event("listening", address=bind, port=port, scope=scope, build=BUILD, log_bodies=os.environ.get("LOVERITMO_LOG_BODIES") == "1")
+            implementation.event("listening", address=bind, port=port, scope=scope, build=BUILD, clothes=len(avatar_items()), log_bodies=os.environ.get("LOVERITMO_LOG_BODIES") == "1")
         voice_port = config["voice_port"] if config is not None else getattr(args, "voice_port", DEFAULT_VOICE_PORT)
         if args.role != "login" and voice_port:
             try:
