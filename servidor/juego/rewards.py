@@ -16,12 +16,16 @@ BASE_EXP, SCORE_PER_EXP = 20, 1000
 BASE_BEAT, SCORE_PER_BEAT = 100, 200
 WINNER_BONUS = 1.2  # primer puesto con dos o más personas en la sala
 FIELD_MAX = 32767   # int16 del paquete
+# Salta salta (19) puntua de 1 en 1: para el premio, cada punto vale lo que 100 de los demas modos (lo que valia
+# antes cada salto), asi la Exp y el Beat de la cancion no cambian.
+MODE_SCALE = {19: 100}
 
 
-def song_rewards(score, rank=1, humans=1):
+def song_rewards(score, rank=1, humans=1, mode=None):
     """(exp, beat) por una canción con esa puntuación. Sin puntuación no hay premio."""
     if score <= 0:
         return 0, 0
+    score *= MODE_SCALE.get(mode, 1)
     exp = BASE_EXP + score // SCORE_PER_EXP
     beat = BASE_BEAT + score // SCORE_PER_BEAT
     if humans > 1 and rank == 1:

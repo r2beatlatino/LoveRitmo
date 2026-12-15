@@ -1003,7 +1003,7 @@ class RoomTests(LobbyTests):
         await drain(bob, 1.5)
         return alice, bob
 
-    async def couple_note_zero(self, mode):
+    async def couple_note_zero(self, mode, gauge):
         # El receptor del 148 lee [tabla + nota*4 - 4] sin comprobar (0x00884c5a / 0x0087b64e): una nota 0
         # no se reenvia, y quien la manda sigue conectado.
         alice, bob = await self.started_pair_room(mode)
@@ -1013,17 +1013,17 @@ class RoomTests(LobbyTests):
         # Una nota valida sigue llegando a los dos.
         note = struct.pack("<HIHBf", 1, 99, 2, 4, 0.5)
         await bob.send(147, note)
-        expected = struct.pack("<HB", 1, 1) + struct.pack("<BIHh", 1, 99, 3, 0) + b"\x01\x01" + struct.pack("<I", 99) + note[6:]
+        expected = struct.pack("<HB", 1, 1) + struct.pack("<BIHh", 1, 99, gauge, 0) + b"\x01\x01" + struct.pack("<I", 99) + note[6:]
         for client in (alice, bob):
             self.assertEqual(await client.receive(), (148, expected))
         alice.close()
         bob.close()
 
     async def test_couple_party_rejects_note_zero(self):
-        await self.couple_note_zero(3)
+        await self.couple_note_zero(3, gauge=3)
 
     async def test_best_friend_rejects_note_zero(self):
-        await self.couple_note_zero(9)
+        await self.couple_note_zero(9, gauge=3)   # 1 de los 6 WOW que llenan la estrella
 
     async def test_couple_judgement_only_in_its_modes(self):
         # Solo las fabricas de los modos 3 y 9 registran el 148: en otro modo el 147 no suma ni se reenvia.
@@ -1078,7 +1078,7 @@ class RoomTests(LobbyTests):
             self.assertEqual(head[7], 2)
             records = [struct.unpack_from("<BIHHBfH", body, 13 + 16 * i) for i in range(2)]
             self.assertEqual([(r[0], r[1], r[6]) for r in records], [(0, 50 * (note + 1), 0), (1, 100 * (note + 1), 10 * (note + 1))])
-        # Si el compañero no juega la nota, la jugada sale sola a los 0,3 s.
+        # Solo un WOW espera al del compañero: otro juicio sale solo, al momento.
         await bob.send(186, attack(9, 100, 3, 0))
         identifier, body = await bob.receive()
         # Sigue el tiempo de Beat (estado 1) y va solo él (n2 = 1).
@@ -1099,7 +1099,7 @@ class RoomTests(LobbyTests):
         self.assertEqual([i for i, _ in await drain(alice, 1.5)][:2], [43, 44])
         jump = lambda ok: struct.pack("<HBHHBfB", 19, 1, 0x125 if ok else 0x133, 0, ok, 0.0, 1)
         await alice.send(186, jump(1))
-        self.assertEqual(await alice.receive(), (187, struct.pack("<HBHBBBIHB", 19, 1, 0, 1, 1, 1, 100, 1, 1) + struct.pack("<BH", 0, 0x125) + bytes(4)))
+        self.assertEqual(await alice.receive(), (187, struct.pack("<HBHBBBIHB", 19, 1, 0, 1, 1, 1, 1, 1, 1) + struct.pack("<BH", 0, 0x125) + bytes(4)))
         await alice.send(80, b"")
         await drain(alice)
         bob = await self.enter("bob_2", "secret2", "Roberto")
@@ -1112,7 +1112,7 @@ class RoomTests(LobbyTests):
         await alice.send(186, jump(1))
         await bob.send(186, jump(1))
         identifier, body = await alice.receive()
-        self.assertEqual(struct.unpack_from("<HBHBBBIHB", body), (19, 1, 0, 1, 1, 2, 200, 1, 2))
+        self.assertEqual(struct.unpack_from("<HBHBBBIHB", body), (19, 1, 0, 1, 1, 2, 2, 1, 2))
         self.assertEqual((await bob.receive())[1], body)
         alice.close()
         bob.close()

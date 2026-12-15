@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, ROOM_SLOT_BYTES, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
 from servidor.juego import lucky_box
 from servidor.juego.avatar_inventory import character_gender
-from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, PAIR_MODES, encode_chat
+from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, PAIR_FLUSH_S, PAIR_MODES, PAIR_WAIT_S, encode_chat
 
 CS_JOIN_ROOM = 27
 SC_JOIN_ROOM_RESULT = 29
@@ -879,7 +879,7 @@ class Room:
         while self.session.pending:
             await asyncio.sleep(PAIR_FLUSH_S)
             # Margen para la resolucion del reloj de Windows (unos 15 ms).
-            packets = self.session.flush_stale(PAIR_FLUSH_S * 0.9)
+            packets = self.session.flush_stale(PAIR_WAIT_S * 0.98)
             if packets:
                 await self.deliver(self.members(), packets)
 

@@ -23,6 +23,10 @@ class SessionTestCase(unittest.TestCase):
         self.songs = Path(directory.name) / "songs.json"
         self.songs.write_text(json.dumps([{"ID": 100, "BPM": 120, "Second": 90, "StartDelayTime": 0,
                                            "Length": "16,16,16,16,16,16,16,16,16,16"}]), encoding="utf-8")
+        # Las fichas de los bots salen de las tablas del juego, que aqui pueden no estar.
+        patch = mock.patch("servidor.juego.bots.validate_settings", lambda value: {"count": 0, "profiles": []})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def session(self, mode, players=1, teams=None, monster=(1, 1), start=True):
         session = room_runtime.RoomSession(base.FakeCatalog(), mode=mode, songs_path=self.songs)
@@ -202,6 +206,270 @@ class MonsterPrizeTests(unittest.TestCase):
                 self.table(good, bad)
         with self.assertRaises(ValueError):
             self.table({**good, "peso": 0})
+
+
+class ClockTestCase(SessionTestCase):
+    """Sesiones con un reloj de mentira, para probar las esperas sin esperar."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = 1000.0
+        patch = mock.patch.object(room_runtime.time, "monotonic", lambda: self.now)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+
+PAIRS = {0: 1, 1: 1, 2: 2, 3: 2, 4: 3, 5: 3}
+
+
+def pairs_of(players):
+    return {slot: PAIRS[slot] for slot in range(players)}
+
+
+class PairAttackTests(ClockTestCase):
+    """Parejas al ataque (15), la puntuacion de parejas."""
+
+    def setUp(self):
+        super().setUp()
+        self.hearts = {}
+
+    def send(self, session, slot, note, judge, value=10, beat=0):
+        moment = 2.0 + 8 * note
+        return self.read(session.handle(186, struct.pack("<HBIHHHBfH", 15, 1, value, 0, 2, note, judge, moment, beat), slot=slot))
+
+    def read(self, packets):
+        """Lee los 187 como el cliente: el corazon crece si hay mas de un WOW de la pareja y si no, se vacia."""
+        result = []
+        for identifier, body in packets:
+            mode, sub, note, teams, team, points, state, count = struct.unpack_from("<HBHBBIBB", body)
+            self.assertEqual((identifier, mode, sub, teams, len(body)), (187, 15, 1, 1, 13 + 16 * count))
+            records = [struct.unpack_from("<BIHHBfH", body, 13 + 16 * i) for i in range(count)]
+            wows = sum(record[4] == WOW for record in records)
+            self.hearts[team] = min(3, self.hearts.get(team, 0) + 1) if wows > 1 else 0
+            result.append({"note": note, "team": team, "points": points, "state": state,
+                           "slots": [r[0] for r in records], "totals": [r[1] for r in records], "beat": [r[6] for r in records]})
+        return result
+
+    def test_heart_grows_with_half_sequences_and_lag(self):
+        # Como en las capturas: cada secuencia trae un tramo sin juicio (255) y los dos clientes van a 1,3 s.
+        session = self.session(15, 2, pairs_of(2))
+        sizes = []
+        for note in range(4):
+            for slot in (0, 1):
+                self.send(session, slot, note, 255)
+            self.now += 2
+            self.assertEqual(self.send(session, note % 2, note, WOW), [])   # espera a su pareja, sea quien sea el primero
+            self.now += 1.3
+            self.assertEqual(self.read(session.flush_stale()), [])
+            packet, = self.send(session, 1 - note % 2, note, WOW)
+            self.assertEqual((packet["slots"], packet["totals"]), ([0, 1], [20 * (note + 1)] * 2))
+            sizes.append(self.hearts[1])
+            self.now += 4
+        self.assertEqual(sizes, [1, 2, 3, 3])
+
+    def test_only_a_wow_waits(self):
+        session = self.session(15, 2, pairs_of(2))
+        packet, = self.send(session, 0, 0, BIEN)
+        self.assertEqual(packet["slots"], [0])
+        packet, = self.send(session, 1, 0, WOW)     # su pareja ya jugo: no hay nada que esperar
+        self.assertEqual(packet["slots"], [1])
+        self.assertEqual(self.hearts[1], 0)
+        self.assertEqual(self.send(session, 0, 1, WOW), [])
+        packet, = self.send(session, 1, 1, MAL)     # los dos juntos
+        self.assertEqual(packet["slots"], [0, 1])
+        self.assertEqual(self.send(session, 0, 2, WOW), [])
+        self.now += room_runtime.PAIR_WAIT_S
+        packet, = self.read(session.flush_stale())
+        self.assertEqual((packet["note"], packet["slots"]), (2, [0]))
+        self.assertEqual(session.pending, {})
+
+    def test_heart_is_lost_when_only_one_gets_wow(self):
+        session = self.session(15, 2, pairs_of(2))
+        for note in range(2):
+            self.send(session, 0, note, WOW)
+            self.send(session, 1, note, WOW)
+        self.assertEqual(self.hearts[1], 2)
+        self.send(session, 0, 2, WOW)
+        self.send(session, 1, 2, BIEN)
+        self.assertEqual((self.hearts[1], session.pair_state[1]["together"]), (0, 0))
+
+    def test_points_of_the_half_sequence_are_not_lost(self):
+        session = self.session(15, 2, pairs_of(2))
+        self.assertEqual(self.send(session, 0, 0, 255)[0]["totals"], [10])   # sin corazon sale al momento
+        self.send(session, 0, 0, WOW)
+        self.send(session, 1, 0, WOW)
+        self.assertEqual(self.send(session, 0, 0, 255, value=7), [])         # con corazon, su 187 lo vaciaria
+        self.assertEqual(session.scores[0], 27)
+        self.send(session, 0, 1, WOW)
+        packet, = self.send(session, 1, 1, WOW)
+        self.assertEqual((packet["totals"], packet["points"], self.hearts[1]), ([37, 20], 57, 2))
+
+    def test_repeated_judgement_counts_once(self):
+        session = self.session(15, 2, pairs_of(2))
+        self.send(session, 0, 0, WOW, beat=5)
+        self.assertEqual(self.send(session, 0, 0, WOW, beat=5), [])
+        packet, = self.send(session, 1, 0, WOW)
+        self.assertEqual((packet["totals"], packet["beat"]), ([10, 10], [5, 0]))
+        self.assertEqual(self.send(session, 1, 0, WOW), [])
+        self.assertEqual(session.pair_state[1]["wows"], 2)
+
+    def test_beat_time_counts_sequences(self):
+        session = self.session(15, 2, pairs_of(2))
+        for note in range(4):
+            self.send(session, 0, note, WOW)
+            packet, = self.send(session, 1, note, WOW)
+        self.assertEqual(packet["state"], 1)
+        states = []
+        for note in range(4, 4 + room_runtime.PAIR_BEAT_SEQUENCES):
+            for slot in (0, 1):
+                self.send(session, slot, note, 255)
+                packet, = self.send(session, slot, note, BIEN)   # cada uno por su lado: sigue siendo una secuencia
+            states.append(packet["state"])
+        self.assertEqual(states, [1] * (room_runtime.PAIR_BEAT_SEQUENCES - 1) + [0])
+
+    def test_special_beat_time_needs_the_full_heart(self):
+        session = self.session(15, 2, pairs_of(2))
+        for note in range(5):
+            self.send(session, 0, note, WOW)
+            packet, = self.send(session, 1, note, WOW)
+        self.assertEqual((self.hearts[1], packet["state"]), (3, 2))
+
+    def test_pairs_do_not_mix(self):
+        for players in (2, 4, 6):
+            self.hearts = {}
+            session = self.session(15, players, pairs_of(players))
+            for note in range(3):
+                for slot in (*range(0, players, 2), *range(1, players, 2)):   # primero uno de cada pareja
+                    self.send(session, slot, note, WOW)
+            self.assertEqual(self.hearts, {team: 3 for team in range(1, players // 2 + 1)})
+
+    def test_leaving_releases_the_partner(self):
+        session = self.session(15, 4, pairs_of(4))
+        self.assertEqual(self.send(session, 0, 0, WOW), [])
+        session.remove_human(1)
+        self.now += room_runtime.PAIR_WAIT_S
+        self.assertEqual(self.read(session.flush_stale())[0]["slots"], [0])
+        self.assertEqual(self.send(session, 0, 1, WOW)[0]["slots"], [0])     # ya no espera a nadie
+        self.send(session, 2, 0, WOW)
+        self.assertEqual(self.send(session, 3, 0, WOW)[0]["slots"], [2, 3])
+
+    def test_last_wow_goes_before_the_result(self):
+        session = self.session(15, 2, pairs_of(2))
+        self.send(session, 0, 0, WOW)
+        session.finish()
+        self.assertEqual(self.read(session.result_extras)[0]["slots"], [0])
+        self.assertEqual(session.start()[0], (43, b"\x01"))
+        self.assertEqual((session.pending, session.pair_state[1]["wows"]), ({}, 0))
+
+
+class JumpTests(ClockTestCase):
+    """Salta salta (19)."""
+
+    def jump(self, session, slot, ok, mission=1):
+        move = {1: 0x125, 2: 0x126, 3: 0x128}[mission] if ok else 0x133
+        return self.read(session.handle(186, struct.pack("<HBHHBfB", 19, 1, move, 0, ok, 0.0, mission), slot=slot))
+
+    def read(self, packets):
+        result = []
+        for identifier, body in packets:
+            self.assertEqual((identifier, struct.unpack_from("<HBH", body)), (187, (19, 1, 0)))
+            count = body[5]
+            teams = {t: (c, points, streak) for t, c, points, streak in
+                     (struct.unpack_from("<BBIH", body, 6 + 8 * i) for i in range(count))}
+            at = 6 + 8 * count
+            moves = {slot: move for slot, move in (struct.unpack_from("<BH", body, at + 1 + 7 * i) for i in range(body[at]))}
+            self.assertEqual(len(body), at + 1 + 7 * body[at])
+            result.append({"teams": teams, "moves": moves})
+        return result
+
+    def both(self, session, results, mission=1):
+        self.now += 8
+        for slot, ok in enumerate(results):
+            packets = self.jump(session, slot, ok, mission)
+        return packets[0]["teams"][1]
+
+    def test_points_are_the_ones_of_the_mission_screens(self):
+        # Solo: 1, 1 y 2. En pareja: 2, 2 y 4. El marcador del cliente no sabe dibujar otra ganancia que 1, 2, 4 y 8.
+        for mission, points in ((1, 1), (2, 1), (3, 2)):
+            for players in (1, 2):
+                session = self.session(19, players, pairs_of(players))
+                self.assertEqual(self.both(session, (1,) * players, mission), (players, points * players, 1))
+        session = self.session(19, 2, pairs_of(2))
+        before, gains = 0, []
+        for n in range(24):
+            _, points, streak = self.both(session, (1, 1), 1 + n // 8)
+            gains.append(points - before)
+            before = points
+            self.assertEqual(streak, n + 1)          # un salto, un paso: nunca mas
+        self.assertEqual(gains, [2] * 5 + [4] * 11 + [8] * 8)
+
+    def test_combo_rises_holds_and_restarts(self):
+        session = self.session(19, 2, pairs_of(2))
+        combos = [self.both(session, results)[::2] for results in ((1, 1), (1, 1), (1, 0), (0, 1), (1, 1), (0, 0), (1, 1))]
+        self.assertEqual(combos, [(2, 1), (2, 2), (1, 2), (1, 2), (2, 3), (0, 0), (2, 1)])
+        alone = self.session(19)
+        self.assertEqual([self.both(alone, (ok,))[2] for ok in (1, 1, 0, 1)], [1, 2, 0, 1])
+
+    def test_both_moves_travel_together(self):
+        # El cliente solo mueve a quien sale en el ultimo 187: ni la chica sin el chico, ni una pareja sin la otra.
+        session = self.session(19, 4, pairs_of(4))
+        for slot in (2, 0, 3):
+            self.now += 0.5
+            self.assertEqual(self.jump(session, slot, 1), [])
+            self.assertEqual(session.flush_stale(), [])
+        packet, = self.jump(session, 1, 1)
+        self.assertEqual(packet["moves"], dict.fromkeys(range(4), 0x125))
+        self.assertEqual({team: values[0] for team, values in packet["teams"].items()}, {1: 2, 2: 2})
+
+    def test_late_partner_completes_the_jump(self):
+        session = self.session(19, 2, pairs_of(2))
+        self.jump(session, 0, 1)
+        self.now += room_runtime.PAIR_WAIT_S
+        packet, = self.read(session.flush_stale())
+        self.assertEqual((packet["moves"], packet["teams"][1]), ({0: 0x125}, (1, 1, 0)))
+        self.now += 0.5
+        packet, = self.jump(session, 1, 1)          # llega tarde: el 187 repite el salto de su pareja
+        self.assertEqual((packet["moves"], packet["teams"][1]), ({0: 0x125, 1: 0x125}, (2, 2, 1)))
+        self.assertEqual(self.both(session, (1, 1)), (2, 4, 2))
+
+    def test_a_whole_jump_behind_does_not_erase_the_current_one(self):
+        session = self.session(19, 2, pairs_of(2))
+        self.jump(session, 0, 1)
+        self.now += 8
+        self.assertEqual([p["moves"] for p in self.jump(session, 0, 1)], [{0: 0x125}])
+        self.assertEqual(self.jump(session, 1, 1), [])      # era el primero: puntua, pero no se envia
+        self.assertEqual((session.scores[0], session.scores[1]), (1, 1))
+        self.now += 1.5
+        packet, = self.jump(session, 1, 1)                  # y con el segundo vuelven a ir juntos
+        self.assertEqual((packet["moves"], packet["teams"][1]), ({0: 0x125, 1: 0x125}, (2, 4, 1)))
+
+    def test_repeated_jump_counts_once(self):
+        session = self.session(19, 2, pairs_of(2))
+        self.both(session, (1, 1))
+        self.assertEqual((self.jump(session, 0, 1), self.jump(session, 1, 1)), ([], []))
+        self.assertEqual(self.both(session, (1, 1)), (2, 4, 2))
+
+    def test_leaving_does_not_block_the_jump(self):
+        session = self.session(19, 2, pairs_of(2))
+        self.both(session, (1, 1))
+        self.now += 8
+        self.jump(session, 0, 1)
+        session.remove_human(1)
+        self.now += room_runtime.PAIR_WAIT_S
+        self.assertEqual(self.read(session.flush_stale())[0]["moves"], {0: 0x125})
+        self.now += 8
+        self.assertEqual(self.jump(session, 0, 1)[0]["teams"][1][0], 1)
+
+    def test_next_game_starts_from_zero(self):
+        session = self.session(19, 2, pairs_of(2))
+        self.both(session, (1, 1))
+        self.jump(session, 0, 1)
+        session.finish()
+        self.assertEqual(session.start()[0], (43, b"\x01"))
+        self.assertEqual(self.both(session, (1, 1)), (2, 2, 1))
+
+    def test_prize_does_not_shrink_with_the_small_score(self):
+        self.assertEqual(rewards.song_rewards(50, 1, 2, 19), rewards.song_rewards(5000, 1, 2))
 
 
 class CooperativeRoomTests(base.RoomTests):
