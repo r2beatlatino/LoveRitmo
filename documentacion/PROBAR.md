@@ -4,6 +4,7 @@ Estado a 10 de diciembre de 2026. Todo esto ya está programado y pasa las prueb
 
 **Cómo probar:**
 - Deja abierta la consola en vivo (`herramientas\live_console.py`). Cualquier petición que el servidor no conoce sale como `!!` con su número. Apúntalo.
+- Para probar sin ocupar el mouse ni la pantalla: `python herramientas/manejar_juego.py` abre un juego propio fuera de los monitores, mudo, y le manda clics, teclas y fotos. Las órdenes están al principio del archivo.
 - Si el juego se cierra o se queda esperando, anota qué pulsaste justo antes y la hora.
 - Para dar Cash o Beat a una cuenta de prueba, usa `dar` (ver [SERVIDOR.md](SERVIDOR.md)).
 
@@ -23,6 +24,7 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Con la pantalla completa guardada en las opciones del juego, cerrar y volver a abrir: abre en ventana, sin
       «Failed creating the Direct3D device.». Lo mismo con `UISetting.dat` renombrado.
 - [ ] Desde las opciones, pasar a pantalla completa y volver a ventana.
+- [ ] En una PC de 1366×768, o con 1920×1080 y la escala de Windows al 150 %: el juego abre, en ventana y sin bordes.
 
 ### Bonos ([BONOS.md](BONOS.md))
 - [ ] Comprar «Dobla tu EXP»: el inventario muestra 100 usos. Tras una canción de más de 30 s, la EXP sale doble y al

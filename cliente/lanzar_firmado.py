@@ -43,7 +43,9 @@ class PROCESS_INFORMATION(ctypes.Structure):
 
 
 def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz="wide", ventana=None, musica="cifrada", teclas=None, server_port=PUERTO_DE_FABRICA):
-    """Lista [(VA, bytes)] = diferencia entre el original y lo que produce apply_lab_patch.py."""
+    """(tramos [(VA, bytes)], bloques [(VA, tamano, bytes)], manifiesto): la diferencia entre el original y lo que
+    produce apply_lab_patch.py. Los bloques de pantalla libre y teclas van en huecos del propio exe (cliente/huecos.py);
+    el HUD `.lrwide` sigue en una seccion nueva despues del exe."""
     data = original.read_bytes()
     with tempfile.TemporaryDirectory() as carpeta:
         copia = Path(carpeta) / "LoveRitmo.exe"
@@ -56,8 +58,12 @@ def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz
     base = pe.OPTIONAL_HEADER.ImageBase
     if pe.OPTIONAL_HEADER.DllCharacteristics & 0x40:
         raise ValueError("El exe usa ASLR: este prototipo asume base fija")
-    # Secciones NUEVAS (el parche panoramico agrega .lrwide al final): se reservan en el proceso.
+    en_huecos = [e["hueco"] for e in [manifest["display"], *manifest["changes"]] if "hueco" in e]
     nuevas = []
+    for va, tamano in en_huecos:
+        offset = pe.get_offset_from_rva(va - base)
+        nuevas.append((va, tamano, parcheado[offset:offset + tamano]))
+    # Secciones NUEVAS (el parche panoramico agrega .lrwide al final): se reservan en el proceso.
     if len(parcheado) != len(data):
         nombres = {s.Name for s in pe.sections}
         for s in pefile.PE(data=parcheado, fast_load=True).sections:
@@ -75,7 +81,8 @@ def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz
             rva = pe.get_rva_from_offset(i)
             if rva is None:
                 raise ValueError(f"Diferencia fuera de las secciones (offset {i:#x})")
-            tramos.append((base + rva, parcheado[i:j]))
+            if not any(va <= base + rva < va + tamano for va, tamano in en_huecos):
+                tramos.append((base + rva, parcheado[i:j]))
             i = j
         else:
             i += 1
@@ -96,6 +103,12 @@ def revisar_musica_plana(cliente):
     return planos, otros
 
 
+def en_el_exe(proceso, va, tamano):
+    """Deja usable (codigo y datos) un hueco del propio exe: esa memoria ya es del juego, no se reserva nada."""
+    if not k32.VirtualProtectEx(proceso, ctypes.c_void_p(va), tamano, PAGE_EXECUTE_READWRITE, ctypes.byref(w.DWORD())):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 def reservar(proceso, va, tamano, contenido):
     MEM_COMMIT_RESERVE = 0x3000
     k32.VirtualAllocEx.restype = ctypes.c_void_p
@@ -106,9 +119,22 @@ def reservar(proceso, va, tamano, contenido):
     escribir(proceso, va, contenido)
 
 
+def aplicar(proceso, tramos, nuevas):
+    """Escribe en el proceso (suspendido) lo que devuelve parches_en_memoria."""
+    for va, tamano, contenido in nuevas:
+        if va < FIN_DEL_EXE:
+            en_el_exe(proceso, va, tamano)
+            escribir(proceso, va, contenido)
+        else:
+            reservar(proceso, va, tamano, contenido)
+    for va, contenido in tramos:
+        escribir(proceso, va, contenido)
+
+
 ENTRADA = 0x00A3DD9B                   # punto de entrada del exe: call 0xa51128 / jmp 0xa3dbbb
 ENTRADA_ORIGINAL = bytes.fromhex("e888330100")
 LOADLIBRARYW_IAT = 0x00AC82D4
+FIN_DEL_EXE = 0x00DA2000               # 0x400000 + SizeOfImage
 
 
 def cargar_dll_al_arrancar(proceso, dll):
@@ -301,10 +327,7 @@ def main():
                               None, str(exe.parent), ctypes.byref(si), ctypes.byref(pi)):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        for va, tamano, contenido in nuevas:
-            reservar(pi.hProcess, va, tamano, contenido)
-        for va, contenido in tramos:
-            escribir(pi.hProcess, va, contenido)
+        aplicar(pi.hProcess, tramos, nuevas)
         if dll:
             cargar_dll_al_arrancar(pi.hProcess, dll)
     except Exception:
