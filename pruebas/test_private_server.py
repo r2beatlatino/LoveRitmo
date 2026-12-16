@@ -3929,9 +3929,11 @@ class ChangeEquipTests(unittest.TestCase):
         from servidor.comun import protocol
         with mock.patch("servidor.juego.avatar_inventory.avatar_body", lambda appearance: (2, 2)):
             body = protocol.encode_change_equip(7, b"Eva", [11, 12, 13, 14, 15])
+            body_pet = protocol.encode_change_equip(7, b"Eva", [11, 12, 13, 14, 15], pet=(1, 2, b"Draco"))
         self.assertEqual(len(body), 58)
         self.assertEqual(struct.unpack_from("<8I", body), (7, 2, 11, 12, 13, 14, 15, 0xFFFFFFFF))
-        self.assertEqual((body[37:40], body[57]), (b"Eva", 0))
+        self.assertEqual((body[37:40], body[57]), (b"\x00\x00\x00", 0))
+        self.assertEqual((struct.unpack_from("<IB", body_pet, 32), body_pet[37:42], body_pet[57]), ((1, 2), b"Draco", 0))
 
 
 class FamTests(unittest.TestCase):
@@ -4445,9 +4447,10 @@ class GardenStoreTests(unittest.TestCase):
         gardens = self.garden.GardenStore(self.store, couples)
         with self.store.connection:
             self.store.connection.execute("INSERT INTO gardens (account, exp) VALUES (1, 1500) ON CONFLICT(account) DO UPDATE SET exp = 1500")
-        self.set(1, cash=10000)
+        self.set(1, cash=10000, beat=200000)
         pot = gardens.buy(1, struct.pack("<BBIBBI", 2, 0x11, 6, 1, 0, 0))[1]["uid"]
-        seed = gardens.buy(1, struct.pack("<BBIBBI", 3, 0x11, 82, 1, 0, 0))[1]["uid"]
+        seed_pay = 3 if self.garden.ITEMS[82]["currency"] == "Cash" else 2
+        seed = gardens.buy(1, struct.pack("<BBIBBI", seed_pay, 0x11, 82, 1, 0, 0))[1]["uid"]
         for request in (struct.pack("<BBI", 2, 1, pot), struct.pack("<BBI", 4, 1, seed), bytes((6, 1))):
             self.assertEqual(gardens.request(1, request)[0][1][0], 1)
         later = time.time() + 1680 * 60 + 5
@@ -4839,6 +4842,8 @@ def game_catalog():
                     wear("Form_00_Male" if gender == "Male" else "Form_01_Female", ((kind, sn),))
     for box_sn, items in boxes.ATTEND_OUTFITS.items():
         wear("Form_00_Male" if boxes.ATTEND_BOX_BODIES[box_sn] == "Male" else "Form_01_Female", items)
+    for retired_sn in (435, 460):
+        add(8, retired_sn, sell=False, condition="SoldOut", prices=[0] * 4)
     for pack_sn, (target_sn, quantity) in boxes.PACK_ITEMS.items():
         add(8, pack_sn, server_sn=target_sn, single_quantity=quantity)
     for sn, stars in ((247, 9), (248, 15), (249, 25), (250, 20)):
@@ -5228,7 +5233,7 @@ class XmasBoxTests(ServerTestCase):
         change83 = next(body for cmd, body in bob_packets if cmd == 83)
         self.assertEqual(struct.unpack_from("<I", change83, 28)[0], 608)
         self.assertEqual(change83[57], 2)
-        self.assertEqual(struct.unpack_from("<IQIQ", change83, 58), (110, 0, 3226, 0))   # SN y 8 bytes mas: 0x00544e32
+        self.assertEqual(struct.unpack_from("<IQIQ", change83, 58), (110, acc1_uid, 3226, acc2_uid))   # SN y u64 uid real: 0x00544e32
 
         # Al consultar Info personal (553 -> 554), deben venir el conjunto (362) y los 2 accesorios (366..375),
         # preservando la pose/fondo/piel del diario y el visible=1 al final (412 + 8).
@@ -5253,7 +5258,7 @@ class XmasBoxTests(ServerTestCase):
         alice_room34 = next(body for cmd, body in carla_packets if cmd == 34 and struct.unpack_from("<I", body, 0)[0] == self.alice)
         self.assertEqual(struct.unpack_from("<I", alice_room34, 129)[0], 608)
         self.assertEqual(alice_room34[164], 2)
-        self.assertEqual(struct.unpack_from("<IQIQ", alice_room34, 165), (110, 0, 3226, 0))   # 0x00543ec5
+        self.assertEqual(struct.unpack_from("<IQIQ", alice_room34, 165), (110, acc1_uid, 3226, acc2_uid))   # 0x00543ec5
 
         couple_row = dict(idx=1, a=self.alice, b=self.bob, deco=b"", title=0, level=1, exp=0, title_flag=0, married=0, wedding_date=0, created=1700000000, divorce_by=0, message=b"")
         app = self.server.characters.current_appearance(self.alice)
@@ -5532,8 +5537,8 @@ class XmasBoxTests(ServerTestCase):
             take_reply = next(body for cmd, body in take_pkts if cmd == 139)
             self.assertEqual(take_reply[0], mail.TAKEN, f"Fallo al cobrar premio de 8:{sn}")
 
-        # Cajas habilitadas en la tienda aunque la tabla base traiga SoldOut (435, 460, 762, 995..1000, 1288, 1326) y huevos (873, 976, 1054).
-        for sn in (435, 460, 762, 873, 976, 995, 996, 997, 998, 999, 1000, 1054, 1288, 1326):
+        # Cajas habilitadas en la tienda aunque la tabla base traiga SoldOut (762, 995..1000, 1288, 1326) y huevos (873, 976, 1054).
+        for sn in (762, 873, 976, 995, 996, 997, 998, 999, 1000, 1054, 1288, 1326):
             entry = cat[f"8:{sn}"]
             payment = 3 if entry["currency"] == "Cash" else 2
             await alice.send(104, shop.REQUEST.pack(payment, 8, sn, 1, 0, 0))
@@ -5552,6 +5557,14 @@ class XmasBoxTests(ServerTestCase):
                 await alice.send(138, struct.pack("<QI", egg_mid, 0))
                 take_egg = await drain_until(alice, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
                 self.assertEqual(next(b for c, b in take_egg if c == 139)[0], mail.TAKEN)
+
+        # Cupones y cajas de cupones retirados de la venta y del catalogo de cajas.
+        for retired_sn in (435, 460):
+            self.assertFalse(random_boxes.is_shop_box(retired_sn))
+            retired_pay = 3 if cat[f"8:{retired_sn}"]["currency"] == "Cash" else 2
+            await alice.send(104, shop.REQUEST.pack(retired_pay, 8, retired_sn, 1, 0, 0))
+            buy_retired = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+            self.assertNotEqual(next(b for c, b in buy_retired if c == 105)[0], shop.OK)
 
         # Premios fieles a cada caja tematica.
         rng = random.Random(42)
@@ -5577,19 +5590,15 @@ class XmasBoxTests(ServerTestCase):
             rk, rsn, rdur = random_boxes.roll_shop_box(1054, cat=cat, form="Form_00_Male", rng=rng)
             self.assertIn((rk, rsn), random_boxes._PET_EGGS["dragon_egg"]["Male"])
             self.assertEqual(rdur, 4)
-            rk, rsn, rdur = random_boxes.roll_shop_box(460, cat=cat, form="Form_01_Female", rng=rng)
-            self.assertIn((rk, rsn), ((15, 32), (15, 36), (15, 40), (15, 46)))
-            self.assertEqual(rdur, 4)
+            rk, rsn, rdur = random_boxes.roll_shop_box(1000, cat=cat, form="Form_01_Female", rng=rng)
+            self.assertNotEqual(rk, shop.COUPON_ITEM)
             rk, rsn, rdur = random_boxes.roll_shop_box(494, cat=cat, form="Form_01_Female", rng=rng)
             self.assertIn((rk, rsn), ((8, 244), (8, 245), (8, 246), (8, 351), (8, 255), (8, 257), (8, 259), (8, 352)))
             self.assertEqual(rdur, 1)
 
-        # Verifica las tasas reajustadas en 460 (100% ~1%), 494 (sin 10+3), 866 (sala VIP 30d ~3%) y 1283 (alas ~5%).
+        # Verifica las tasas reajustadas en 494 (sin 10+3), 866 (sala VIP 30d ~3%) y 1283 (alas ~5%).
         stat_rng = random.Random(2026)
         n = 4000
-        rolls_460 = [random_boxes.roll_shop_box(460, cat=cat, form="Form_01_Female", rng=stat_rng)[:2] for _ in range(n)]
-        pct_100 = rolls_460.count((15, 46)) / n
-        self.assertTrue(0.004 <= pct_100 <= 0.02, pct_100)
         rolls_494 = [random_boxes.roll_shop_box(494, cat=cat, form="Form_01_Female", rng=stat_rng)[:2] for _ in range(n)]
         self.assertFalse(any(sn in (256, 258, 260, 353) for _, sn in rolls_494))
         self.assertGreaterEqual(sum(1 for _, sn in rolls_494 if sn in (244, 245, 246, 351)) / n, 0.80)
@@ -5752,6 +5761,33 @@ class XmasBoxTests(ServerTestCase):
         with mock.patch.object(self.server.attendance.rng, "choice", return_value=("exp", 500)):
             self.server.attendance.stamp_exchange(self.alice, b"\x03\x01")
         self.assertEqual(store.level(self.alice), 50)
+
+    def test_batch_box_open_up_to_ten_and_mail_delivery(self):
+        from servidor.juego import mail, shop
+        store = self._character("Form_01_Female")
+        self.server.mail.prices = self.cat
+        self._give_item(250, 14)
+
+        # Abrir 10 de 14 cajas en lote: descuenta 10, envia 10 correos y responde 185 res=2 opened=10.
+        pkts, detail = shop.use_item(store, struct.pack("<IB", 250, 10), self.alice, mail=self.server.mail)
+        self.assertEqual((detail["result"], detail["opened"], detail["remaining"]), ("usado", 10, 4))
+        self.assertEqual(self._quantity(250), 4)
+        self.assertIn((185, struct.pack("<IBB", 250, 2, 10)), pkts)
+        self.assertIn((24, mock.ANY), pkts)
+        self.assertEqual(sum(1 for cmd, _ in pkts if cmd == mail.SC_MSN_MAIL), 10)
+
+        # Si pide 10 pero quedan 4, abre solo las 4 y borra el casillero (128).
+        pkts_rest, detail_rest = shop.use_item(store, struct.pack("<IB", 250, 10), self.alice, mail=self.server.mail)
+        self.assertEqual((detail_rest["opened"], detail_rest["remaining"]), (4, 0))
+        self.assertEqual(self._quantity(250), 0)
+        self.assertIn((185, struct.pack("<IBB", 250, 2, 4)), pkts_rest)
+        self.assertIn((128, struct.pack("<BBBI", 1, 1, 8, 3000500)), pkts_rest)
+
+        # No admite mas de 10 por clic ni paquetes que no sean cajas.
+        self._give_item(250, 2)
+        pkts_bad, detail_bad = shop.use_item(store, struct.pack("<IB", 250, 11), self.alice, mail=self.server.mail)
+        self.assertEqual((pkts_bad, detail_bad["result"]), ([(185, struct.pack("<IB", 250, 0))], "solicitud_invalida"))
+        self.assertEqual(self._quantity(250), 2)
 
 
 class RealTablesBoxTests(ServerTestCase):

@@ -93,6 +93,11 @@ memoria.
 - Estado: probado con el emulador, con todas las idas y vueltas entre pestañas (`pruebas/test_lab_patch_ip.py`). Falta
   verlo en el juego: recibir varios regalos a la vez, y uno con el inventario lleno.
 
+## Mascotas evolutivas: guarda ante NULL en `PetMgr` (`0x008377bc`, `cliente/pet_fix.py`)
+- Qué hace el original (R): `PetMgr::FindEvo` (`0x008377bc`) devuelve `NULL` si la mascota evolutiva aún no ha llegado al registro en vivo mediante `289 sub=1` o si la interfaz intenta consultarla nada más eclosionar; 12 llamadas (`0x004cfec3` en `CInventoryAvatarPreview`, `0x0096a4d6` en sala de espera, etc.) leen inmediatamente `[eax+0x31]` sin comprobar nulo, lanzando BugTrap al equiparla.
+- Parche (`cliente/pet_fix.py`): redirige las 12 llamadas sin guarda a los huecos `0x00ac78a1` / `0x00ac7861` que llaman a `0x008377bc` y, si devuelve `0`, entregan un struct estático de respaldo en `.rdata` (`0x00caee80`, `+0x31=1`, `+0x3b=30d`).
+- Servidor (`servidor/juego/pets.py`, `protocol.py`, `rooms.py`, `main.py`): persistencia en `character_pets`, manejo real de `288/289` (`sub=1, 3, 6, 7, 10, 11`), empuje de `289 sub=1` al comprar/reclamar/equipar mascotas, UID real (`<IQ`) de accesorios y estado de mascota (`pet_flag`, `pet_step`, `pet_name`) en `34` y `83` (incluyendo al propio jugador en sala al guardar `109`).
+
 ## Pendiente
 - Pruebas con el emulador (unicorn) de los cuatro, como las de `pruebas/test_teclas.py`. Las actuales solo
   comprueban que los bytes estén.

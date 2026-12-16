@@ -184,7 +184,7 @@ def purchased_inventory(store,kind,account=1):
     return inventory_packets(records)
 
 
-def equipped_extra(store,account=1):
+def equipped_extra_uids(store,account=1):
     from servidor.juego.shop import owned_items
     from servidor.juego.shop_catalog import catalog, key
     row=store.connection.execute('SELECT fullset_uid,accessories FROM character_equipment_extra WHERE account=?',(account,)).fetchone()
@@ -198,7 +198,12 @@ def equipped_extra(store,account=1):
         return not shop_items or key(kind,sn) in shop_items and (not cls.startswith('Form_') or form is None or cls==form)
     sets={r[0]:r[1] for r in owned_items(store,9,account) if wearable(9,r[1])}
     accessories={r[0]:r[1] for r in owned_items(store,7,account) if wearable(7,r[1])}
-    return sets.get(row[0],0xffffffff),[accessories[uid] for uid in struct.unpack(f'<{len(row[1])//4}I',row[1]) if uid in accessories]
+    return sets.get(row[0],0xffffffff),[(accessories[uid],uid) for uid in struct.unpack(f'<{len(row[1])//4}I',row[1]) if uid in accessories]
+
+
+def equipped_extra(store,account=1):
+    fullset,pairs=equipped_extra_uids(store,account)
+    return fullset,[sn for sn,_uid in pairs]
 
 
 class Look(NamedTuple):

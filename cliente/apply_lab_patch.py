@@ -90,6 +90,8 @@ CLIENT_FIXES = (
      "cmp [esi+0x4d], 0; je 0x00432353 (mostrar Recibir); mov ecx, [esi+0x79]; call 0x0041b237; jmp 0x00432392"),
     (0x00434cde, "e85465feff8b4b79e8e4effcff", "e8dbe7feff8b4b79e8a7effcff",
      "RenewalMailBox::ctor: habilitar y mostrar boton Recibir al abrir en Regalo"),
+    # Mascotas evolutivas: evitar BugTrap (0x004CFEC8 y similares) si PetMgr aun no recibio 289 sub=1/3.
+    *__import__("cliente.pet_fix", fromlist=["pet_patch_entries"]).pet_patch_entries(),
 )
 
 

@@ -146,6 +146,8 @@ class Seat:
     keep_title: int = 0
     whole_set: int = 0xFFFFFFFF
     accessories: tuple = ()
+    accessory_uids: tuple = ()
+    pet: tuple = (0, 0, b"")
     # En la mini tienda (2009 sel 1, estado 4): el cliente no deja empezar al dueño mientras haya alguien.
     in_shop: bool = False
     # Los demas estan viendo lo que se prueba en la mini tienda (2010 sel 2), no lo que lleva guardado.
@@ -155,8 +157,11 @@ class Seat:
 
     def wear(self, store):
         """Lleva puesto lo que hay guardado: la misma ropa que ven el inventario, el 14 y el 34."""
-        from servidor.juego.avatar_inventory import current_look
+        from servidor.juego.avatar_inventory import current_look, equipped_extra_uids
+        from servidor.juego.pets import equipped_pet_info
         self.appearance, self.whole_set, self.accessories = current_look(store, self.account)
+        _fullset, self.accessory_uids = equipped_extra_uids(store, self.account)
+        self.pet = equipped_pet_info(store, self.account, self.accessory_uids)
 
 
 # Salas donde el cliente fuerza el grupo 0 (0x0040cd9d): ahi no hay espectadores.
@@ -348,8 +353,8 @@ class Room:
         return [(34, encode_room_player(seat.account, seat.name, seat.appearance, slot=seat.slot, level=seat.level,
                                         experience=seat.experience, group=seat.group, fam=seat.fam,
                                         titles=seat.titles, keep_title=seat.keep_title,
-                                        whole_set=seat.whole_set, accessories=seat.accessories,
-                                        ready=seat.ready, in_shop=seat.in_shop))]
+                                        whole_set=seat.whole_set, accessories=seat.accessory_uids or seat.accessories,
+                                        ready=seat.ready, in_shop=seat.in_shop, pet=seat.pet))]
 
     # --- listo ----------------------------------------------------------------------------------
     @staticmethod
@@ -390,7 +395,7 @@ class Room:
 
     def look_changed(self, seat):
         """Apunta la ropa nueva para quien aun no volvio a la sala de espera. Devuelve su 83."""
-        packet = (SC_SEND_CHANGEEQUIP, encode_change_equip(seat.account, seat.name, seat.appearance, seat.whole_set, seat.accessories))
+        packet = (SC_SEND_CHANGEEQUIP, encode_change_equip(seat.account, seat.name, seat.appearance, seat.whole_set, seat.accessory_uids or seat.accessories, pet=seat.pet))
         self.looks[seat.account] = packet
         return packet
 
