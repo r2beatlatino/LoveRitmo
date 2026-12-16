@@ -22,6 +22,21 @@ python cliente/lanzar_firmado.py --cliente <carpeta del cliente> --interfaz libr
 
 El exe en disco no se toca: los cambios se escriben en memoria al arrancar.
 
+## Dónde van los bloques en la memoria
+
+Los enganches saltan a dos bloques de código propio: el de la pantalla (2.605 bytes) y el de las [teclas](TECLAS.md) (654). Van en **relleno vacío del propio exe**, ya cargado ([`cliente/huecos.py`](../cliente/huecos.py)):
+
+| Bloque | Dirección | Hueco |
+|---|---|---|
+| Pantalla | `0x400300` | el final de la página de la cabecera, después de la tabla de secciones |
+| Teclas | `0xCAE500` | el final de la última página de `.rdata` |
+
+El exe no tiene tabla de reubicación: Windows lo carga siempre en `0x400000`, así que esa memoria es del juego en cualquier PC. El lanzador solo le da permiso de ejecución y escritura; no reserva nada.
+
+**Antes** iban en `0xDB0000` y `0xDC0000`, fuera del exe, reservados con `VirtualAllocEx`. Esa zona puede estar ocupada: con la protección «ASLR ascendente» forzada en Windows, fallaron 237 de 300 arranques («no se pudo reservar memoria en el juego (0xdb0000)»). Con los huecos, 0 de 900.
+
+Si se agrega código y un bloque deja de entrar, `huecos.colocar` corta con un error. El HUD `.lrwide` del modo `wide` sigue yendo después del exe.
+
 ## Cómo funciona
 
 El mapa completo del sistema de render (cámaras, pasadas a textura, capturas, cargas y transiciones, y las 370 lecturas del tamaño de pantalla) está en [`analisis/pantalla/mapa_render.md`](../analisis/pantalla/mapa_render.md). El código está en [`cliente/pantalla_libre.py`](../cliente/pantalla_libre.py): son unos 15 puntos de enganche y unas 85 ediciones, en lugar de los ~300 sitios del parche panorámico.

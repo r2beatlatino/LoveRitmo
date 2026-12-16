@@ -4,6 +4,7 @@ Estado a 10 de diciembre de 2026. Todo esto ya está programado y pasa las prueb
 
 **Cómo probar:**
 - Deja abierta la consola en vivo (`herramientas\live_console.py`). Cualquier petición que el servidor no conoce sale como `!!` con su número. Apúntalo.
+- Para probar sin ocupar el mouse ni la pantalla: `python herramientas/manejar_juego.py` abre un juego propio fuera de los monitores, mudo, y le manda clics, teclas y fotos. Las órdenes están al principio del archivo.
 - Si el juego se cierra o se queda esperando, anota qué pulsaste justo antes y la hora.
 - Para dar Cash o Beat a una cuenta de prueba, usa `dar` (ver [SERVIDOR.md](SERVIDOR.md)).
 
