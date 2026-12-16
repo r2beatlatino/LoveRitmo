@@ -93,6 +93,16 @@ memoria.
 - Estado: probado con el emulador, con todas las idas y vueltas entre pestañas (`pruebas/test_lab_patch_ip.py`). Falta
   verlo en el juego: recibir varios regalos a la vez, y uno con el inventario lleno.
 
+## Cupones de descuento en Beat (`0x004ddf74`, `0x004e41f5`, `0x004da5ec`, `0x004da87b`, `0x004e16f4`, `0x005a5dae`, `0x005a826a`)
+- Qué hace el original (R): `CouponMatchesItem` (`0x0081d639`) ya valida `Price_Type` de `discountcuponinfo.slk` (`AllPrice`, `Cash`, `GMoney`), pero inmediatamente después los diálogos de tienda (`ShopBuy`, `PurchaseAll` y `MiniShop`) comprobaban `item->byPriceType() == 2` (`Cash`) y descartaban cualquier cupón sobre artículos en Beat (`1`).
+- Parche: retirar esa guarda redundante (`cmp eax, 2; jne ...`) en los 7 sitios tras `CouponMatchesItem` para que los cupones `AllPrice` apliquen el descuento en Beat y envíen el `104` normal al servidor.
+- FF: no hay forma desde el servidor porque el cliente bloquea el cupón localmente antes de construir el `104`.
+
+## Jardín: completar crecimiento con corazones (`0x0067bc76`)
+- Qué hace el original (R): en el jardín propio (`[0xd5c840]+0x2c+0x64 != 0`), la ventana de semilla calcula los corazones necesarios (`%d unidades`, 1 cada 90 min en `GMoney` o cada 60 min en `Cash`), pero en `0x0067bc76` enlaza el clic del botón `Proceso` a `0x0067a007` (`GARDEN_IMMEDIATELY_COMPLETE_ERRMSG`: «No se puede terminar») en vez de `0x00679ef8` (que comprueba tiempo restante y envía `2034 sub 8` → servidor `complete_now` → `sub 14`).
+- Parche: cambiar el puntero de callback en `0x0067bc76` de `0x0067a007` a `0x00679ef8`.
+- FF: no hay porque sin este cambio el botón ni siquiera envía el paquete `2034 sub 8`.
+
 ## Pendiente
 - Pruebas con el emulador (unicorn) de los cuatro, como las de `pruebas/test_teclas.py`. Las actuales solo
   comprueban que los bytes estén.
