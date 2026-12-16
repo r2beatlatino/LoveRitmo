@@ -130,10 +130,13 @@ class IpEnReservaTests(unittest.TestCase):
         self.assertIn(bytes.fromhex("e85c23efff"), original)
         self.assertIn(bytes.fromhex("e84eb60200"), original)
         self.assertIn(bytes.fromhex("e8c65a4200"), parcheado)
-        self.assertIn(bytes.fromhex("e8bb9d1300"), parcheado)
+        self.assertIn(bytes.fromhex("e8bf9d1300"), parcheado)
         self.assertIn(b"boxopen_all_bt_normal.png\x00", parcheado)
         self.assertIn(ABRIR_TODO_PNG, parcheado)
         self.assertIn("Se abrieron %d cajas.".encode("utf-16le"), parcheado)
+        # Con 1 sola caja, hook_ctor_tex debe saltar directo a ctor_tex_done (rel32), nunca con 7c 15.
+        self.assertIn(bytes.fromhex("83f8020f8c"), parcheado)
+        self.assertNotIn(bytes.fromhex("83f8027c15"), parcheado)
 
     def test_intro_estira_en_todas_las_resoluciones_panoramicas(self):
         import struct

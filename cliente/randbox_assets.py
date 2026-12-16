@@ -88,11 +88,12 @@ def randbox_patch_entries():
     x.label("hook_ctor_tex")
     x.emit("ff742408 ff742408"); x.jump("e8", 0x0059466A)
     x.emit("8b4e57"); x.jump("e8", "count_boxes")
-    x.emit("83f802 7c15")
+    x.emit("83f802"); x.jump("0f8c", "ctor_tex_done")
     x.emit("68"); x.emit(p32(va_name))
     x.emit("68"); x.emit(p32(0x00ADC75C))
     x.emit("8b4d10"); x.jump("e8", 0x006BCC44)
     x.emit("50 6a07 89f9"); x.jump("e8", 0x0059466A)
+    x.label("ctor_tex_done")
     x.emit("c20800")
 
     x.label("hook_98e04d")
