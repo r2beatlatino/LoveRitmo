@@ -23,6 +23,7 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Con la pantalla completa guardada en las opciones del juego, cerrar y volver a abrir: abre en ventana, sin
       «Failed creating the Direct3D device.». Lo mismo con `UISetting.dat` renombrado.
 - [ ] Desde las opciones, pasar a pantalla completa y volver a ventana.
+- [ ] En una PC de 1366×768, o con 1920×1080 y la escala de Windows al 150 %: el juego abre, en ventana y sin bordes.
 
 ### Bonos ([BONOS.md](BONOS.md))
 - [ ] Comprar «Dobla tu EXP»: el inventario muestra 100 usos. Tras una canción de más de 30 s, la EXP sale doble y al

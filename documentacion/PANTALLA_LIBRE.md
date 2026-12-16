@@ -16,7 +16,7 @@ python cliente/lanzar_firmado.py --cliente <carpeta del cliente> --interfaz libr
 python cliente/lanzar_firmado.py --cliente <carpeta del cliente> --interfaz libre --ventana 1680x1050 --sin-bordes -- -windowed
 ```
 
-- `--ventana AxB`: tamaño del área de juego. Sin `--sin-bordes`, es una ventana con marco de Windows: conviene que quepa en el monitor. Si no cabe, Direct3D 9 la crea igual (probado con 5000×3000 en un monitor de 1920×1080, fuera del juego); el error «Failed creating the Direct3D device.» viene de la pantalla completa ([abajo](#siempre-arranca-en-ventana)).
+- `--ventana AxB`: tamaño del área de juego. Sin `--sin-bordes`, es una ventana con marco de Windows: conviene que quepa en el monitor. Si no cabe, el juego la recorta y sigue con el tamaño que entró ([abajo](#la-ventana-que-no-entra-en-el-monitor)).
 - `--sin-bordes`: el juego arranca chico y después se agranda sin marco, al tamaño pedido o, si no se pide ninguno, al monitor entero. El reinicio de DXUT recalcula todo solo.
   - Lleva el **marco de adentro**, `cliente/lrmarco/lrmarco.dll`, como R2Beat 2013: una franja fina arriba que muestra «Love Ritmo» al pasar el mouse y sirve para arrastrar la ventana.
 
@@ -60,6 +60,26 @@ El mapa completo del sistema de render (cámaras, pasadas a textura, capturas, c
 **FF:** no hay paquete; es anterior a cualquier conexión. Sin parche se resuelve dejando en `0` el byte 4 de `UISetting.dat` antes de abrir el juego. Es lo que sirve para un launcher que todavía no tenga este cambio. Borrar el archivo no sirve: arranca en pantalla completa.
 
 **Estado:** probado con el emulador (`pruebas/test_pantalla_libre.py`). Falta verlo en el juego y confirmar la causa en la PC del tester. El launcher tiene que regenerar su lista de parches para llevarlo.
+
+## La ventana que no entra en el monitor
+
+**Síntoma:** el mismo «Failed creating the Direct3D device.», pero siempre, en las PC con poco alto, y con cualquier opción del lanzador.
+
+**A quién le pasa:** la ventana inicial de 1024×768 con su marco necesita 1040×807 libres, sin la barra de tareas. No entra en 1366×768 ni en un monitor de 1920×1080 con la escala de Windows al 150 %: el exe no declara que entiende la escala, así que Windows le dice que el monitor mide 1280×720. «Sin bordes» también arranca con esa ventana.
+
+**Qué hace el original** (DXUTChangeDevice, `0x6c8fb8`):
+
+1. Crea el dispositivo en ventana (`0x6c93e2`). Esto anda siempre: a Direct3D no le importa que la ventana sea más chica.
+2. Ajusta la ventana al área de trabajo del monitor (`0x6c97ca`) y compara el área de juego con lo pedido (`0x6c984c`).
+3. Si no coincide, se llama a sí misma con `Windowed` = 0 y 0×0 (`0x6c9878`), y cuenta con que ModifyDeviceSettings fuerce 1024×768. O sea: si la ventana no entra, pasa a pantalla completa.
+
+El modo libre quita ese 1024×768 (`0x96bd72`), así que el reintento pide pantalla completa de 0×0. Direct3D contesta `D3DERR_INVALIDCALL` y sale el mensaje. El parche de `0x96bd82` no lo evita: ese solo cuenta en la primera llamada, y esta es la segunda.
+
+**Parche:** `0x6c9878`, 9 bytes en el lugar. `895d0c 895d10 895d2c` (ancho = 0, alto = 0, `Windowed` = 0) → `8d7d0c 8d75f4 a5 a5 90`: copia el ancho y el alto del área de juego que quedó y no toca `Windowed`. Pedir 0×0 en ventana no sirve: aquí Direct3D 9 también lo rechazó (`E_INVALIDARG`).
+
+**FF:** no hay paquete; es anterior a cualquier conexión. Sin parche solo se evita dándole más lugar a la ventana (bajar la escala de Windows), y en 1366×768 no alcanza.
+
+**Estado:** la función entera, emulada con el exe original en monitores de mentira (`pruebas/test_ventana_que_no_entra.py`): sin el parche da `0x80040905` y con él sigue en ventana. Las llamadas a Direct3D 9, comprobadas en una PC con una ventana propia. Falta verlo en el juego y en la PC de un jugador afectado.
 
 ## Probado (11-dic-2026, en local)
 
