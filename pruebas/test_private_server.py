@@ -4445,9 +4445,10 @@ class GardenStoreTests(unittest.TestCase):
         gardens = self.garden.GardenStore(self.store, couples)
         with self.store.connection:
             self.store.connection.execute("INSERT INTO gardens (account, exp) VALUES (1, 1500) ON CONFLICT(account) DO UPDATE SET exp = 1500")
-        self.set(1, cash=10000)
+        self.set(1, cash=10000, beat=200000)
         pot = gardens.buy(1, struct.pack("<BBIBBI", 2, 0x11, 6, 1, 0, 0))[1]["uid"]
-        seed = gardens.buy(1, struct.pack("<BBIBBI", 3, 0x11, 82, 1, 0, 0))[1]["uid"]
+        seed_pay = 3 if self.garden.ITEMS[82]["currency"] == "Cash" else 2
+        seed = gardens.buy(1, struct.pack("<BBIBBI", seed_pay, 0x11, 82, 1, 0, 0))[1]["uid"]
         for request in (struct.pack("<BBI", 2, 1, pot), struct.pack("<BBI", 4, 1, seed), bytes((6, 1))):
             self.assertEqual(gardens.request(1, request)[0][1][0], 1)
         later = time.time() + 1680 * 60 + 5
@@ -5555,17 +5556,18 @@ class XmasBoxTests(ServerTestCase):
             self.assertTrue(rk == 8 and 940 <= rsn <= 944)
             rk, rsn, rdur = random_boxes.roll_shop_box(460, cat=cat, form="Form_01_Female", rng=rng)
             self.assertIn((rk, rsn), ((15, 32), (15, 36), (15, 40), (15, 46)))
-            self.assertEqual(rdur, 4)
+            self.assertIn(rdur, (2, 3))
             rk, rsn, rdur = random_boxes.roll_shop_box(494, cat=cat, form="Form_01_Female", rng=rng)
             self.assertIn((rk, rsn), ((8, 244), (8, 245), (8, 246), (8, 351), (8, 255), (8, 257), (8, 259), (8, 352)))
             self.assertEqual(rdur, 1)
 
-        # Verifica las tasas reajustadas en 460 (100% ~1%), 494 (sin 10+3), 866 (sala VIP 30d ~3%) y 1283 (alas ~5%).
+        # Verifica las tasas reajustadas en 460 (100% ~1%, duracion 7d/30d), 494 (sin 10+3), 866 (VIP 30d ~3%) y 1283 (alas ~5%).
         stat_rng = random.Random(2026)
         n = 4000
-        rolls_460 = [random_boxes.roll_shop_box(460, cat=cat, form="Form_01_Female", rng=stat_rng)[:2] for _ in range(n)]
-        pct_100 = rolls_460.count((15, 46)) / n
+        rolls_460 = [random_boxes.roll_shop_box(460, cat=cat, form="Form_01_Female", rng=stat_rng) for _ in range(n)]
+        pct_100 = sum(1 for k, s, _ in rolls_460 if (k, s) == (15, 46)) / n
         self.assertTrue(0.004 <= pct_100 <= 0.02, pct_100)
+        self.assertEqual({d for _, _, d in rolls_460}, {2, 3})
         rolls_494 = [random_boxes.roll_shop_box(494, cat=cat, form="Form_01_Female", rng=stat_rng)[:2] for _ in range(n)]
         self.assertFalse(any(sn in (256, 258, 260, 353) for _, sn in rolls_494))
         self.assertGreaterEqual(sum(1 for _, sn in rolls_494 if sn in (244, 245, 246, 351)) / n, 0.80)

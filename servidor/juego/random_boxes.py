@@ -83,6 +83,8 @@ DURATION_WEIGHTS = ((1, 55), (2, 30), (3, 12), (4, 3))
 FASHION_BOX_DURATIONS = ((1, 45), (2, 35), (3, 16), (4, 4))
 # Duracion especifica para salas VIP (~11% de 30d -> ~2.9% en Cofre Dorado; 2% indefinido -> ~0.5% en Cofre Dorado).
 VIP_ROOM_DURATIONS = ((1, 55), (2, 32), (3, 11), (4, 2))
+# Duracion aleatoria para cupones de descuento: 7 dias (70%) o 30 dias (30%), sin permanentes.
+COUPON_DURATIONS = ((2, 70), (3, 30))
 
 _STARBOX_SUBBOXES = {
     "silver": (
@@ -805,10 +807,10 @@ def _shop_box_pool(sn, cat=None, form=None):
         add_items(src, 10, timed=False)
     elif box_kind == "coupon":
         for k, s, w in _COUPONS_WEIGHTED:
-            add_items(((k, s),), w, timed=False, fixed_dur=4)
+            add_items(((k, s),), w, timed=True)
     elif box_kind == "coupon_percent":
         for k, s, w in _COUPONS_PERCENT:
-            add_items(((k, s),), w, timed=False, fixed_dur=4)
+            add_items(((k, s),), w, timed=True)
     elif box_kind == "power":
         for k, s, w in _POWER_WEIGHTED:
             add_items(((k, s),), w, timed=False)
@@ -927,6 +929,9 @@ def roll_shop_box(sn, cat=None, form=None, rng=None):
     reward_kind, reward_sn, _, timed, fixed_dur = picker.choices(pool, weights=[e[2] for e in pool], k=1)[0]
     if fixed_dur is not None:
         return reward_kind, reward_sn, fixed_dur
+    if reward_kind == 15:
+        durations, weights = zip(*COUPON_DURATIONS)
+        return reward_kind, reward_sn, picker.choices(durations, weights=weights, k=1)[0]
     if not timed:
         return reward_kind, reward_sn, 1
     if reward_kind == 8 and (8, reward_sn) in _VIP_ROOMS:

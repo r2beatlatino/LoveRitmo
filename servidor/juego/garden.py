@@ -29,7 +29,8 @@ SELL_REFUND = 0.5             # venta: la mitad del precio en Beat (regla propia
 # Ayudantes (reglas propias): ayudas gratis por dia; despues el juego ofrece pagar 3 corazones (0x0085308e).
 HELPS_PER_DAY = 3
 HELP_HEARTS = 3
-COMPLETE_HEARTS_PER_HOUR = 1  # "completar ya" en el jardin propio: 1 corazon por hora que falta (minimo 1)
+COMPLETE_HEARTS_PER_HOUR = 1  # "completar ya" en el jardin propio: 1 corazon por cada 90 min en GMoney (0x67bb96) o 60 min en Cash
+COMPLETE_BEAT_STEP_SECONDS = 5400
 GROWING, ASKED, HELPED = 1, 2, 0   # byte 1 de la maceta: creciendo, ayuda pedida, ayudante aceptado
 HEART_SHORTAGE, ASK_HEARTS = b"\xfb", 0xFF
 
@@ -256,7 +257,8 @@ class GardenStore:
         pot, now = self.pots(account).get(index), clock()
         if pot is None or not pot["grow_end"] or pot["grow_end"] <= now:
             raise ValueError("no esta creciendo")
-        hearts = max(1, -(-int(pot["grow_end"] - now) // 3600)) * COMPLETE_HEARTS_PER_HOUR
+        step = COMPLETE_BEAT_STEP_SECONDS if ITEMS.get(pot["seed_sn"], {}).get("currency") == "GMoney" else 3600
+        hearts = max(1, -(-int(pot["grow_end"] - now) // step)) * COMPLETE_HEARTS_PER_HOUR
         if not self.spend_hearts(account, hearts):
             return [(SC_ANS_FLOWERGARDEN, HEART_SHORTAGE)]
         spoil_end = max(pot["spoil_end"], now + 60)
