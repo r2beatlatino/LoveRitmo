@@ -174,9 +174,11 @@ def purchased_inventory(store,kind,account=1):
         if kind==7 and uid in rings:
             records.append(ACCESSORY_ITEM.pack(uid,sn,uid,int(uid in selected),duration,rings[uid],*date))
         elif kind==7:
+            # En mascotas el primer u64 debe coincidir con uid (item+0x25/+0x29 en el cliente) para 288/289.
             # Fuera de ring_couples el segundo u64 debe ser 0 (couple_uid): cualquier valor != 0 hace
             # que 0x0046a55f trate el accesorio como item de pareja y muestre "No puede ser equipado."
-            records.append(ACCESSORY_ITEM.pack(uid,sn,expires,int(uid in selected),duration,0,*date))
+            is_pet = (shop_items.get(key(7, sn)) or {}).get("part") == "Pet"
+            records.append(ACCESSORY_ITEM.pack(uid,sn,uid if is_pet else expires,int(uid in selected),duration,0,*date))
         elif kind in (9, 15):
             records.append(SET_ITEM.pack(uid,sn,expires,int(uid in selected),duration,*date))
         else:

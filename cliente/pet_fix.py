@@ -7,6 +7,8 @@ FALLBACK_RDATA_VA = 0x00CAEE80
 FALLBACK_RDATA_SIZE = 0x40
 CAVE_HEAD_VA = 0x00AC78A1   # 15 bytes cc tras c3 en .text
 CAVE_TAIL_VA = 0x00AC7861   # 15 bytes cc tras c3 en .text
+CAVE_PETNAME_A_VA = 0x00AC7721  # 15 bytes cc tras c3 en .text
+CAVE_PETNAME_B_VA = 0x00AC7761  # 15 bytes cc tras c3 en .text
 
 # Llamadas sin comprobacion de NULL seguidas directamente de mov reg, byte ptr [eax+0x31].
 UNGUARDED_EVO_CALLS = (
@@ -68,4 +70,24 @@ def pet_patch_entries():
             _call_hex(call_va, CAVE_HEAD_VA),
             f"Redirigir llamada sin NULL-check a PetMgr::GetEvoPetInfo en {call_va:#x}",
         ))
+    petname_a = (
+        bytes.fromhex("837f0407")
+        + b"\x0f\x85" + struct.pack("<i", 0x005DCC5D - (CAVE_PETNAME_A_VA + 10))
+        + b"\xe9" + _rel32(CAVE_PETNAME_A_VA + 10, CAVE_PETNAME_B_VA)
+    )
+    assert len(petname_a) == 15
+    petname_b = (
+        bytes.fromhex("8b470c8b0d24c9d500")
+        + b"\xe9" + _rel32(CAVE_PETNAME_B_VA + 9, 0x005DCC2C)
+    )
+    assert len(petname_b) == 14
+    entries.extend([
+        (CAVE_PETNAME_A_VA, "cc" * len(petname_a), petname_a.hex(),
+         "SC_GENERIC_PET sub=3 (1/2): exigir kind==7 antes de indexar [0xd5c924]"),
+        (CAVE_PETNAME_B_VA, "cc" * len(petname_b), petname_b.hex(),
+         "SC_GENERIC_PET sub=3 (2/2): leer tabla de accesorios y volver a 0x005DCC2C"),
+        (0x005DCC23, "8b470c8b0d24c9d500",
+         (b"\xe9" + _rel32(0x005DCC23, CAVE_PETNAME_A_VA) + b"\x90" * 4).hex(),
+         "Evitar acceso fuera de cota en 289 sub=3 (0x005DCC34) si [edi+0x25] coincide con prenda"),
+    ])
     return tuple(entries)

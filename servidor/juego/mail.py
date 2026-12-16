@@ -355,6 +355,7 @@ class MailStore:
         state = 2 if kind == GARDEN else 0
         shown = duration if kind == GARDEN else shop.period(duration, expires)
         couple_uid = 0 if kind == 7 else now
-        key64 = uid if kind == 8 else expires
+        from servidor.juego.pets import is_pet_sn
+        key64 = uid if (kind == 8 or (kind == 7 and is_pet_sn(granted_sn, self.prices))) else expires
         record = struct.pack("<IIBBQQ", uid, granted_sn, state, shown, key64, couple_uid) + date + struct.pack("<I", quantity)
         return [(SC_SEND_PRESENTITEM, bytes((TAKEN, kind)) + record)]

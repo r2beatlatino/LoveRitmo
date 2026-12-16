@@ -6,10 +6,12 @@ from cliente import pet_fix
 from servidor.comun.protocol import encode_change_equip, encode_room_player
 from servidor.juego import pets, random_boxes, rooms, shop
 from servidor.juego.avatar_inventory import (
+    ACCESSORY_ITEM,
     NO_ITEM,
     change_composition,
     complete_outfit,
     equipped_extra_uids,
+    purchased_inventory,
 )
 from servidor.juego.characters import CharacterStore
 from servidor.juego.mail import MailStore
@@ -60,6 +62,60 @@ class TestPetsAndBoxes(unittest.TestCase):
         for call_va in pet_fix.UNGUARDED_EVO_CALLS:
             self.assertIn(call_va, by_va)
             self.assertEqual(by_va[call_va][0], 0xE8)
+        self.assertEqual(len(by_va[pet_fix.CAVE_PETNAME_A_VA]), 15)
+        self.assertEqual(len(by_va[pet_fix.CAVE_PETNAME_B_VA]), 14)
+        self.assertEqual(by_va[0x005DCC23][0], 0xE9)
+
+    def test_pet_uid_key64_in_inventory_buy_and_mail_claim(self):
+        store = _make_account(CharacterStore(":memory:"))
+        store.connection.execute(
+            "INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (2000010, 1, 7, 3927, 4, 0, 1000, 0, "beats", 1),
+        )
+        store.connection.execute(
+            "INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (2000011, 1, 7, 110, 4, 0, 1000, 0, "beats", 1),
+        )
+        store.connection.commit()
+
+        pages = purchased_inventory(store, 7, account=1)
+        self.assertEqual(len(pages), 1)
+        count = pages[0][0]
+        self.assertEqual(count, 2)
+        unpacked = {}
+        offset = 1
+        for _ in range(count):
+            fields = ACCESSORY_ITEM.unpack_from(pages[0], offset)
+            unpacked[fields[0]] = fields
+            offset += ACCESSORY_ITEM.size
+        # Mascota: primer u64 (item+0x25/+0x29) = uid; segundo u64 = 0
+        self.assertEqual(unpacked[2000010][2], 2000010)
+        self.assertEqual(unpacked[2000010][5], 0)
+        # Accesorio no-mascota: conserva expires=0
+        self.assertEqual(unpacked[2000011][2], 0)
+
+        # Reclamo de regalo de mascota por correo (138 -> 139): primer u64 = uid, couple_uid = 0
+        items = catalog()
+        mail = MailStore(store, MessengerStore(store.connection), prices=items)
+        mail.system_mail(1, b"Huevo", b"Tu mascota", 7, 3927, 4)
+        mail_id = store.connection.execute("SELECT id FROM mail").fetchone()[0]
+        [(_, payload139)] = mail.take(1, struct.pack("<QI", mail_id, 0))
+        uid139, sn139, _st, _sh, key64_139, couple139 = struct.unpack_from("<IIBBQQ", payload139, 2)
+        self.assertEqual((sn139, key64_139, couple139), (3927, uid139, 0))
+
+        # Compra directa de mascota (104 -> 105): primer u64 (expires) = uid
+        store.connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (1)")
+        store.connection.execute("UPDATE character_settings SET beat=5000000, cash=5000000 WHERE account=1")
+        store.connection.commit()
+        buy_prices = dict(items)
+        entry_3376 = dict(items[key(7, 3376)], sell=True, condition="Default")
+        buy_prices[key(7, 3376)] = entry_3376
+        pay = 2 if entry_3376.get("currency") == "GMoney" else 3
+        dur_code = 4
+        reply105, detail105 = shop.buy(store, buy_prices, shop.REQUEST.pack(pay, 7, 3376, dur_code, 0, 0), account=1)
+        self.assertEqual(detail105["result"], "comprado", msg=detail105)
+        unpacked105 = shop.RESPONSE.unpack(reply105)
+        self.assertEqual((unpacked105[0], unpacked105[3], unpacked105[7]), (shop.OK, 3376, unpacked105[2]))
 
     def test_pet_sync_rename_and_subcommands(self):
         store = _make_account(CharacterStore(":memory:"))
