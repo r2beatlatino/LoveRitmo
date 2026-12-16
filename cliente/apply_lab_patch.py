@@ -184,7 +184,7 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
     variants = {'original': (base_output, {'resolution_key':'original','resolution':[1024,768],'layout':'original'})}
     if resolution == 'libre':
         from cliente.pantalla_libre import install as install_libre
-        variants['libre'] = install_libre(base_output, window=window, section_rva=hud_section_rva)
+        variants['libre'] = install_libre(base_output, window=window, section_rva=hud_section_rva, en_hueco=hud_section_rva is not None)
     for key in WIDE:
         if key != resolution and key not in ('720p', '1080p'):
             continue   # solo se construye la elegida (y las de siempre, para reconocer copias anteriores)
@@ -194,9 +194,8 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
     output, display = variants[resolution]
     if teclas is not None:
         # Teclas de juego elegidas (cliente/teclas.py, documentacion/TECLAS.md). Con las flechas por defecto no cambia nada.
-        from cliente.teclas import install as install_teclas, seccion_siguiente
-        rva_teclas = seccion_siguiente(output) if hud_section_rva is not None else None   # en memoria: 64 KB
-        output, key_changes = install_teclas(output, teclas, section_rva=rva_teclas)
+        from cliente.teclas import install as install_teclas
+        output, key_changes = install_teclas(output, teclas, en_hueco=hud_section_rva is not None)
         changes += key_changes
     fingerprint = hashlib.sha256(output).hexdigest()
     existing = hashlib.sha256(destination.read_bytes()).hexdigest()

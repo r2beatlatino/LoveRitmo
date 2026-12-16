@@ -28,6 +28,7 @@ if __package__ in (None, ""):  # ejecutado como archivo: la raiz del repositorio
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
 import struct
 
+from cliente import huecos
 from cliente.key_bindings import ACTIONS, DEFAULTS, KEYS, validate_bindings
 
 IMAGE = 0x400000
@@ -150,8 +151,9 @@ def _codigo(D):
     return code, stubs
 
 
-def install(source, teclas, section_rva=None):
-    """Devuelve (exe parcheado, cambios). Con las flechas por defecto no cambia nada: (source, [])."""
+def install(source, teclas, section_rva=None, en_hueco=False):
+    """Devuelve (exe parcheado, cambios). Con las flechas por defecto no cambia nada: (source, []).
+    `en_hueco`: el bloque va en el relleno del propio exe (cliente/huecos.py), sin seccion nueva."""
     teclas = validate_bindings(teclas)
     if es_por_defecto(teclas):
         return bytes(source), []
@@ -165,7 +167,7 @@ def install(source, teclas, section_rva=None):
     virtual = contigua if section_rva is None else section_rva
     if virtual < contigua or virtual % image.OPTIONAL_HEADER.SectionAlignment:
         raise ValueError('La seccion nueva no puede pisar el ejecutable')
-    D = IMAGE + virtual
+    D = huecos.TECLAS[0] if en_hueco else IMAGE + virtual
     code, stubs = _codigo(D)
     payload = bytearray(tabla(teclas)).ljust(CODIGO, b'\xcc') + code.finish()
     output = bytearray(source)
@@ -180,6 +182,12 @@ def install(source, teclas, section_rva=None):
         output[offset:offset + len(original)] = nuevo
         changes.append({"address": hex(sitio), "file_offset": offset, "before": original.hex(), "after": nuevo.hex(),
                         "meaning": "Teclas de juego: salto a .lrtecla" + (" (autofoco del chat)" if etiqueta == 'chat' else "")})
+    bloque = {"section": SECCION.decode(), "address": hex(D), "size": len(payload), "table_address": hex(D + TABLA),
+              "table_size": 256, "meaning": "Teclas de juego: tabla VK (identidad salvo las elegidas) y codigo",
+              "bindings": teclas, "bytes": bytes(payload).hex()}
+    if en_hueco:
+        huecos.colocar(output, image, huecos.TECLAS, payload)
+        return bytes(output), changes + [bloque | {"hueco": [D, len(payload)]}]
     # Seccion nueva (como .lrlibre): solo lectura y ejecucion, no se escribe en ejecucion.
     raw = align(len(output), image.OPTIONAL_HEADER.FileAlignment)
     raw_size = align(len(payload), image.OPTIONAL_HEADER.FileAlignment)
@@ -193,10 +201,7 @@ def install(source, teclas, section_rva=None):
     struct.pack_into('<I', output, image.OPTIONAL_HEADER.get_field_absolute_offset('SizeOfImage'),
                      align(virtual + len(payload), image.OPTIONAL_HEADER.SectionAlignment))
     struct.pack_into('<I', output, image.OPTIONAL_HEADER.get_field_absolute_offset('CheckSum'), 0)
-    changes.append({"section": SECCION.decode(), "address": hex(D), "size": len(payload), "table_address": hex(D + TABLA),
-                    "table_size": 256, "meaning": "Teclas de juego: tabla VK (identidad salvo las elegidas) y codigo",
-                    "bindings": teclas, "bytes": bytes(payload).hex()})
-    return bytes(output), changes
+    return bytes(output), changes + [bloque]
 
 
 def main():
@@ -206,11 +211,9 @@ def main():
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("exe", type=Path)
     parser.add_argument("--teclas", required=True, help="izq=A,arr=W,der=D,aba=S,esp=Espacio")
-    parser.add_argument("--seccion-va", type=lambda v: int(v, 0), help="VA de la seccion (por defecto: despues del exe, multiplo de 64 KB)")
     args = parser.parse_args()
     source = args.exe.read_bytes()
-    rva = args.seccion_va - IMAGE if args.seccion_va else seccion_siguiente(source)
-    _, changes = install(source, leer_teclas(args.teclas), section_rva=rva)
+    _, changes = install(source, leer_teclas(args.teclas), en_hueco=True)
     print(json.dumps(changes, indent=1, ensure_ascii=False))
 
 

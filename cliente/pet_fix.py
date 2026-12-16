@@ -3,7 +3,7 @@ import struct
 
 
 TARGET_GET_EVO = 0x008377BC
-FALLBACK_RDATA_VA = 0x00CAEE80
+FALLBACK_RDATA_VA = 0x00D58D30   # 64 bytes en relleno vacio de .data, fuera de huecos.TECLAS
 FALLBACK_RDATA_SIZE = 0x40
 CAVE_HEAD_VA = 0x00AC78A1   # 15 bytes cc tras c3 en .text
 CAVE_TAIL_VA = 0x00AC7861   # 15 bytes cc tras c3 en .text
