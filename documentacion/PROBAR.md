@@ -231,5 +231,5 @@ Estos valores no salen del juego; los decidimos nosotros:
 | Guerra de Fam | 30 puntos de Fam si gana, 10 si empata y 5 si pierde |
 | Ranking de guerra | 3 por victoria y 1 por empate |
 | Objeto «Corazón» (8:37), sin número en el nombre | 50 corazones, por costar lo mismo que el «Corazón x50» |
-| Caja «Random (Cupón de DC)» (8:435) | 500 Cash: la tabla del juego la trae con precio 0 y `SoldOut` (`BOX_CASH_PRICES` en `shop.py`) |
+| Cajas de cupones «Random (Cupón de DC)» (8:435) y «Cofre al azar» (8:460) | Retiradas de la venta (`RETIRED_GENERAL_SNS` en `shop.py`) |
 | Caja de la suerte | cada 4 a 10 min en la sala de espera, dura 60 s; 300 Beat, 3 corazones o 100 de EXP; la grande (10 %), 10 corazones |
