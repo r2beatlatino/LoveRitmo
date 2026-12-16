@@ -157,7 +157,7 @@
     "herramientas/import_lovespace_song.py": "6fdad9dd87cf9e8045d7ca2219cda1b6d93293c8e898490ebaea51f511cc08aa",
     "herramientas/live_console.py": "f13812e123185b17ce808b7db35b6d9b30608b73469702d25dc7e471c8dbbb27",
     "herramientas/make_report.py": "220831a885811d53cf48388b635c5d90c9bd3e7cd984202e6321a9bbe13d8c39",
-    "herramientas/manejar_juego.py": "122897e4e9ebfc532526d726e216affab9835cd331f7512b975e2e19b890065d",
+    "herramientas/manejar_juego.py": "bb95a6e7493725af06afeea463160c10581b35aa484c343cd5aa5baa0e0f0af7",
     "herramientas/music_porter.py": "9523937f8b83769b937cbdd11cf0e260aeda7c0a15bdfb739a5a2661f201af65",
     "herramientas/musica_plana.py": "a5600af6c14770b511878780eb4b1e61d279fb6ed5b33f42bbab659892ac58a7",
     "herramientas/otro_cliente_sandboxie.ps1": "e40e67089846178ddd0931659c39ee74a0d4f76159438df2d0d72bcb336e3272",

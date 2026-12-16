@@ -24,6 +24,7 @@ import argparse
 import ctypes
 import ctypes.wintypes as w
 import json
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -75,12 +76,19 @@ Interceptor.attach(u('MoveWindow'), { onEnter(a) { if (!hija(a[0])) { a[1] = X; 
 Interceptor.attach(u('ShowWindow'), { onEnter(a) { if ([1, 5, 9, 10].includes(a[1].toInt32())) a[1] = ptr(8); } });
 for (const n of ['SetForegroundWindow', 'BringWindowToTop'])
   Interceptor.replace(u(n), new NativeCallback(() => 1, 'int', ['pointer'], 'stdcall'));
+// Un cartel no se muestra (saldria en la pantalla): se anota y se contesta que si.
+globalThis.carteles = [];
+for (const n of ['MessageBoxW', 'MessageBoxA', 'MessageBoxExW', 'MessageBoxExA'])
+  Interceptor.replace(u(n), new NativeCallback((h, t) => {
+    if (carteles.length < 20) carteles.push(t.isNull() ? '' : n.endsWith('W') ? t.readUtf16String() : t.readAnsiString());
+    return 1;
+  }, 'int', n.includes('Ex') ? ['pointer', 'pointer', 'pointer', 'uint', 'uint16'] : ['pointer', 'pointer', 'pointer', 'uint'], 'stdcall'));
 globalThis.raton = Memory.alloc(8);
 raton.writePointer(X); raton.add(4).writePointer(Y);
 Interceptor.replace(u('GetCursorPos'), new NativeCallback(p => {
   p.writeU32(raton.readU32()); p.add(4).writeU32(raton.add(4).readU32()); return 1;
 }, 'int', ['pointer'], 'stdcall'));
-rpc.exports = { raton() { return raton.toUInt32(); } };
+rpc.exports = { raton() { return raton.toUInt32(); }, carteles() { return carteles; } };
 """
 
 REGISTRO = Path(tempfile.gettempdir()) / "lovebit_prueba.json"   # los procesos que abrio esta herramienta
@@ -122,6 +130,13 @@ class InicioEx(ctypes.Structure):
 
 def abrir(args):
     exe = (args.cliente / "LoveRitmo.exe").resolve(strict=True)
+    for intento in range(20):                                # el que se acaba de cerrar tarda un momento en irse
+        abiertos = subprocess.run(["tasklist", "/FI", "IMAGENAME eq LoveRitmo.exe", "/NH"], capture_output=True, text=True, errors="replace")
+        if "LoveRitmo.exe" not in abiertos.stdout:
+            break
+        time.sleep(0.5)
+    else:
+        raise SystemExit("ya hay un Love Bit abierto (el juego solo admite uno): no se abre otro")
     teclas = None
     if args.teclas:
         from cliente.teclas import leer_teclas
@@ -148,6 +163,8 @@ def abrir(args):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
         lanzar.aplicar(pi.hProcess, tramos, bloques)
+        if args.marco:
+            lanzar.cargar_dll_al_arrancar(pi.hProcess, Path(lanzar.__file__).resolve().parent / "lrmarco" / "lrmarco.dll")
     except Exception:
         k32.TerminateProcess(pi.hProcess, 1)
         raise
@@ -156,14 +173,12 @@ def abrir(args):
     guion = sesion.create_script(QUIETO % tuple(v & 0xFFFFFFFF for v in afuera()))
     guion.load()
     raton = guion.exports_sync.raton()
-    guion.eternalize()                                       # sigue en el juego aunque esta orden termine
-    sesion.detach()
     foco = u32.GetForegroundWindow()
     k32.ResumeThread(pi.hThread)
     pid, vistas, robo = pi.dwProcessId, {}, False
     REGISTRO.write_text(json.dumps({"pid": pid, "raton": raton, "bloques": [[va, b.hex()] for va, _, b in bloques]}), encoding="utf-8")
-    fin = time.monotonic() + args.espera
-    callado = 0
+    inicio = time.monotonic()
+    fin, callado, aparecio = inicio + args.espera, 0, None
     while time.monotonic() < fin and k32.WaitForSingleObject(pi.hProcess, 0):
         callado = callado or silenciar(pid)
         for h, titulo in ventanas(pid):                      # tambien los carteles de error: nada en la pantalla
@@ -175,9 +190,16 @@ def abrir(args):
             else:
                 vistas.setdefault(titulo, "nacio afuera")
             robo |= u32.GetForegroundWindow() == h
-        time.sleep(0.002 if time.monotonic() < fin - args.espera + 8 else 0.1)
-    vivo = bool(k32.WaitForSingleObject(pi.hProcess, 0))
-    print(json.dumps({"pid": pid, "abierto": vivo, "ventanas": vistas, "tomo_el_foco": robo, "silenciado": bool(callado), "foco_de_antes": foco == u32.GetForegroundWindow(),
+            if aparecio is None and titulo.startswith(("Love Bit", "Love Ritmo")):
+                aparecio = round(time.monotonic() - inicio, 1)
+                fin = min(fin, time.monotonic() + args.despues)
+        time.sleep(0.05)
+    vivo, carteles = bool(k32.WaitForSingleObject(pi.hProcess, 0)), None
+    if vivo:
+        carteles = guion.exports_sync.carteles()
+        guion.eternalize()                                   # sigue en el juego aunque esta orden termine
+        sesion.detach()
+    print(json.dumps({"pid": pid, "abierto": vivo, "segundos_hasta_la_ventana": aparecio, "ventanas": vistas, "tomo_el_foco": robo, "silenciado": bool(callado), "carteles": carteles, "foco_de_antes": foco == u32.GetForegroundWindow(),
                       "bloques": [[hex(va), t] for va, t, _ in bloques]}, ensure_ascii=False))
 
 
@@ -251,7 +273,7 @@ def tecla(h, vk, ms=50):
     u32.PostMessageW(h, 0x101, int(vk), ctypes.c_long(0xC0000001 | codigo).value)
 
 
-def foto(h, salida):
+def foto(h, salida, intentos=12):
     from PIL import Image
     r = w.RECT()
     u32.GetClientRect(h, ctypes.byref(r))
@@ -264,10 +286,14 @@ def foto(h, salida):
     cabecera = (ctypes.c_uint32 * 10)(40, ancho, (-alto) & 0xFFFFFFFF, 0x200001)
     datos = ctypes.create_string_buffer(ancho * alto * 4)
     g32.GetDIBits(mem, bmp, 0, alto, datos, ctypes.byref(cabecera), 0)
-    Image.frombuffer("RGBA", (ancho, alto), datos.raw, "raw", "BGRA", 0, 1).convert("RGB").save(salida)
+    imagen = Image.frombuffer("RGBA", (ancho, alto), datos.raw, "raw", "BGRA", 0, 1).convert("RGB")
+    imagen.save(salida)
     g32.DeleteDC(mem)
     g32.DeleteObject(bmp)
     u32.ReleaseDC(h, dc)
+    if intentos > 1 and not imagen.getbbox():      # entre dos cuadros Windows la da toda negra
+        time.sleep(0.25)
+        return foto(h, salida, intentos - 1)
     return ancho, alto
 
 
@@ -342,7 +368,9 @@ def main():
     parser.add_argument("--ventana", metavar="ANCHOxALTO")
     parser.add_argument("--server-port", type=int, default=lanzar.PUERTO_DE_FABRICA)
     parser.add_argument("--aslr", action="store_true", help="fuerza la proteccion de Windows que mueve la memoria al azar")
-    parser.add_argument("--espera", type=float, default=25, help="segundos que se vigila que no aparezca nada en la pantalla")
+    parser.add_argument("--marco", action="store_true", help="carga lrmarco.dll al arrancar, como la ventana sin bordes")
+    parser.add_argument("--espera", type=float, default=90, help="segundos que se espera la ventana")
+    parser.add_argument("--despues", type=float, default=12, help="segundos que se vigila el juego una vez abierto")
     abrir(parser.parse_args())
 
 
