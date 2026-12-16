@@ -188,7 +188,7 @@ Para referencia, también 3/9/15/19 (parejas, ya hechos), 10/11 Pet, 24 TeamRiva
 * Envía solo el **153** (15 B, R 0x87e0f0/0x87d6d0): `u32 v|u16 A|u16 carril|u16 noteKey|u8 juicio|f32`. Es el 72 sin los 3 bytes finales.
 * Recibe:
   - **154** (16 B): `slot|u32 TOTAL|body[4:15]` (asigna, R 0x87dd43);
-  - **151** (8 B): `u8 portador|u8 anterior(I)|u8 c(0)|5×0`.
+  - **151** (7 B exactos, R 0x6b22bc): `u8 portador|u8 anterior(I)|u8 c(0)|u32 0`.
 * La explosión la detecta el cliente (portador con juicio ≠ 4, R 0x87ddc6). **Quién lleva la bomba lo decide el servidor.**
 * Riesgos: `carril` y `noteKey` sin comprobar (R 0x87dd95, 0x87df82): reenviar los del 153.
 

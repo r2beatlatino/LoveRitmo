@@ -230,10 +230,12 @@ class ProtocolHelperTests(unittest.TestCase):
 
 
 class FakeClient:
-    """Cliente minimo con el mismo intercambio de claves y cifrado que el juego."""
+    """Cliente minimo con el mismo intercambio de claves y cifrado que el juego, y con su misma comprobacion del largo
+    de cada paquete: el juego corta la conexion si no cuadra (PE_BADSIZE, 0x006aefca)."""
 
     def __init__(self, server):
         self.codec = Codec(server.modes)
+        self.contracts = server.records
 
     async def connect(self, port):
         self.reader, self.writer = await asyncio.open_connection("127.0.0.1", port)
@@ -252,7 +254,12 @@ class FakeClient:
         await self.writer.drain()
 
     async def receive(self):
-        return await asyncio.wait_for(read_packet(self.reader, self.codec), 5)
+        identifier, body = await asyncio.wait_for(read_packet(self.reader, self.codec), 5)
+        contract = self.contracts.get(identifier, {})
+        size = contract.get("client_size")
+        if size is not None and (len(body) != size if contract["client_size_exact"] else len(body) > size):
+            raise AssertionError(f"El juego cortaria la conexion: {identifier} de {len(body)} bytes y acepta {size}")
+        return identifier, body
 
     async def closed(self):
         try:
@@ -640,7 +647,7 @@ class LobbyTests(ServerTestCase):
         await alice.send(269, b"\x01\x01\x17\x00" + answers)
         await alice.send(269, b"\x02\x02\x12\x1e" + answers)
         await bob.send(270, b"\x01" + struct.pack("<I", self.alice))
-        self.assertEqual(await bob.receive(), (271, b"\x01" + struct.pack("<I", self.alice) + b"\x01\x01\x17" + answers))
+        self.assertEqual(await bob.receive(), (271, b"\x01" + struct.pack("<I", self.alice) + b"\x01\x01\x17" + answers + b"\0"))
         await bob.send(270, b"\x02" + struct.pack("<I", self.alice))
         self.assertEqual(await bob.receive(), (271, b"\x02" + struct.pack("<I", self.alice) + b"\x01\x02\x12\x1e" + answers))
         # Ruptura inmediata: confirmacion, aviso al otro, pareja destruida y nivel 0.
@@ -1158,15 +1165,16 @@ class RoomTests(LobbyTests):
             21: [(struct.pack("<HBB5B", 21, 2, 0, 1, 2, 3, 4, 5)[:8], [(187, struct.pack("<HBB", 21, 2, 0))])],
         }
         beat = struct.pack("<HBIHHHBfH", 13, 2, 200, 1, 2, 3, 4, 0.5, 30)
-        # El WOW da el Beat del servidor (aqui fijo en 25): el 30 que dice el cliente no cuenta.
+        # En Hora Beat (desde el 4.º WOW) cada WOW da el Beat del servidor (aqui fijo en 25): el 30 del cliente no cuenta.
         self.server.config["beat_reward_min"] = self.server.config["beat_reward_max"] = 25
-        cases[13].append((beat, [(187, struct.pack("<HBBI", 13, 2, 0, 200) + beat[7:18] + b"\0" + struct.pack("<H", 25))]))
+        for number, (beat_time, total) in enumerate(((0, 0), (0, 0), (1, 0), (1, 25)), 1):
+            cases[13].append((beat, [(187, struct.pack("<HBBI", 13, 2, 0, 200 * number) + beat[7:18] + struct.pack("<BH", beat_time, total))]))
         for mode in (20, 21):
             note = struct.pack("<HBIHhHBf", mode, 1 if mode == 20 else 5, 10, 0, -1, 5, 4, 0.5)
             cases[mode].insert(0, (note, [(187, note[:3] + b"\0" + struct.pack("<I", 10) + note[7:18])]))
         bomb = struct.pack("<IHHHBf", 70, 1, 2, 3, 4, 0.5)
         # La primera nota del 4 tambien saca la bomba (151) para el primer jugador.
-        cases[4] = [(None, [(154, b"\0" + struct.pack("<I", 70) + bomb[4:]), (151, bytes((0, 0xFF, 0)) + bytes(5))])]
+        cases[4] = [(None, [(154, b"\0" + struct.pack("<I", 70) + bomb[4:]), (151, bytes((0, 0xFF, 0)) + bytes(4))])]
         for mode, steps in cases.items():
             await alice.send(25, create_room_body(mode=mode))
             await drain(alice)
@@ -1352,15 +1360,15 @@ class RoomTests(LobbyTests):
         self.assertEqual((room_runtime.BEAT_REWARD_MIN, room_runtime.BEAT_REWARD_MAX), (20, 30))
         session = self.mucho_beat_session()
         self.assertEqual(session.beat_reward, (20, 30))
-        # Cada WOW suma un valor entre 20 y 30, tambien antes de Hora Beat y diga lo que diga el cliente; el
-        # acumulado va en el 187 (el cliente lo asigna).
+        # Cada WOW jugado en Hora Beat suma un valor entre 20 y 30, diga lo que diga el cliente; los tres que llenan
+        # la barra, nada. El acumulado va en el 187 (el cliente lo asigna).
         total = 0
         for step in range(15):
             beat_time, shown = self.mucho_beat_note(session, 4, client_beat=7)
             self.assertEqual(beat_time, int(step >= 2))
-            self.assertTrue(20 <= shown - total <= 30, shown - total)
+            self.assertTrue(20 <= shown - total <= 30 if step >= 3 else shown == 0, shown - total)
             total = shown
-        # El juicio sin nota (255) no suma; otro juicio corta Hora Beat y tampoco suma.
+        # El juicio sin nota (255) no suma; otro juicio corta Hora Beat (el BIEN de esta sesion da 0).
         self.assertEqual(self.mucho_beat_note(session, 255), (1, total))
         self.assertEqual(self.mucho_beat_note(session, 3), (0, total))
         # El 81 lleva el Beat juntado, con el tope de siempre.
@@ -1372,6 +1380,7 @@ class RoomTests(LobbyTests):
         session = self.mucho_beat_session((10, 29))
         # Semilla fija: sin ella, la prueba de chi cuadrado a p = 0.001 falla por azar 1 de cada 1000 veces.
         session.rng = random.Random(20261214)
+        session.mode_state["beat_time"][0] = 1   # solo se gana en Hora Beat
         counts = {}
         for _ in range(10000):
             gained = session.bpp_add_beat(0, 4)
@@ -1389,7 +1398,7 @@ class RoomTests(LobbyTests):
     def test_mucho_beat_reward_is_configurable(self):
         from servidor.comun import server_config
         session = self.mucho_beat_session((3, 3))
-        for _ in range(3):
+        for _ in range(6):   # tres llenan la barra y tres suman
             beat_time, shown = self.mucho_beat_note(session, 4)
         self.assertEqual((beat_time, shown), (1, 9))
         with self.assertRaises(ValueError):
@@ -2099,11 +2108,11 @@ class RoomTests(LobbyTests):
         await alice.send(153, note(100, 3))
         packets = [await bob.receive(), await bob.receive()]
         self.assertEqual([i for i, _ in packets], [154, 151])
-        self.assertEqual(packets[1][1], bytes((0, 0xFF, 0)) + bytes(5))
+        self.assertEqual(packets[1][1], bytes((0, 0xFF, 0)) + bytes(4))
         # Alicia lleva la bomba y hace WOW: pasa a Roberto.
         await alice.send(153, note(100, 4))
         packets = [await bob.receive(), await bob.receive()]
-        self.assertEqual(packets[1], (151, bytes((1, 0, 0)) + bytes(5)))
+        self.assertEqual(packets[1], (151, bytes((1, 0, 0)) + bytes(4)))
         await drain(alice)
         # Roberto falla con la bomba: explota y pierde el 20 %.
         await bob.send(153, note(500, 2))
@@ -2114,7 +2123,7 @@ class RoomTests(LobbyTests):
         await bob.send(149, b"")
         await alice.send(149, b"")
         for client in (alice, bob):
-            self.assertEqual(await drain(client), [(151, bytes((0, 1, 0)) + bytes(5))])
+            self.assertEqual(await drain(client), [(151, bytes((0, 1, 0)) + bytes(4))])
         alice.close()
         bob.close()
 
@@ -2262,126 +2271,36 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    @mock.patch("servidor.juego.room_runtime.FIGHT_SEQUENCES", 1)
     async def test_dance_fighter_fights(self):
-        # Baile 1:1 (16): eco de saltar la intro, juicio con el total y fin de pelea.
-        from servidor.juego import room_runtime
-        with mock.patch.object(room_runtime, "FIGHT_NOTES", 2):
-            alice, bob = await self.started_room(16, 2)
-            teams = self.server.rooms.get(1).session.teams
-            await bob.send(186, struct.pack("<HB", 16, 4))
-            self.assertEqual(await alice.receive(), (187, struct.pack("<HBB", 16, 4, 0)))
-            await bob.receive()
-            await alice.send(186, struct.pack("<HBIHHBf", 16, 1, 100, 3, 9, 4, 0.5))
-            self.assertEqual((await bob.receive())[1], struct.pack("<HBBIHHBf", 16, 1, 0, 100, 3, 9, 4, 0.5))
-            await alice.receive()
-            await bob.send(186, struct.pack("<HBIHHBf", 16, 1, 50, 3, 10, 255, 0.5))
-            packets = [await alice.receive(), await alice.receive()]
-            self.assertEqual(packets[0][1][13], 0)  # juicio fuera de 0..4 -> Miss
-            points = (100, 50) if teams[0] == 1 else (50, 100)
-            # Los dos ultimos u32 son el puntaje acumulado de cada equipo (marcador CRndTeamDanceFighterScore).
-            self.assertEqual(packets[1], (187, struct.pack("<HBBIIII", 16, 2, teams[0], *points, *points)))
-            # Segunda pelea: los puntos de la pelea empiezan de cero y el marcador sigue acumulando.
-            await alice.send(186, struct.pack("<HBIHHBf", 16, 1, 30, 3, 11, 4, 0.5))
-            await bob.receive()
-            await alice.receive()
-            await bob.send(186, struct.pack("<HBIHHBf", 16, 1, 70, 3, 12, 4, 0.5))
-            packets = [await alice.receive(), await alice.receive()]
-            fight = (30, 70) if teams[0] == 1 else (70, 30)
-            board = (130, 120) if teams[0] == 1 else (120, 130)
-            self.assertEqual(packets[1], (187, struct.pack("<HBBIIII", 16, 2, 3 - teams[0], *fight, *board)))
+        # Baile 1:1 (16): eco de saltar la intro, juicio con el total y fin de pelea en cada secuencia. El juicio del
+        # juego ocupa 20 bytes (0x008bbd1b); lo demas del modo esta en test_reparacion2_pelea.py.
+        alice, bob = await self.started_room(16, 2)
+        teams = self.server.rooms.get(1).session.teams
+        await bob.send(186, struct.pack("<HB", 16, 4))
+        self.assertEqual(await alice.receive(), (187, struct.pack("<HBB", 16, 4, 0)))
+        await bob.receive()
+        await alice.send(186, struct.pack("<HBIHHBf4x", 16, 1, 100, 3, 9, 4, 0.5))
+        self.assertEqual((await bob.receive())[1], struct.pack("<HBBIHHBf", 16, 1, 0, 100, 3, 9, 4, 0.5))
+        await alice.receive()
+        await bob.send(186, struct.pack("<HBIHHBf4x", 16, 1, 50, 3, 9, 255, 0.5))
+        packets = [await alice.receive(), await alice.receive()]
+        self.assertEqual(packets[0][1][13], 0)  # juicio fuera de 0..4 -> Miss
+        points = (100, 50) if teams[0] == 1 else (50, 100)
+        # Los dos ultimos u32 son el puntaje acumulado de cada equipo (marcador CRndTeamDanceFighterScore).
+        self.assertEqual(packets[1], (187, struct.pack("<HBBIIII", 16, 2, teams[0], *points, *points)))
+        # Segunda pelea, pasada la secuencia del cambio de sitio (la 10): los puntos de la pelea empiezan de cero y el
+        # marcador sigue acumulando.
+        await alice.send(186, struct.pack("<HBIHHBf4x", 16, 1, 30, 3, 11, 4, 0.5))
+        await bob.receive()
+        await alice.receive()
+        await bob.send(186, struct.pack("<HBIHHBf4x", 16, 1, 70, 3, 11, 4, 0.5))
+        packets = [await alice.receive(), await alice.receive()]
+        fight = (30, 70) if teams[0] == 1 else (70, 30)
+        board = (130, 120) if teams[0] == 1 else (120, 130)
+        self.assertEqual(packets[1], (187, struct.pack("<HBBIIII", 16, 2, 3 - teams[0], *fight, *board)))
         alice.close()
         bob.close()
-
-    def dance_session(self, per_team, mode=16):
-        """Sala del Baile 1:1 sin red: `per_team` humanos por equipo (rojo 1 y azul 2 alternados)."""
-        from servidor.juego import room_runtime
-        session = room_runtime.RoomSession({}, mode=mode, bot_count=0, songs_path=self.server.songs_path)
-        session.songs = {1: {"BPM": 120.0, "StartDelayTime": 0.0, "Second": 60.0}}
-        session.song_id = 1
-        for slot in range(1, per_team * 2):           # el 0 es quien crea la sala
-            session.add_human(slot, 100 + slot, b"P%d" % slot, 1, 1)
-        for slot in range(per_team * 2):              # equipos elegidos con el 111: pares rojo, impares azul
-            session.teams[slot] = 1 + slot % 2
-        self.assertEqual(session.start()[0], (43, b"\x01"))
-        return session
-
-    @staticmethod
-    def dance_note(session, slot, value, judge=4):
-        return session.handle(186, struct.pack("<HBIHHBf", 16, 1, value, 3, 1, judge, 0.5), slot=slot)
-
-    def test_dance_fighter_team_score_every_team_size(self):
-        # 1c1, 2c2, 3c3 y 4c4 (8 puestos, el maximo de la sala): cada pelea la juegan el luchador de turno
-        # de cada equipo (el cliente los rota) y el marcador suma a todos los del equipo, peleen o no.
-        from servidor.juego import room_runtime
-        with mock.patch.object(room_runtime, "FIGHT_NOTES", 2):
-            for per_team in (1, 2, 3, 4):
-                session = self.dance_session(per_team)
-                expected = {1: 0, 2: 0}
-                for fight in range(per_team):
-                    red, blue = 2 * fight, 2 * fight + 1          # luchadores de turno
-                    red_pts, blue_pts = 100 * (fight + 1), 40 * (fight + 2)
-                    self.assertEqual(len(self.dance_note(session, red, red_pts)), 1)
-                    packets = self.dance_note(session, blue, blue_pts)
-                    expected[1] += red_pts
-                    expected[2] += blue_pts
-                    winner = 1 if red_pts > blue_pts else 2 if blue_pts > red_pts else 0
-                    self.assertEqual(packets[1], (187, struct.pack("<HBBIIII", 16, 2, winner, red_pts, blue_pts,
-                                                                    expected[1], expected[2])), (per_team, fight))
-                    self.assertEqual((session.team_total(1), session.team_total(2)), (expected[1], expected[2]))
-                # El 81 (resultados) lleva el total de cada uno: sumado por equipo da el mismo marcador.
-                result = session.finish()
-                records = [result[27 + i * 78: 27 + (i + 1) * 78] for i in range(result[26])]
-                by_team = {1: 0, 2: 0}
-                for record in records:
-                    by_team[session.teams[record[0]]] += struct.unpack_from("<I", record, 1)[0]
-                self.assertEqual(by_team, expected)
-
-    def test_dance_fighter_ties_misses_and_combos(self):
-        from servidor.juego import room_runtime
-        with mock.patch.object(room_runtime, "FIGHT_NOTES", 4):
-            session = self.dance_session(1)
-            # Sin ningun acierto: pelea empatada (ganador 0) y marcador a cero.
-            for slot in (0, 1, 0):
-                self.dance_note(session, slot, 0, judge=0)
-            self.assertEqual(self.dance_note(session, 1, 0, judge=0)[1],
-                             (187, struct.pack("<HBBIIII", 16, 2, 0, 0, 0, 0, 0)))
-            # Empate con puntos: ganador 0 y los dos equipos suman lo mismo.
-            for slot, value in ((0, 300), (1, 250), (0, 200)):
-                self.dance_note(session, slot, value)
-            self.assertEqual(self.dance_note(session, 1, 250)[1],
-                             (187, struct.pack("<HBBIIII", 16, 2, 0, 500, 500, 500, 500)))
-            # Combo: el cliente manda en cada nota los puntos ya con su bonificacion; el servidor solo los suma
-            # (igual que en el 72 del Clasico) y el 187 sub 1 devuelve el total que el cliente asigna.
-            totals = []
-            for value in (100, 110, 121, 133):
-                totals.append(struct.unpack_from("<I", self.dance_note(session, 0, value)[0][1], 4)[0])
-            self.assertEqual(totals, [600, 710, 831, 964])
-            self.assertEqual((session.team_total(1), session.team_total(2)), (964, 500))
-
-    def test_dance_fighter_leave_rematch_and_mode_change(self):
-        from servidor.juego import room_runtime
-        with mock.patch.object(room_runtime, "FIGHT_NOTES", 2):
-            session = self.dance_session(2)
-            self.dance_note(session, 0, 100)
-            self.dance_note(session, 1, 50)
-            # Se va un jugador del rojo que no pelea: el marcador cuenta a los que siguen en la sala.
-            self.dance_note(session, 2, 70)
-            session.remove_human(2)
-            packets = self.dance_note(session, 3, 20)
-            self.assertEqual(packets[1], (187, struct.pack("<HBBIIII", 16, 2, 1, 70, 20, 100, 70)))
-            session.finish()
-            # Revancha en la misma sala: todo vuelve a cero.
-            session.add_human(2, 102, b"P2", 1, 1)
-            self.assertEqual(session.start()[0], (43, b"\x01"))
-            self.assertEqual((session.team_total(1), session.team_total(2)), (0, 0))
-            self.assertEqual(session.mode_state, {"notes": 0, "points": {1: 0, 2: 0}})
-            self.dance_note(session, 0, 10)
-            self.assertEqual(self.dance_note(session, 1, 5)[1], (187, struct.pack("<HBBIIII", 16, 2, 1, 10, 5, 10, 5)))
-            session.finish()
-            # Cambio de modo sin cerrar la sala: el estado del 16 no pasa al siguiente.
-            session.mode = 2
-            session.start()
-            self.assertEqual(session.mode_state, {})
 
     async def test_duel_modes_need_both_teams(self):
         alice = await self.enter("alice", "secret1", "Alicia")
@@ -3433,14 +3352,14 @@ class RoomTests(LobbyTests):
         alice = await self.enter("alice", "secret1", "Alicia")
         await drain(alice)
         await alice.send(298, bytes((2, 7)))
-        self.assertEqual(await alice.receive(), (299, b"\x00"))          # sin corazones
+        self.assertEqual(await alice.receive(), (299, bytes(7)))          # sin corazones
         profile = self.server.characters.profile(self.alice)
         profile.update(hearts=5)
         self.server.characters.update_profile(profile, self.alice)
         await alice.send(298, bytes((2, 7)))
         self.assertEqual(await alice.receive(), (299, bytes((1, 2, 7)) + struct.pack("<I", 4)))
         await alice.send(211, bytes((1,)) + struct.pack("<I", 1))
-        self.assertEqual(await alice.receive(), (212, b"\x01"))
+        self.assertEqual(await alice.receive(), (212, b"\x01\x00"))
         # Superpoder (1504): sin sala u objeto, 1505 = 0; en la sala, gasta el objeto y la sala ve el efecto (test_bonos.py).
         await alice.send(1504, struct.pack("<I", 244))
         self.assertEqual(await alice.receive(), (1505, b"\x00"))

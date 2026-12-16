@@ -12,7 +12,7 @@ Cada sistema se hizo en su rama y se unió en `fix/gameplay-integracion`.
 
 ## Cambios que salieron al unir las ramas
 - **Salta salta queda fuera del aumento de puntos**: 2 × 150 % = 3, y el cliente no sabe dibujar un 3.
-- **Pelea de equipo**: de 30 a 8 notas por pelea.
+- **Pelea de equipo**: de 30 a 8 notas por pelea. No bastó: ver [pelea_equipo.md](reparacion-2/pelea_equipo.md).
 - **Batalla en equipos**: la racha de los bots ya no entra en la locura del equipo.
 - **Canción al azar**: se sortea antes de preparar el modo, porque la vida del monstruo depende de sus secuencias.
 - **Torneo y parejas**: la sala espera lo que diga cada jugada (1 s y 2 s), no un ritmo fijo.
@@ -32,7 +32,7 @@ Cada sistema se hizo en su rama y se unió en `fix/gameplay-integracion`.
 
 | Constante | Valor | Dónde |
 |---|---|---|
-| `FIGHT_NOTES` | 8 notas por pelea (16) | `room_runtime.py` |
+| `FIGHT_SEQUENCES` / `FIGHT_WAIT_S` | 4 secuencias por pelea (16), 1 s de espera | `room_runtime.py` |
 | `TOURNAMENT_WAIT_S` / `WOW_SAME_NOTE_S` | 1 s / 0,4 s | `room_runtime.py` |
 | `MONSTER_HP`, `MONSTER_DAMAGE` | vida por nivel, daño por juicio | `room_runtime.py` |
 | `PAIR_FLUSH_S`, `FRIENDSHIP_WOWS` | 2 s, 6 WOW | `room_runtime.py` |

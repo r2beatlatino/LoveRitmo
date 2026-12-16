@@ -113,6 +113,8 @@ Scripts en esta carpeta: `s.py` (cadenas), `strs.py` (cadenas de un rango), `qp.
 * **187 sub 1** `u8 n; n×{u8 slot, u8 casilla}`:
   - reinicia `[+0xac]` y `[+0xbc]` a −1 y escribe sin comprobar (**slot/casilla ≥8 → corrupción**, 0x89a3c9/0x89a3d8);
   - **crea avatares cada vez** (0x898da7): **enviarlo una sola vez por cliente**.
+    Cada una añade 8 ranuras al panel `+0x188`, que tiene 8 animaciones fijas: con dos, 0x7822c4 lee fuera y se cierra (R, volcados).
+    El cliente la pide al cargar con el **186 sub 1** (0x896369), además del 89.
 * **187 sub 2** `u8 r`: r = 1 → `MiWOW−1` (si >0). Cualquier valor desbloquea (0x89a30b–0x89a352).
 * **187 sub 3** = `u8 slot | u8 desconectado(0 = conectar) | u8 a,b,c,d | u8 tipoBonus | u16 valor` (**9 B**).
   Corrige el anexo: no hay "u16 índice"; los 5 bytes son a, b, c, d y tipoBonus (0x899f30–0x899fc8).

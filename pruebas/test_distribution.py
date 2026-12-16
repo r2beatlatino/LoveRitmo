@@ -230,14 +230,14 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             songs_path.write_text(json.dumps([{"ID": 2124, "BPM": 120, "Second": 180, "StartDelayTime": 0}]), encoding="utf-8")
             catalog = SimpleNamespace(entries={"0:2124": {}})
 
-            # Modo Bomba (4): 153 (15B) -> 154 (16B) y 151 (8B)
+            # Modo Bomba (4): 153 (15B) -> 154 (16B) y 151 (7B)
             bomb = RoomSession(catalog, mode=4, songs_path=songs_path, bot_count=0)
             bomb.start()
             bomb_judge = struct.pack("<IHHHBf", 1200, 1, 2, 1, 4, 1.5)     # la nota va desde 1 (0x0087e158)
             pkts = bomb.handle(153, bomb_judge, slot=0)
             self.assertEqual(pkts[0][0], 154)
             self.assertEqual((len(pkts[0][1]), pkts[0][1][0], struct.unpack_from("<I", pkts[0][1], 1)[0]), (16, 0, 1200))
-            self.assertEqual([(p, len(b)) for p, b in pkts[1:]], [(151, 8)])
+            self.assertEqual([(p, len(b)) for p, b in pkts[1:]], [(151, 7)])
 
             # Modo Cita (5): 163 (17B) -> 164 (22B)
             meet = RoomSession(catalog, mode=5, songs_path=songs_path, bot_count=0)
@@ -381,31 +381,32 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
                 self.assertEqual((pid, len(resp)), (187, 22))
                 return resp[19], struct.unpack_from("<H", resp, 20)[0]
 
-            # El tercer WOW activa Hora Beat de inmediato; cada WOW suma Beat en el HUD incluso jugando solo
-            self.assertEqual(send_phrase(4), (0, 1))
-            self.assertEqual(send_phrase(4), (0, 2))
-            self.assertEqual(send_phrase(4), (1, 3))
-            self.assertEqual(send_phrase(4), (1, 4))
-            self.assertEqual(send_phrase(255), (1, 4))  # progreso/heartbeat no rompe ni suma
+            # El tercer WOW activa Hora Beat de inmediato; desde ahi cada WOW suma Beat en el HUD incluso jugando solo
+            self.assertEqual(send_phrase(4), (0, 0))
+            self.assertEqual(send_phrase(4), (0, 0))
+            self.assertEqual(send_phrase(4), (1, 0))
+            self.assertEqual(send_phrase(4), (1, 1))
+            self.assertEqual(send_phrase(255), (1, 1))  # progreso/heartbeat no rompe ni suma
 
             # Un juicio del bot en tick_bots (slot!=0) no debe romper la Hora Beat del jugador humano
             session.bot_clock = 0.0
             with mock.patch.object(session.rng, "choices", return_value=[3]):
                 bot_pkts = session.tick_bots(now=4.5)
             self.assertTrue(bot_pkts)
-            self.assertEqual(send_phrase(4, slot=0), (1, 5))
+            self.assertEqual(send_phrase(4, slot=0), (1, 2))
 
             # Cualquier juicio distinto de WOW (Bien=3) corta Hora Beat al instante y exige otros 3 WOW
-            self.assertEqual(send_phrase(3), (0, 5))
-            self.assertEqual(send_phrase(4), (0, 6))
-            self.assertEqual(send_phrase(4), (0, 7))
-            self.assertEqual(send_phrase(4), (1, 8))
+            self.assertEqual(send_phrase(3), (0, 2))
+            self.assertEqual(send_phrase(4), (0, 2))
+            self.assertEqual(send_phrase(4), (0, 2))
+            self.assertEqual(send_phrase(4), (1, 2))
+            self.assertEqual(send_phrase(4), (1, 3))
 
             # Al terminar la partida (>=30s), el paquete 81 y self.rewards[0] suman los Beat juntados en la cancion
             session.started_at -= 45.0
             res = session.finish()
             base_exp, base_beat = song_rewards(session.scores[0], 1, 1)
-            self.assertEqual(session.rewards[0], (base_exp, base_beat + 8))
+            self.assertEqual(session.rewards[0], (base_exp, base_beat + 3))
             self.assertEqual(struct.unpack_from("<hh", res, 27 + 5), session.rewards[0])
 
     def test_battle_tournament_18b_packets_and_bots(self):
@@ -461,9 +462,10 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             lad = room_runtime.RoomSession(catalog, mode=21, songs_path=songs_path, bot_count=2)
             lad.start()
             # 186 21/1 antes del 89 se acepta sin error y el 89 siguiente no duplica el intro.
-            intro_pkts = lad.handle(186, struct.pack("<HB", 21, 1), slot=0)
-            self.assertEqual(len(intro_pkts), 1)
-            self.assertEqual(intro_pkts[0][0], 187)
+            # Va solo a quien la pide: repartida a la sala cierra a los demas (test_reparacion2_escalera).
+            self.assertEqual(lad.handle(186, struct.pack("<HB", 21, 1), slot=0), [])
+            [(intro_id, intro)] = lad.only_sender
+            self.assertEqual((intro_id, intro[:3]), (187, struct.pack("<HB", 21, 1)))
             self.assertEqual(lad.handle(89, b"", slot=0), [(90, bytes(4))])
             # Nota WOW -> habilita lapiz -> colocar peldano da tipoBonus 1 (Beat) y suma a pair_beat.
             [(pid5, body5)] = lad.handle(186, struct.pack("<HBIHHHBfBH", 21, 5, 5000, 0, 0, 0, 4, 0.5, 0, 0), slot=0)

@@ -1,12 +1,12 @@
 # 01 — Pelea de baile en equipo (modo 16, `CGameStage_MainGame_TeamDanceFighter`)
 
-Estado: **[T] Pruebas automatizadas correctas** (falta [V] en el juego). Commit `635a3e7`.
+Estado: **en el juego no funcionó**: el servidor rechazaba los juicios, que ocupan 20 bytes y no 16. Causa y arreglo en [pelea_equipo.md](../../docs/correcciones-gameplay/reparacion-2/pelea_equipo.md), que corrige lo que se dice aquí sobre quién manda el juicio y cuánto dura una pelea. Commit `635a3e7`.
 
 ## Problema
 El modo no contabilizaba bien el puntaje: el marcador rojo/azul no mostraba puntos.
 
 ## Mecánica esperada (del cliente)
-- Cada pelea enfrenta al luchador de turno de cada equipo; el cliente los rota (0x8bc82a) y solo el que pelea envía el 186 sub 1.
+- Cada pelea enfrenta al luchador de turno de cada equipo; el cliente los rota (0x8bc82a) y todos los jugadores envían el 186 sub 1, peleen o no.
 - El servidor devuelve el 187 sub 1 con el total del jugador, que el cliente **asigna** en pantalla (0x802606 desde 0x8bc587).
 - El servidor decide el fin de cada pelea con el 187 sub 2: `u8 ganador (0 empate, 1 rojo, 2 azul) | u32 | u32 | u32 rojo | u32 azul`.
 - Los dos primeros u32 **no los lee el cliente**: 0x8c02d0 no usa `[ebp+0xc]` ni `[ebp+0x10]`.
@@ -45,7 +45,7 @@ Resultado: correcto (ver PRUEBAS.md).
 
 ## Pendientes
 - [V] en el juego con dos clientes.
-- Regla propia: cada pelea dura `FIGHT_NOTES = 8` notas (4 secuencias de los dos luchadores) y la gana quien hizo más puntos en ella. El cliente no trae esa regla. Antes eran 30: el marcador solo cambia al acabar una pelea, y con 27 secuencias por canción (mediana de `songs.json`, 12 la más corta) se movía una vez o ninguna.
+- Regla propia: la duración de la pelea es ahora `FIGHT_SEQUENCES`; ver el documento enlazado arriba.
 - Si la canción acaba a mitad de una pelea no hay sub 2: el marcador y el desempate se quedan con el valor de la pelea anterior.
 - Jugador que se va: sus puntos dejan de contar para el equipo, como ya hacía el servidor. No sé si el original hacía lo mismo.
 

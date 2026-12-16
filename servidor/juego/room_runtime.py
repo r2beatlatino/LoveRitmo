@@ -46,17 +46,19 @@ SURVIVAL_ALIVE, SURVIVAL_OUT = 1, 2
 DUEL_NOTES = 4           # Batalla de puntaje (12): frases/compases de los duelistas por cruce (~5-6 s)
 BPP_BEAT_WOWS = 3        # Mucho Beat (13): WOW que llenan la barra y activan Hora Beat (0x0095b4fa)
 # Mucho Beat (13): Beat de cada WOW y de cada BIEN, al azar entre los dos valores (ambos incluidos), con el generador
-# de la sala, y tope de Beat por cancion. Regla pedida por el equipo: en el juego original solo se ganaba Beat en Hora
-# Beat y lo calculaba el cliente. Se cambian en server.json o con LR_BEAT_* (servidor/comun/server_config.py).
+# de la sala, y tope de Beat por cancion. Solo se gana en Hora Beat, como en el cliente (0x00873d43); las cantidades son
+# regla pedida por el equipo. Se cambian en server.json o con LR_BEAT_* (servidor/comun/server_config.py).
 BEAT_REWARD_MIN = 20
 BEAT_REWARD_MAX = 30
 BEAT_GOOD_MIN = 10
 BEAT_GOOD_MAX = 15
-# Baile 1:1 (16): notas que dura cada pelea, contando las de los dos luchadores (uno por secuencia cada uno: 8 son 4
-# secuencias, como los duelos del 12). El marcador de los equipos solo cambia al acabar una pelea (0x008c052a). Regla
-# propia: con 30 hacian falta 15 secuencias y una cancion tiene 27 (mediana de songs.json; la mas corta, 12), asi que
-# el marcador se movia una vez, o ninguna.
-FIGHT_NOTES = 8
+# Baile 1:1 (16): secuencias que dura cada pelea. Todos mandan un juicio por secuencia, peleen o no (0x00904d0a), y solo
+# cuentan los de los dos luchadores. Inferido, el cliente no trae la regla: el marcador de los equipos solo se llena al
+# cerrar la pelea (0x008c052a), el cierre deja un juicio pendiente por puesto (0x008c02ff) y el empate no enseña nada y
+# siguen los mismos. Tras cada victoria el cliente gasta una secuencia sin notas en cambiar de sitio (0x008c02eb): con una
+# secuencia por pelea, media cancion quedaria sin notas; con 4, como mucho una de cada cinco.
+FIGHT_SEQUENCES = 4
+FIGHT_WAIT_S = 1.0       # espera a los que faltan por juzgar: entre el juicio y la secuencia siguiente hay 1,45 s o mas
 # Rodolfo (20), PARAM\EventModeRoundCount.slk: TOTAL_ROUND = 4 y ROUNDRATE_1..4. La barra de cada ronda se
 # llena con los WOW de todos; su objetivo es max(1, (compases - 2) * ROUNDRATE * jugadores / 100) (0x0086d697).
 # Sin parar (17) y Sin parar de locura (18), CGameController_Classic: los puntos de cada nota pasan por la
@@ -64,7 +66,8 @@ FIGHT_NOTES = 8
 # La del 18 (6) los deja igual (0x009030b0) aunque el 18 dibuja siempre "x3" (0x008a75fa), y su contador propio
 # solo cambia con el total del 187 (0x008a8664): el x3 lo pone el servidor (inferido). Sobre cada flecha el cliente
 # dibuja sus puntos seguidos de "x3" (0x008a6dbc, 0x00779533), igual que en el 17, donde si los multiplica. En el 17
-# el bono de combo queda fuera del multiplicador (se suma despues, 0x00903216); en el 18 llega junto y va dentro.
+# el bono de combo queda fuera del multiplicador (se suma despues, 0x00903216); en el 18 llega junto y va dentro. El
+# cartel «Puntajes x3» que sale un momento en cada parte es solo una imagen (0x008a7311): el x3 vale toda la partida.
 NONSTOP_FACTOR = {17: 1, 18: 3}
 ROUND_TOTAL = 4
 ROUND_RATES = (30, 30, 40, 40)
@@ -324,6 +327,8 @@ class RoomSession:
         if self.started and self.mode == 27 and slot in self.humans:
             # Torneo: el equipo son todos los jugadores; lo que sumo quien se va sigue contando contra el rival.
             self.mode_state["left"] += self.scores.get(slot, 0)
+        if self.started and self.mode == 16 and slot in self.humans:
+            self.dance_leave(slot)
         self.humans.pop(slot, None)
         self.scores.pop(slot, None)
         self.forget_scoring(slot)
@@ -528,6 +533,9 @@ class RoomSession:
             raise ValueError("No hay partida iniciada para terminar")
         # Lo que esperaba a un compañero cuenta y se ve: va antes del 81.
         self.result_extras = [packet for team in list(self.pending) for packet in self.flush_pair(team)] + self.result_extras
+        if self.mode == 16:
+            # La cancion acaba a mitad de una pelea: se cierra, para que cuente y el marcador final sea el de verdad.
+            self.result_extras = self.dance_close(final=True) + self.result_extras
         # Receptor 0x00860284: cabecera 27 bytes y un registro de jugador de 78 bytes: slot en 0,
         # puntuacion en 1, Exp ganada (int16) en 5 y Beat ganado (int16) en 7. El byte 69 es una pieza
         # de puzzle y el uint32 en 70 puntos de gremio: a cero, o el cliente muestra premios falsos.
@@ -926,8 +934,9 @@ class RoomSession:
                 return [(187, struct.pack("<HBB", 13, 1, len(self.occupied())))]
             if sub == 2 and len(body) == 20 and body[13] in (0, 1, 2, 3, 4, 255):
                 # 0x00876af3 (22 bytes): ... | u8 tiempo de Beat (1 activo, 0 inactivo) | u16 Beat acumulado.
-                beat_time = self.bpp_step(body[13], slot)
+                # Primero el Beat: cuenta la Hora Beat con la que se jugo la frase, no la que deja su juicio.
                 self.bpp_add_beat(slot, body[13])
+                beat_time = self.bpp_step(body[13], slot)
                 return [(187, relay(18, bytes((beat_time,)) + struct.pack("<H", self.pair_beat.get(slot, 0))))]
         elif mode == 20:
             if sub == 1 and len(body) == 18:
@@ -944,7 +953,10 @@ class RoomSession:
                 return [(187, struct.pack("<HB", 20, 5))]
         elif mode == 21:
             if sub == 1 and len(body) == 3:
-                return self.ladder_intro(slot)
+                # Lo manda cada cliente al cargar (0x00896369). El 186 se reparte a toda la sala, y una segunda intro
+                # cierra el juego: solo para quien la pide.
+                self.only_sender = self.ladder_intro(slot)
+                return []
             if sub == 5 and len(body) >= 18:
                 if body[13] == 4:
                     self.mode_state["wows"][slot] = self.mode_state["wows"].get(slot, 0) + 1
@@ -970,7 +982,9 @@ class RoomSession:
         return places
 
     def ladder_intro(self, slot):
-        """187 sub 1 (0x0089a3c9): casillas de todos. Crea los avatares cada vez: una vez por cliente."""
+        """187 sub 1 (0x0089a3c9): casillas de todos, exactamente una vez por cliente (`slot`: puesto del jugador o
+        clave del espectador). Cada una añade 8 ranuras (0x00782df8 y 0x00782ec8) y solo hay 8 animaciones (0x007829a9):
+        con dos, 0x007822c4 lee la novena y se cierra. Sin ninguna, se cierra con el primer WOW (0x00899ad7)."""
         state = self.mode_state
         if slot in state["intro"]:
             return []
@@ -1023,7 +1037,8 @@ class RoomSession:
         return paths
 
     def ladder_result(self, slot):
-        """186 {21, 4} -> 187 sub 4 (0x00899bc3), una vez por cliente: el cliente suma el bonus cada vez."""
+        """186 {21, 4} -> 187 sub 4 (0x00899bc3), una vez por cliente (`slot` como en ladder_intro): suma el bonus cada
+        vez que lo recibe."""
         state = self.mode_state
         if slot in state["shown"]:
             return []
@@ -1062,10 +1077,13 @@ class RoomSession:
         return beat_time
 
     def bpp_add_beat(self, slot, judge):
-        """Beat de una frase de Mucho Beat (13): un WOW da beat_reward y un BIEN beat_good, en Hora Beat o fuera de
-        ella (regla pedida). El cliente asigna el acumulado del 187 sub 2 (0x00876bd3) y enseña la diferencia sobre
-        cada puesto sin mirar si hay Hora Beat (0x008754ce). El u16 que manda el cliente (lo que el habria ganado en
-        Hora Beat, 0x00873d43) no se usa."""
+        """Beat de una frase de Mucho Beat (13): un WOW da beat_reward y un BIEN beat_good, solo si la frase se jugo en
+        Hora Beat. Por eso va antes de bpp_step, en el orden del cliente (0x0095b48b): el WOW que llena la barra no
+        suma y el juicio que apaga Hora Beat si. Al apagarse se conserva lo juntado, y la siguiente sigue desde ahi.
+        El cliente asigna el acumulado del 187 sub 2 (0x00876bd3) y enseña la diferencia sobre cada puesto sin mirar
+        si hay Hora Beat (0x008754ce). El u16 que manda (lo que habria ganado el, 0x00873d43) no se usa."""
+        if not self.mode_state["beat_time"].get(slot, 0):
+            return 0
         low_high = {4: self.beat_reward, 3: self.beat_good}.get(judge)
         gained = self.rng.randint(*low_high) if low_high else 0
         if gained:
@@ -1101,7 +1119,10 @@ class RoomSession:
                     "combo": {}, "cycles": 1, "rostered": False, "clock_synced": False, "client_round": 0,
                     "wait_for_round": None, "wait_deadline": 0.0}
         if self.mode == 16:
-            return {"notes": 0, "points": {1: 0, 2: 0}}
+            # fighters: puesto que pelea por cada equipo (None si se fue); place: lugar que dejo quien se fue;
+            # closed: ultima secuencia que ya no abre pelea.
+            return {"fighters": {team: self.dance_team(team)[0] for team in (1, 2)}, "place": {1: 0, 2: 0},
+                    "closed": -1, "played": 0, "points": {1: 0, 2: 0}}
         if self.mode == 27:
             # notes: (puntos, juicio, base de respaldo) de la nota en curso; left: puntos de quienes se fueron;
             # dances: ultimo baile visto con cada juicio, para los bots.
@@ -1241,38 +1262,94 @@ class RoomSession:
         raise ValueError(f"Subcomando de Batalla de puntaje no implementado: {sub}")
 
     def dance_fighter_score(self, sub, body, slot):
-        """Baile en equipos 1:1 (16). El cliente rota a los luchadores y solo envia el que pelea; el
-        servidor decide el final de cada pelea (187 sub 2, 0x008c02d0). Sin el la primera no acaba."""
+        """Baile en equipos 1:1 (16). En cada secuencia mandan su juicio todos los jugadores, peleen o no; el servidor
+        decide el final de cada pelea (187 sub 2, 0x008c02d0). Sin el no hay marcador, victorias ni cambio de luchador."""
         state = self.mode_state
         if sub == 3 and len(body) == 3:
             return []
         if sub == 4 and len(body) == 3:
             # Saltar la intro: lo cierra para todos (0x008b8ef0).
             return [(187, struct.pack("<HBB", 16, 4, 0))]
-        if sub == 1 and len(body) == 16:
-            value = struct.unpack_from("<I", body, 3)[0]
+        if sub == 1 and len(body) == 20:
+            # 0x008bbc4c: u16 16 | u8 1 | u32 puntos | u16 baile | u16 secuencia | u8 juicio | f32 tiempo. El cliente
+            # declara 20 bytes (0x008bbd1b) y solo escribe esos 16: los 4 ultimos son relleno sin valor fijo.
+            value, = struct.unpack_from("<I", body, 3)
+            sequence, = struct.unpack_from("<H", body, 9)
             before = self.scores.get(slot, 0)
             total = self.add_score(slot, value)
             # El juicio indexa una tabla de 5 (0x008c1bf0): fuera de 0..4 se manda como Miss.
             judge = body[11] if body[11] <= 4 else 0
             packets = [(187, struct.pack("<HBBI", 16, 1, slot, total) + body[7:11] + bytes((judge,)) + body[12:16])]
-            team = self.teams.get(slot, 0)
-            if team in (1, 2):
-                state["points"][team] += total - before
-                state["notes"] += 1
-                if state["notes"] >= FIGHT_NOTES:
-                    red, blue = state["points"][1], state["points"][2]
-                    winner = 1 if red > blue else 2 if blue > red else 0
-                    # ganador 0..2 (sin comprobar en 0x008c0340) | puntos de la pelea (el cliente no los lee)
-                    # | puntaje acumulado de rojo y azul. Esos dos van al marcador CRndTeamDanceFighterScore
-                    # (+0x107, 0x0077508d desde 0x008c052a), que solo llena este paquete; al final de la
-                    # partida desempata cuando los dos equipos tienen los mismos puntos de victoria
-                    # (CRndTeamDanceFighterPoint, +2 por pelea ganada que suma el cliente; 0x008c1d8c).
-                    packets.append((187, struct.pack("<HBBIIII", 16, 2, winner, red, blue,
-                                                     self.team_total(1), self.team_total(2))))
-                    state.update(notes=0, points={1: 0, 2: 0})
+            pending = self.pending.get(0)
+            if pending is not None and sequence > pending["key"]:
+                # Alguien no contesto la secuencia anterior: su pelea se cierra antes de seguir.
+                packets = self.dance_close(sequence) + packets
+                pending = None
+            if sequence <= state["closed"]:
+                return packets
+            if pending is None:
+                pending = self.pending[0] = {"key": sequence, "records": {}, "since": time.monotonic(), "wait": FIGHT_WAIT_S}
+            pending["records"].setdefault(slot, total - before)
+            if set(pending["records"]) >= set(self.humans):
+                packets += self.dance_close()
             return packets
-        raise ValueError(f"Subcomando de Baile 1:1 no implementado: {sub}")
+        raise ValueError(f"Subcomando o longitud de Baile 1:1 no admitidos: {sub}, {len(body)} bytes")
+
+    def dance_team(self, team):
+        """Puestos de un equipo en el orden del cliente (0x008bfb4c: por puesto y sin tope)."""
+        return sorted(s for s in self.occupied() if self.teams.get(s) == team)
+
+    def dance_leave(self, slot):
+        """Como el cliente cuando se va alguien (0x008bc736): guarda su lugar en la lista y, si peleaba, el equipo se
+        queda sin luchador hasta el siguiente cambio."""
+        state, team = self.mode_state, self.teams.get(slot)
+        if team in (1, 2):
+            state["place"][team] = self.dance_team(team).index(slot)
+            if state["fighters"][team] == slot:
+                state["fighters"][team] = None
+
+    def dance_close(self, sequence=None, final=False):
+        """Cierra la secuencia que espera y, si con ella acaba la pelea, manda el 187 sub 2. `sequence`: la que ya ha
+        empezado, si se cierra tarde. `final`: acaba la cancion, y con ella la pelea aunque vaya a medias."""
+        pending, state = self.pending.pop(0, None), self.mode_state
+        if not self.started or pending is None and not (final and state["played"]):
+            return []
+        fighters, points = state["fighters"], state["points"]
+        if pending is not None:
+            for team in (1, 2):
+                points[team] += pending["records"].get(fighters[team], 0)
+            state["played"] += 1
+            state["closed"] = pending["key"]
+        if not final and state["played"] < FIGHT_SEQUENCES and None not in fighters.values():
+            return []
+        red, blue = points[1], points[2]
+        totals = self.team_total(1), self.team_total(2)
+        if None in fighters.values() and fighters[1] != fighters[2]:
+            # Sin luchador se pierde: el cliente solo busca al siguiente en el equipo que pierde (0x008c0340).
+            winner = 2 if fighters[1] is None else 1
+        else:
+            # Si se fueron los dos, decide el marcador: con un empate nadie volveria a pelear.
+            first, second = totals if fighters[1] is None else (red, blue)
+            winner = 1 if first > second else 2 if second > first else 0
+        if winner:
+            # La secuencia siguiente es la del cambio de sitio: nadie manda juicio (0x00903bfb, 0x008c065a).
+            state["closed"] = (state["closed"] if sequence is None else sequence) + 1
+            self.dance_rotate(3 - winner)
+        state.update(played=0, points={1: 0, 2: 0})
+        # ganador 0..2 (sin comprobar en 0x008c0340) | puntos de la pelea (el cliente no los lee) | puntaje
+        # acumulado de rojo y azul. Esos dos van al marcador CRndTeamDanceFighterScore (+0x107, 0x0077508d desde
+        # 0x008c052a), que solo llena este paquete; al final de la partida desempata cuando los dos equipos tienen los
+        # mismos puntos de victoria (CRndTeamDanceFighterPoint, +2 por pelea ganada que suma el cliente; 0x008c1d8c).
+        return [(187, struct.pack("<HBBIIII", 16, 2, winner, red, blue, *totals))]
+
+    def dance_rotate(self, team):
+        """Cambia el luchador del equipo que perdio, igual que el cliente (0x008b8cd7 azul, 0x008b8d40 rojo): el
+        siguiente por orden de puesto o, si se fue, quien quedo en su lugar."""
+        state, members = self.mode_state, self.dance_team(team)
+        if members:
+            fighter = state["fighters"][team]
+            place = state["place"][team] if fighter is None else members.index(fighter) + 1
+            state["fighters"][team] = members[place if place < len(members) else 0]
 
     @staticmethod
     def _clamp_tournament_balance(balance, players, npc):
@@ -1775,6 +1852,8 @@ class RoomSession:
         """187 con lo que esta esperando. Solo puestos con jugador: un puesto vacio cierra el cliente."""
         if self.mode == 27:
             return self.tournament_close()
+        if self.mode == 16:
+            return self.dance_close()
         pending = self.pending.pop(team, None)
         records = {s: r for s, r in (pending or {"records": {}})["records"].items() if s in self.humans}
         if not records:
@@ -1878,9 +1957,10 @@ class RoomSession:
         return next((s for s in humans if s > slot), humans[0])
 
     def bomb_give(self, slot, previous):
-        # 151 (0x0087e1dc): portador | anterior (0xFF = ninguno) | 0 | 5 bytes sin uso.
+        # 151 (0x0087e1dc): portador | anterior (0xFF = ninguno) | 0 | u32 sin uso. Son 7 bytes exactos (0x006b22bc):
+        # con otro largo el cliente corta la conexion (PE_BADSIZE, 0x006aefe9).
         self.mode_state.update(carrier=slot, since=time.monotonic(), exploded=None)
-        return [(151, bytes((slot, previous if previous in self.humans else 0xFF, 0)) + bytes(5))]
+        return [(151, bytes((slot, previous if previous in self.humans else 0xFF, 0)) + bytes(4))]
 
     def bomb_step(self, slot, judge):
         """Quien lleva la bomba. Con un WOW la pasa al siguiente; con otro juicio el cliente ya la ve
@@ -1976,8 +2056,8 @@ class RoomSession:
                     packets.append((187, struct.pack("<HBBIHHHBfBH", 14, 2, slot, self.bot_scores[slot],
                         0, 1, 0, judge, moment, marca, title_pts)))
                 elif self.mode == 13:
-                    beat_time = self.bpp_step(judge, slot)
                     self.bpp_add_beat(slot, judge)
+                    beat_time = self.bpp_step(judge, slot)
                     packets.append((187, struct.pack("<HBBIHHHBfBH", 13, 2, slot, self.bot_scores[slot],
                         0, 1, 0, judge, moment, beat_time, self.pair_beat.get(slot, 0))))
                 elif self.mode == 12:

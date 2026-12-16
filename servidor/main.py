@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from servidor.juego.characters import CharacterStore
-from servidor.juego.avatar_inventory import event_inventory, clothing_inventory, character_info, purchased_inventory, creation_problem
+from servidor.juego.avatar_inventory import avatar_items, event_inventory, clothing_inventory, character_info, purchased_inventory, creation_problem
 from servidor.juego.tutorials import CS_REQ_TUTORIAL, SC_SEND_TUTORIAL, TutorialStore
 from servidor.juego.musicdata import MusicCatalog
 from servidor.login.bkg_http import BkgHttpServer
@@ -24,10 +24,11 @@ from servidor.comun.protocol import CS_GENERIC_GUILD, GENERIC_GUILD_NEWFAM_INFO,
 from servidor.comun.protocol import CS_MSN_CHARINFO, CS_REQ_ACCESSGAGE, SC_ANS_ACCESSGAGE, SC_MSN_CHARINFO, decode_msn_charinfo_request, encode_accessgage, encode_msn_charinfo_not_found
 from servidor.comun.protocol import encode_login_failure
 from servidor.comun.protocol import CS_CREATE_ROOM, CS_REQ_LOGINEVENT, SC_ANS_LOGINEVENT, SC_CREATE_ROOM, decode_create_room_request, encode_create_room_result, encode_loginevent_none
-from servidor.comun.protocol import ROOM_LOGGED_BODY_IDS, SC_BROADCAST_JOIN_ROOM, SC_BROADCAST_ROOMMASTER, SC_SEND_ROOMINFO, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
+from servidor.comun.protocol import ROOM_LOGGED_BODY_IDS, SC_BROADCAST_ROOMMASTER, SC_SEND_ROOMINFO, encode_room_info, encode_room_master, normalize_room_password
 from servidor.comun.registro import LogWriter
 from servidor.comun.transport import Codec, read_packet, write_packets
 from servidor.comun import rutas
+from servidor.comun import version
 from servidor.comun.red import normal_ip
 from servidor.juego.room_runtime import BEAT_GOOD_MAX, BEAT_GOOD_MIN, BEAT_REWARD_MAX, BEAT_REWARD_MIN, BONUS_BEAT_MAX, COUPLE_JUDGE_MODES, PAIR_MODES, TEAM_MODES, RoomSession, encode_chat
 from servidor.juego.bots import load_settings as load_bots
@@ -90,7 +91,7 @@ from servidor.login.auth_protocol import ConnectionGuard, PacketRate, extract_cr
 from servidor.juego import shop
 
 
-BUILD = "2026-10-28-inventory-body-starters"
+BUILD = version.huella()   # la misma que da `python servidor/comun/version.py` en una copia igual
 SEND_DRAIN_TIMEOUT_S = 10      # un cliente que no lee en este tiempo se desconecta
 SEND_BUFFER_LIMIT = 1 << 20    # o si acumula mas de 1 MiB sin leer
 CS_PING = 0x385                # 901 -> 902: aviso de que sigue conectado y medida de latencia
@@ -189,6 +190,7 @@ class LabServer:
         self.rooms.on_title_award = self.award_title
         self.rooms.resolve_theme = self.resolve_room_theme
         self.rooms.wallet = self
+        self.rooms.diagnostics = bool((self.config or {}).get("match_diagnostics"))
         self.voice = VoiceRelayServer(self)
         self.rooms.on_voice_change = self.voice.notify_room
         self.layout = layout
@@ -530,8 +532,8 @@ class LabServer:
         if info is None:
             return
         names = lambda a: self.messenger.name_of(a) or b""
-        from servidor.juego.avatar_inventory import equipped_extra
-        members = [(m, names(m), self.characters.current_appearance(m), *equipped_extra(self.characters, m))
+        from servidor.juego.avatar_inventory import current_look
+        members = [(m, names(m), *current_look(self.characters, m))
                    for m in (info["a"], info["b"])]
         owned = {item[1] for item in self.couples.inventory(info["a"]) or ()}
         for member in (info["a"], info["b"]):
@@ -652,8 +654,8 @@ class LabServer:
             if info is None:
                 await send(couple.SC_SEND_NEWCOUPLE, bytes((couple.SEL_INFO, 0)))
             else:
-                from servidor.juego.avatar_inventory import equipped_extra
-                members = [(m, names(m), self.characters.current_appearance(m), *equipped_extra(self.characters, m))
+                from servidor.juego.avatar_inventory import current_look
+                members = [(m, names(m), *current_look(self.characters, m))
                            for m in (info["a"], info["b"])]
                 owned = {item[1] for item in c.inventory(target)}
                 await send(couple.SC_SEND_NEWCOUPLE, self.wedding.apply_info(couple.encode_info(info, members, owned), info["a"]))
@@ -1033,19 +1035,17 @@ class LabServer:
                                         room.id if room else 0, bool(room and room.session.started)))
         return players
 
-    async def announce_room(self, send, room, room_id, account=LOCAL_ACCOUNT, theme_id=0, slots=None):
+    async def announce_room(self, send, room, room_id, account=LOCAL_ACCOUNT, theme_id=0, slots=None, seat=None):
         """Informacion de la sala tras SC_CREATE_ROOM (receptores 0x005453f0, 0x005438b5, 0x005356f1)."""
         # El uint32 de este campo es la clave de WaitingRoomThemeTable (0xd5c730), no un id de cancion
         # ni de musica de lobby; room_theme permite probar un id real de esa tabla.
         music_id = self.room_theme if self.room_theme is not None else theme_id
-        creation = self.characters.get(account)
-        if self.room_stage == "full" and creation is not None:
-            name = creation[:20].split(b"\0", 1)[0][:19]
-            appearance = self.characters.current_appearance(account)
-            titles, keep_title = self.characters.titles(account)
+        if self.room_stage == "full" and seat is not None and self.characters.get(account) is not None:
             # 34 y 86 van antes que 39: en 0x00535a46, SC_BROADCAST_ROOMMASTER devuelve la sala a la
             # basica (envia 38 con tema 0) si el cliente local recibe el rango de dueño con un tema VIP ya activo.
-            await send(SC_BROADCAST_JOIN_ROOM, encode_room_player(account, name, appearance, level=self.characters.level(account), experience=self.characters.profile(account)["experience"], fam=self.fams.tag(account), titles=titles, keep_title=keep_title))
+            # El 34 del dueño es el mismo que reciben los demas: el cliente rehace con el su propio personaje.
+            for response, payload in rooms.Room.player_packets(seat):
+                await send(response, payload)
             await send(SC_BROADCAST_ROOMMASTER, encode_room_master(0, 0, account))
         # El uint32 es el numero de sala: el cliente trata 301 y 302 como salas especiales.
         clean_password = normalize_room_password(room.password)
@@ -1192,6 +1192,12 @@ class LabServer:
                 raise ConnectionError("Conexion cerrada")
             writer.write(codec.encode(identifier, body))
             last_sent = identifier
+            contract = self.records.get(identifier, {})
+            size = contract.get("client_size")
+            if size is not None and (len(body) != size if contract["client_size_exact"] else len(body) > size):
+                # El juego compara el largo con el suyo y, si no cuadra, corta la conexion (PE_BADSIZE, 0x006aefca).
+                event("packet_size_mismatch", identifier=identifier, payload_bytes=len(body), client_size=size, exact=contract["client_size_exact"],
+                      room_id=room.id if room is not None else None, mode=room.session.mode if room is not None else None)
             extra = diagnostic_body(identifier, body, in_room)
             event("sent", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra)
             waiting = writer.transport.get_write_buffer_size()
@@ -1219,18 +1225,17 @@ class LabServer:
         send.post = post
 
         def make_seat(require_character=True):
-            from servidor.juego.avatar_inventory import complete_outfit, equipped_extra
+            from servidor.juego.avatar_inventory import Look, complete_outfit, current_look
             creation = self.characters.get(account)
             if creation is None and require_character:
                 raise ValueError("Primero crea un personaje")
             name = (creation[:20] if creation is not None else b"Jugador").split(b"\0", 1)[0][:19] or b"Jugador"
             titles, keep_title = self.characters.titles(account) if creation is not None else ((0, 0, 0), 0)
-            appearance = self.characters.current_appearance(account) if creation is not None else complete_outfit([0] * 5)
-            whole_set, accessories = equipped_extra(self.characters, account) if creation is not None else (0xFFFFFFFF, ())
-            return Seat(account, 0, send, name, appearance,
+            look = current_look(self.characters, account) if creation is not None else Look(complete_outfit([0] * 5))
+            return Seat(account, 0, send, name, look.parts,
                         self.characters.level(account), max(1, self.characters.profile(account)["experience"]),
                         fam=self.fams.tag(account), titles=titles, keep_title=keep_title,
-                        whole_set=whole_set, accessories=tuple(accessories))
+                        whole_set=look.whole_set, accessories=look.accessories)
 
         async def leave_room():
             nonlocal room, seat, in_room
@@ -1486,7 +1491,7 @@ class LabServer:
                     self.event("create_room", room_id=room.id, name=request.name.decode("latin-1"), mode=request.mode, option=request.option, has_password=any(request.password), music_id=request.music_id, theme_id=theme_id)
                     await send(SC_CREATE_ROOM, encode_create_room_result(room.id))
                     self.lobby.set_in_room(account, True)
-                    await self.announce_room(send, request, room.id, account, theme_id=theme_id, slots=room.slot_bytes())
+                    await self.announce_room(send, request, room.id, account, theme_id=theme_id, slots=room.slot_bytes(), seat=seat)
                     if self.room_stage == "full" and creation is not None:
                         for response, payload in room_session.bot_join_packets(self.characters.current_appearance(account)):
                             await send(response, payload)
@@ -1618,26 +1623,29 @@ class LabServer:
                     if len(body) == 11 and body[:8] == bytes((1, 0, 0, 0, 1, 0, 0, 0)):
                         if seat is not None and body[8:10] == bytes((seat.slot, seat.group)):
                             seat.in_shop = body[10] == 4   # quien entre despues lo recibe en el 34
+                            if not seat.in_shop and seat.previewing:
+                                # Cerro sin guardar: su cliente vuelve solo a lo guardado (Reset, 0x0059ffa9); los demas no.
+                                await room.deliver([s for s in room.members() if s is not seat], [room.shop_look_packet(seat)])
                         await room.deliver(room.members(), [(2010, bytes(body))])
                     elif len(body) == 248 and body[:8] == bytes((0, 0, 0, 0, 2, 0, 0, 0)):
                         from servidor.juego.avatar_inventory import minishop_preview_problem
                         problem = "otra_cuenta" if struct.unpack_from("<I", body, 8)[0] != account else minishop_preview_problem(body)
                         if problem is None:
+                            seat.previewing = True
                             await room.deliver(room.members(), [(2010, bytes(body))])
                         else:
                             event("room_request_rejected", identifier=identifier, detail="minishop_" + problem)
                     elif len(body) >= 41 and body[:8] == bytes((0, 0, 0, 0, 3, 0, 0, 0)):
-                        from servidor.juego.avatar_inventory import encode_minishop_equip, equip_minishop
+                        from servidor.juego.avatar_inventory import equip_minishop
                         saved, detail = equip_minishop(self.characters, body, account)
                         event("minishop_equip", ok=saved, **detail)
                         if saved:
                             if seat is not None:
                                 seat.wear(self.characters)
                                 room.look_changed(seat)
-                            await room.deliver(room.members(), [(2010, bytes(body))])
+                                await room.deliver(room.members(), [room.shop_look_packet(seat)])
                         elif seat is not None and body[40] <= 52 and len(body) == 41 + body[40] * 4 and struct.unpack_from("<I", body, 8)[0] == account:
-                            safe_body = encode_minishop_equip(account, seat.appearance, seat.whole_set, seat.accessories)
-                            await room.deliver(room.members(), [(2010, safe_body)])
+                            await room.deliver(room.members(), [room.shop_look_packet(seat)])
                     else:
                         event("room_request_rejected", identifier=identifier, detail="minishop_longitud_o_selector")
                 elif identifier == 47 and logged_in and gm_comandos.es_comando(body):
@@ -1695,12 +1703,12 @@ class LabServer:
                         (HOROSCOPE_HEARTS, account, HOROSCOPE_HEARTS)).rowcount == 1
                     self.characters.connection.commit()
                     event("horoscope", ok=ok)
-                    await send(SC_HOROSCOPE, bytes((1, body[0], body[1])) + struct.pack("<I", self.characters.profile(account)["hearts"]) if ok else b"\x00")
+                    await send(SC_HOROSCOPE, bytes((1, body[0], body[1])) + struct.pack("<I", self.characters.profile(account)["hearts"]) if ok else bytes(7))   # 7 bytes exactos (client_size)
                 elif identifier == CS_SN_EMOTION and logged_in and len(body) == 4:
                     await self.use_superpower(account, body, room, seat, send, event)
                 elif identifier == CS_EVENT_REWARD and logged_in and len(body) == 5:
                     # Tienda de evento: no hay eventos activos (nunca se envia 208), asi que falta cantidad (texto 244).
-                    await send(SC_EVENT_REWARD, b"\x01")
+                    await send(SC_EVENT_REWARD, b"\x01\x00")   # 2 bytes exactos (client_size)
                 elif identifier == 2018 and logged_in and len(body) == 6:
                     # Barra de tiempo de un evento: el boton espera el 2019. 3 = "No es tiempo del evento".
                     await send(2019, bytes((body[5], 3)))
@@ -2064,7 +2072,7 @@ async def run(args, stop=None):
             server = await asyncio.start_server(implementation.handle, bind, port)
             servers.append(server)
             scope = ("login-server" if port == args.port else "game-server") if implementation.public else "prototype-character-bootstrap"
-            implementation.event("listening", address=bind, port=port, scope=scope, build=BUILD, log_bodies=os.environ.get("LOVERITMO_LOG_BODIES") == "1")
+            implementation.event("listening", address=bind, port=port, scope=scope, build=BUILD, clothes=len(avatar_items()), log_bodies=os.environ.get("LOVERITMO_LOG_BODIES") == "1")
         voice_port = config["voice_port"] if config is not None else getattr(args, "voice_port", DEFAULT_VOICE_PORT)
         if args.role != "login" and voice_port:
             try:

@@ -70,7 +70,7 @@ DEFAULTS = {
     "permisos_url": "",
     # Respaldo solo para el laboratorio local SIN Coordinador: Eñeños ID de los GM. Vacia = nadie.
     "gm_enenos": [],
-    # Mucho Beat (13): Beat por cada WOW y por cada BIEN, al azar entre los dos valores (ambos incluidos), y tope por
+    # Mucho Beat (13): Beat por cada WOW y por cada BIEN en Hora Beat, al azar entre los dos valores (ambos incluidos), y tope por
     # cancion. El tope de los demas modos con Beat propio (15, 21 y 25) es room_runtime.BONUS_BEAT_MAX.
     "beat_reward_min": 20,
     "beat_reward_max": 30,
@@ -90,6 +90,8 @@ DEFAULTS = {
     "score_fever_percent": 100,         # frases en locura (el x2 del cliente ya viene sumado)
     "score_bonus_percent": 100,         # puntos de bonus sin juicio (74)
     "score_judge_points": [0, 0, 0, 0, 0],  # puntos extra por frase: WOW, BIEN, NORMAL, MAL y UY
+    # Diagnostico temporal: 1 = un resumen de cada partida en el registro (servidor/comun/diagnostico.py).
+    "match_diagnostics": 0,
 }
 
 # Variable de entorno -> (opcion, tipo). LR_CLAVE_PUBLICA gana a R2_CUENTAS_CLAVE_PUBLICA (el
@@ -129,6 +131,7 @@ ENVIRONMENT = (
     ("LR_PUNTOS_LOCURA", "score_fever_percent", int),
     ("LR_PUNTOS_BONO", "score_bonus_percent", int),
     ("LR_PUNTOS_JUICIO", "score_judge_points", list),
+    ("LR_DIAGNOSTICO", "match_diagnostics", int),
 )
 ENVIRONMENTS = ("", "prod", "prueba")
 # Audiencia del pase (aud) cuando no se elige con LR_PASE_JUEGO o enenos_game.
@@ -278,6 +281,7 @@ def validate(raw, environ=None):
                              ("lockout_s", 10, 604800), ("session_ttl_s", 10, 3600),
                              ("backup_interval_s", 300, 86400), ("backup_keep", 1, 1000)):
         _integer(config[field], field, low, high)
+    _integer(config["match_diagnostics"], "match_diagnostics (LR_DIAGNOSTICO)", 0, 1)
     _integer(config["beat_reward_min"], "beat_reward_min (LR_BEAT_MIN)", 0, 1000)
     _integer(config["beat_reward_max"], "beat_reward_max (LR_BEAT_MAX)", 0, 1000)
     _integer(config["beat_good_min"], "beat_good_min (LR_BEAT_BIEN_MIN)", 0, 1000)

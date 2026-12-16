@@ -85,7 +85,9 @@ class CharacterStore:
         for uid, part, spare in zip(saved, SLOT_PARTS, factory):
             sn = self.item_for_uid(uid, account)
             entry = clothing.get(str(sn)) or {}
-            result.append((uid, sn) if entry.get("part") == part and entry.get("class") == form else spare)
+            # Sin la tabla de ropa no se puede juzgar la prenda: vale lo guardado, que ya se comprobo al guardarlo.
+            good = entry.get("part") == part and entry.get("class") == form if clothing else sn is not None
+            result.append((uid, sn) if good else spare)
         return result
 
     def current_appearance(self, account=1):
@@ -308,10 +310,8 @@ class CharacterStore:
         creation = self.get(account)
         if creation is None:
             raise ValueError("Character does not exist")
-        appearance = self.current_appearance(account)
-        from servidor.juego.avatar_inventory import equipped_extra
-        from servidor.juego.avatar_inventory import avatar_body
-        whole,accessories=equipped_extra(self,account)
+        from servidor.juego.avatar_inventory import avatar_body, current_look
+        appearance, whole, accessories = current_look(self, account)
         # Genero e indice de cuerpo: el receptor (0x5e5668) los pasa tal cual a 0x407a1e.
         return (struct.pack("<BIIIIIIIB",*avatar_body(appearance),*appearance,whole,len(accessories))+b''.join(struct.pack('<I',sn) for sn in accessories)).ljust(230,b'\0')
 

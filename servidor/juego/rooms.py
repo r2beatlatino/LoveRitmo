@@ -16,6 +16,7 @@ import time
 from dataclasses import dataclass
 
 from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, ROOM_SLOT_BYTES, SC_SEND_CHANGEEQUIP, encode_change_equip, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
+from servidor.comun.diagnostico import MatchTrace
 from servidor.comun.transport import write_packets
 from servidor.juego import lucky_box
 from servidor.juego.avatar_inventory import character_gender
@@ -147,15 +148,15 @@ class Seat:
     accessories: tuple = ()
     # En la mini tienda (2009 sel 1, estado 4): el cliente no deja empezar al dueño mientras haya alguien.
     in_shop: bool = False
+    # Los demas estan viendo lo que se prueba en la mini tienda (2010 sel 2), no lo que lleva guardado.
+    previewing: bool = False
     # PRESENT en la sala de espera, PLAYING desde el 44 y LEAVING desde que cierra los resultados (84).
     away: int = 0
 
     def wear(self, store):
         """Lleva puesto lo que hay guardado: la misma ropa que ven el inventario, el 14 y el 34."""
-        from servidor.juego.avatar_inventory import equipped_extra
-        self.appearance = store.current_appearance(self.account)
-        self.whole_set, accessories = equipped_extra(store, self.account)
-        self.accessories = tuple(accessories)
+        from servidor.juego.avatar_inventory import current_look
+        self.appearance, self.whole_set, self.accessories = current_look(store, self.account)
 
 
 # Salas donde el cliente fuerza el grupo 0 (0x0040cd9d): ahi no hay espectadores.
@@ -191,6 +192,8 @@ class Room:
         # Ultimo juicio de cada jugador: los resultados esperan a quien sigue jugando.
         self.activity = {}
         self.event = event or (lambda *args, **kwargs: None)
+        # Resumen de cada partida para diagnosticar (LR_DIAGNOSTICO, servidor/comun/diagnostico.py) o None.
+        self.trace = None
         # Corrutina opcional on_results(room) tras enviar los resultados (amigo secreto).
         self.on_results = None
         # Corrutina opcional on_change(room) cuando cambia lo que muestra la lista del lobby.
@@ -378,6 +381,13 @@ class Room:
         await self.deliver([seat, *(other for other in self.present() if other is not seat)], [packet])
         return True
 
+    @staticmethod
+    def shop_look_packet(seat):
+        """2010 sel 3 con lo que el jugador lleva guardado."""
+        from servidor.juego.avatar_inventory import encode_minishop_equip
+        seat.previewing = False
+        return 2010, encode_minishop_equip(seat.account, seat.appearance, seat.whole_set, seat.accessories)
+
     def look_changed(self, seat):
         """Apunta la ropa nueva para quien aun no volvio a la sala de espera. Devuelve su 83."""
         packet = (SC_SEND_CHANGEEQUIP, encode_change_equip(seat.account, seat.name, seat.appearance, seat.whole_set, seat.accessories))
@@ -428,6 +438,9 @@ class Room:
                 await write_packets(seat.send, packets, SEND_TIMEOUT_S)
             except (ConnectionError, RuntimeError, OSError, asyncio.TimeoutError) as error:
                 self.event("room_delivery_failed", room_id=self.id, account_id=seat.account, detail=type(error).__name__)
+            else:
+                if self.trace is not None and seat.group == 0:
+                    self.trace.sent(seat, packets)
 
     def others(self, seat):
         return [s for s in self.members() if s is not seat]
@@ -523,10 +536,14 @@ class Room:
                 packets.append(self.master_packet())
                 self.event("room_master_changed", room_id=self.id, account_id=self.master_seat().account)
             return packets
+        if self.trace is not None:
+            self.trace.left(self, seat)
         del self.seats[seat.slot]
         self.session.remove_human(seat.slot)
         self.finished.discard(seat.slot)
         self.activity.pop(seat.slot, None)
+        if self.trace is not None and not self.seats:
+            self.trace.finish(self, "sin jugadores")
         if not self.members():
             self.close()
             return []
@@ -589,6 +606,8 @@ class Room:
             if any(now - moment < PLAYING_IDLE_S for slot, moment in self.activity.items() if slot != seat.slot):
                 raise ValueError("Partida en curso: otros jugadores siguen jugando")
             self.event("room_game_abandoned", room_id=self.id)
+            if self.trace is not None:
+                self.trace.finish(self, "abandonada")
             self.session.abandon()
             self.finished.clear()
             self.activity.clear()
@@ -693,7 +712,16 @@ class Room:
             # Segunda carta del jefe sin corazones para pagarla: no hay carta.
             self.event("monster_card_refused", room_id=self.id, account_id=seat.account)
             return True
-        replies = self.session.handle(identifier, body, seat.slot)
+        try:
+            replies = self.session.handle(identifier, body, seat.slot)
+        except (ValueError, LookupError, struct.error):
+            if self.trace is not None:
+                self.trace.received(seat, identifier, body, None)
+            raise
+        if self.trace is not None:
+            if identifier == 42 and self.session.started:
+                self.trace.start(self.session)
+            self.trace.received(seat, identifier, body, None if replies is None else bool(replies or self.session.only_sender))
         if replies is None:
             return False
         if identifier == 84:
@@ -721,7 +749,7 @@ class Room:
             await self.deliver([seat], replies)
             return True
         if self.session.only_sender:
-            # Respuestas que solo debe ver quien pidio (escalera: desbloqueo y resultado).
+            # Respuestas que solo debe ver quien pidio (escalera: casillas, desbloqueo y resultado).
             await self.deliver([seat], self.session.only_sender)
         if identifier == 42 and self.session.started:
             self.begin()
@@ -855,8 +883,16 @@ class Room:
             return True
         # Carga y arranque del escenario para quien observa durante una partida (mismos acuses que un jugador).
         # Y el cierre de los resultados (84), que tambien recibe: sin el 85 no volveria a la sala de espera.
+        # Su propia clave y no el puesto 0: lo que va una vez por cliente (la intro de los modos 21 y 23) se lo quitaba
+        # al jugador de ese puesto.
+        viewer = ("espectador", seat.account)
+        if identifier == 186 and self.session.mode == 21 and body in (b"\x15\x00\x01", b"\x15\x00\x04"):
+            # Escalera: el que mira tambien pide las casillas al cargar (0x00896369) y el resultado (0x00897b7a).
+            self.session.handle(identifier, body, slot=viewer)
+            await self.deliver([seat], self.session.only_sender)
+            return True
         if identifier in (45, 70, 84, 89, 201, 749):
-            direct = self.session.handle(identifier, body, slot=0)
+            direct = self.session.handle(identifier, body, slot=viewer)
             if direct is not None:
                 if identifier == 84:
                     self.leave_results(seat)
@@ -1147,6 +1183,8 @@ class Room:
         self.event("room_results", room_id=self.id, players=len(self.seats), song=self.session.song_id)
         extras = self._apply_title_award(self.session.result_extras)
         await self.deliver(self.members(), extras + [(81, result)])
+        if self.trace is not None:
+            self.trace.finish(self, "resultados")
         if self.on_change is not None:
             await self.on_change(self)
         if self.on_results is not None:
@@ -1201,6 +1239,7 @@ class RoomRegistry:
     on_voice_change = None
     resolve_theme = None
     wallet = None
+    diagnostics = False   # LR_DIAGNOSTICO: resumen de cada partida en el registro
 
     def __init__(self, event=None):
         self.rooms = {}
@@ -1220,6 +1259,7 @@ class RoomRegistry:
         room.on_title_award = self.on_title_award
         room.resolve_theme = self.resolve_theme
         room.wallet = self.wallet
+        room.trace = MatchTrace(self.event) if self.diagnostics else None
         session.bonuses = getattr(self.wallet, "bonuses", None)
         room.start_lucky()
         self.rooms[room_id] = room

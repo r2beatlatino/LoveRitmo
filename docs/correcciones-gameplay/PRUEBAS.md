@@ -30,7 +30,7 @@
 
 Los clientes simulados siguen lo leído en el ejecutable: si esa lectura tiene un error, la prueba también lo tiene.
 
-Las partidas enteras del modo Bomba pasan también **sin** los arreglos: no reproducen el cierre denunciado.
+Las partidas enteras del modo Bomba pasan también **sin** los arreglos: no reproducen el cierre denunciado, porque sus clientes no comprobaban el largo de los paquetes. Lo reproduce `test_reparacion2_bomba.py` ([reparacion-2/bomba.md](reparacion-2/bomba.md)).
 
 ## Qué mirar dentro del juego
 Nada de esto se ha visto todavía en pantalla.
@@ -38,7 +38,7 @@ Nada de esto se ha visto todavía en pantalla.
 | ID | Comprobar |
 |---|---|
 | 1 | Pelo y cara correctos en sala, partida, ficha y ventana de pareja; a otro jugador con dos accesorios se le ven los dos |
-| 2 | WOW, BIEN, WOW, WOW: Hora Beat empieza en el último, y el «+N» de Beat sale también fuera de ella |
+| 2 | WOW, BIEN, WOW, WOW: Hora Beat empieza en el último, y el «+N» de Beat solo sale desde la frase siguiente hasta la que la apaga |
 | 3 | Modo 18: una flecha que dice «1000 x3» sube el contador 4500 (3000 por el 150 %), más el bono de combo |
 | 4 | Se ve el juicio propio y el de los demás; a los 10 UY el jugador cae y no vuelve a bailar |
 | 5 | Los dos personajes saltan a la vez; el marcador muestra +2, +4 y +8 |
