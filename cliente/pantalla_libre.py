@@ -19,7 +19,8 @@ cada vez que se crea o se reinicia el dispositivo. No hay ninguna constante por 
   C11 pasada de la onda de la barra con la camara 2D en 1024x768.
   C12 intro 3D de la partida estirada a toda la pantalla.
   C0  el backbuffer ya no se fuerza a 1024x768 (y la ventana inicial puede tener otro tamano). El primer
-      dispositivo se crea siempre en ventana: el tamano pedido puede no ser un modo del monitor.
+      dispositivo se crea siempre en ventana: el tamano pedido puede no ser un modo del monitor. Si la ventana no entra,
+      se sigue con el tamano que quedo.
   + esconder paneles de interfaz estacionados fuera de la caja 4:3 (antes invisibles, ahora en los costados).
 """
 import json
@@ -29,6 +30,7 @@ from pathlib import Path
 import capstone
 import pefile
 
+from cliente import huecos
 from cliente.hud_wide_patch import X86, align
 
 IMAGE = 0x400000
@@ -337,7 +339,8 @@ def _ui_int_sites(image, source):
     return found
 
 
-def install(source, window=None, section_rva=None):
+def install(source, window=None, section_rva=None, en_hueco=False):
+    """`en_hueco`: el bloque va en el relleno del propio exe (cliente/huecos.py), sin seccion nueva."""
     image = pefile.PE(data=source, fast_load=True)
     if image.OPTIONAL_HEADER.ImageBase != IMAGE or image.OPTIONAL_HEADER.DllCharacteristics & 0x40:
         raise ValueError('La imagen no tiene la base fija esperada')
@@ -348,7 +351,7 @@ def install(source, window=None, section_rva=None):
         if section_rva < virtual:
             raise ValueError('La seccion nueva no puede pisar el ejecutable')
         virtual = section_rva
-    D = IMAGE + virtual
+    D = huecos.PANTALLA[0] if en_hueco else IMAGE + virtual
     payload = _defaults()
     changes = []
 
@@ -383,6 +386,11 @@ def install(source, window=None, section_rva=None):
     # DXUT ya valido el tamano para ventana: sin el archivo o con la opcion guardada queda en pantalla completa con un
     # tamano que puede no ser un modo del monitor ('Failed creating the Direct3D device.'). mov eax, 1.
     put(0x96BD82, 'e879ffffff', bytes.fromhex('b801000000'))
+    # La ventana inicial no entra en el monitor (1366x768, 1080p al 150 %): DXUT la recorta y reintenta pidiendo
+    # pantalla completa de 0x0, que el original salvaba con el 1024x768 de arriba. Sin el, 'Failed creating the
+    # Direct3D device.'. El reintento sigue en ventana y pide el area de juego que quedo (el RECT de [ebp-0x14]):
+    # lea edi, [ebp+0xc]; lea esi, [ebp-0xc]; movsd; movsd (ancho y alto); Windowed no se toca.
+    put(0x6C9878, '895d0c895d10895d2c', bytes.fromhex('8d7d0c8d75f4a5a5'))
     if window:
         w, h = window
         put(0x6AEF3C, '6800030000', b'\x68' + struct.pack('<I', int(h)))
@@ -440,6 +448,12 @@ def install(source, window=None, section_rva=None):
         hide = add(hide_code, D, original_fn)
         put(slot, struct.pack('<I', original_fn), struct.pack('<I', hide))
 
+    details = {'resolution_key': 'libre', 'layout': 'runtime-generic', 'section': '.lrlibre',
+               'patched_sites': len(changes), 'window': list(window) if window else None}
+    if en_hueco:
+        huecos.colocar(output, image, huecos.PANTALLA, payload)
+        return bytes(output), details | {'hueco': [D, len(payload)]}
+
     # Seccion nueva (codigo + datos, lectura/escritura)
     raw = align(len(output), image.OPTIONAL_HEADER.FileAlignment)
     raw_size = align(len(payload), image.OPTIONAL_HEADER.FileAlignment)
@@ -453,5 +467,4 @@ def install(source, window=None, section_rva=None):
     struct.pack_into('<I', output, image.OPTIONAL_HEADER.get_field_absolute_offset('SizeOfImage'),
                      align(virtual + len(payload), image.OPTIONAL_HEADER.SectionAlignment))
     struct.pack_into('<I', output, image.OPTIONAL_HEADER.get_field_absolute_offset('CheckSum'), 0)
-    return bytes(output), {'resolution_key': 'libre', 'layout': 'runtime-generic', 'section': '.lrlibre',
-                           'patched_sites': len(changes), 'window': list(window) if window else None}
+    return bytes(output), details

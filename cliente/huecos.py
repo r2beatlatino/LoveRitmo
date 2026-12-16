@@ -1,0 +1,22 @@
+"""Huecos del propio LoveRitmo.exe para los bloques que se cargan en memoria (pantalla libre y teclas).
+
+Windows carga el exe siempre en 0x400000: no trae tabla de reubicacion, asi que su memoria es suya en cualquier PC.
+Una direccion fija FUERA del exe (0xdb0000, la de antes) puede estar ocupada: con la proteccion "ASLR ascendente"
+forzada en Windows fallaba 4 de cada 5 arranques ("no se pudo reservar memoria en el juego").
+
+Solo se escribe en la memoria del proceso; el archivo del disco y su firma no cambian.
+"""
+IMAGE = 0x400000
+PANTALLA = (0x400300, 0x401000)   # relleno de la cabecera, despues de la tabla de secciones (termina en 0x4002b0)
+TECLAS = (0xCAE500, 0xCAF000)     # relleno del final de .rdata (termina en 0xcae4f0)
+
+
+def colocar(output, image, hueco, payload):
+    """Escribe `payload` al principio del hueco, si entra y el hueco esta vacio en el exe."""
+    inicio, fin = hueco
+    offset = image.get_offset_from_rva(inicio - IMAGE)
+    if len(payload) > fin - inicio:
+        raise ValueError(f'El bloque no entra en el hueco de {inicio:#x}: {len(payload)} de {fin - inicio} bytes')
+    if len(output) < offset + fin - inicio or any(output[offset:offset + fin - inicio]):
+        raise ValueError(f'El hueco de {inicio:#x} no esta vacio')
+    output[offset:offset + len(payload)] = payload
