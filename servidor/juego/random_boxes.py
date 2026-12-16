@@ -255,6 +255,9 @@ STARBOX_MAIL_TITLES = {
     249: b"Caja de oro",
     250: b"Caja platina",
     418: b"Random Mascota",
+    873: b"Huevo de unicornio",
+    976: b"Huevo de Ardilla",
+    1054: b"Huevo de Dragon",
     1321: b"Caja de halloween M1",
     1322: b"Caja de halloween M2",
     1323: b"Caja de halloween M3",
@@ -315,6 +318,20 @@ _COUPLE_ITEMS = (
 _PET_SHEEP = {
     "Male": ((7, 2214, 10), (7, 2216, 10), (7, 2218, 5)),
     "Female": ((7, 2215, 10), (7, 2217, 10), (7, 2219, 5)),
+}
+_PET_EGGS = {
+    "unicorn_egg": {
+        "Male": ((7, 3634), (7, 3636), (7, 3638), (7, 3640), (7, 3642)),
+        "Female": ((7, 3635), (7, 3637), (7, 3639), (7, 3641), (7, 3643)),
+    },
+    "squirrel_egg": {
+        "Male": ((7, 3710), (7, 3712), (7, 3714), (7, 3716), (7, 3718)),
+        "Female": ((7, 3711), (7, 3713), (7, 3715), (7, 3717), (7, 3719)),
+    },
+    "dragon_egg": {
+        "Male": ((7, 3923), (7, 3925), (7, 3927), (7, 3929), (7, 3931)),
+        "Female": ((7, 3924), (7, 3926), (7, 3928), (7, 3930), (7, 3932)),
+    },
 }
 
 # Cofre Dorado (866..868, 1178..1186): 4 alas doradas + salas VIP + boosts/items de randomboxmsg.slk.
@@ -732,7 +749,7 @@ SHOP_BOX_KINDS = {
     218: "clothes_acc", 242: "clothes_acc", 996: "accessory", 998: "couple", 999: "violeta",
     232: "head", 237: "head", 308: "head", 302: "head",
     301: "letters", 427: "animal_mask1", 499: "sea_mask", 695: "animal_mask2",
-    418: "pet",
+    418: "pet", 873: "unicorn_egg", 976: "squirrel_egg", 1054: "dragon_egg",
     233: "tunic", 238: "tunic", 311: "tunic",
     234: "pants", 239: "pants", 309: "pants",
     235: "shoes", 240: "shoes", 310: "shoes",
@@ -826,6 +843,9 @@ def _shop_box_pool(sn, cat=None, form=None):
         gender = "Male" if target_form.endswith("_Male") else "Female"
         for k, s, w in _PET_SHEEP[gender]:
             add_items(((k, s),), w, timed=True)
+    elif box_kind in _PET_EGGS:
+        gender = "Male" if target_form.endswith("_Male") else "Female"
+        add_items(_PET_EGGS[box_kind][gender], 10, timed=False, fixed_dur=4)
     elif box_kind == "level_box":
         pool.extend(_LEVEL_BOX_POOLS[sn])
     elif box_kind == "hottime":

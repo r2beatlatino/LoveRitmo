@@ -4824,6 +4824,12 @@ def game_catalog():
     for gender, items in boxes._PET_SHEEP.items():
         for kind, sn, _ in items:
             add(kind, sn, gender=gender)
+    for egg_pool in boxes._PET_EGGS.values():
+        for gender, items in egg_pool.items():
+            for kind, sn in items:
+                add(kind, sn, gender=gender)
+    for egg_sn, egg_price in ((873, 125000), (976, 127000), (1054, 134000)):
+        add(8, egg_sn, currency="GMoney", prices=[egg_price] * 4)
     for items in boxes.FASHION_PACKAGES.values():
         wear("Form_01_Female", items)
     for steps in attendance.EVENT_REWARDS.values():
@@ -5526,8 +5532,8 @@ class XmasBoxTests(ServerTestCase):
             take_reply = next(body for cmd, body in take_pkts if cmd == 139)
             self.assertEqual(take_reply[0], mail.TAKEN, f"Fallo al cobrar premio de 8:{sn}")
 
-        # Cajas habilitadas en la tienda aunque la tabla base traiga SoldOut (435, 460, 762, 995..1000, 1288, 1326).
-        for sn in (435, 460, 762, 995, 996, 997, 998, 999, 1000, 1288, 1326):
+        # Cajas habilitadas en la tienda aunque la tabla base traiga SoldOut (435, 460, 762, 995..1000, 1288, 1326) y huevos (873, 976, 1054).
+        for sn in (435, 460, 762, 873, 976, 995, 996, 997, 998, 999, 1000, 1054, 1288, 1326):
             entry = cat[f"8:{sn}"]
             payment = 3 if entry["currency"] == "Cash" else 2
             await alice.send(104, shop.REQUEST.pack(payment, 8, sn, 1, 0, 0))
@@ -5537,6 +5543,15 @@ class XmasBoxTests(ServerTestCase):
             use_pkts = await drain_until(alice, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
             use_reply = next(body for cmd, body in use_pkts if cmd == 185)
             self.assertEqual(struct.unpack_from("<IBB", use_reply, 0), (sn, 1, 1))
+            if sn in (873, 976, 1054):
+                rk, rsn, rdur = struct.unpack_from("<BIB", use_reply, 6)
+                self.assertEqual((rk, rdur), (7, 4))
+                self.assertIn((7, rsn), set(random_boxes._PET_EGGS[random_boxes.SHOP_BOX_KINDS[sn]]["Female"]))
+                egg_mail = next(body for cmd, body in use_pkts if cmd == mail.SC_MSN_MAIL)
+                egg_mid = struct.unpack_from("<Q", egg_mail, 0)[0]
+                await alice.send(138, struct.pack("<QI", egg_mid, 0))
+                take_egg = await drain_until(alice, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
+                self.assertEqual(next(b for c, b in take_egg if c == 139)[0], mail.TAKEN)
 
         # Premios fieles a cada caja tematica.
         rng = random.Random(42)
@@ -5553,6 +5568,15 @@ class XmasBoxTests(ServerTestCase):
             self.assertTrue(rk == 1 and 9223 <= rsn <= 9236 and rdur == 2)
             rk, rsn, rdur = random_boxes.roll_shop_box(938, cat=cat, form="Form_01_Female", rng=rng)
             self.assertTrue(rk == 8 and 940 <= rsn <= 944)
+            rk, rsn, rdur = random_boxes.roll_shop_box(873, cat=cat, form="Form_00_Male", rng=rng)
+            self.assertIn((rk, rsn), random_boxes._PET_EGGS["unicorn_egg"]["Male"])
+            self.assertEqual(rdur, 4)
+            rk, rsn, rdur = random_boxes.roll_shop_box(976, cat=cat, form="Form_00_Male", rng=rng)
+            self.assertIn((rk, rsn), random_boxes._PET_EGGS["squirrel_egg"]["Male"])
+            self.assertEqual(rdur, 4)
+            rk, rsn, rdur = random_boxes.roll_shop_box(1054, cat=cat, form="Form_00_Male", rng=rng)
+            self.assertIn((rk, rsn), random_boxes._PET_EGGS["dragon_egg"]["Male"])
+            self.assertEqual(rdur, 4)
             rk, rsn, rdur = random_boxes.roll_shop_box(460, cat=cat, form="Form_01_Female", rng=rng)
             self.assertIn((rk, rsn), ((15, 32), (15, 36), (15, 40), (15, 46)))
             self.assertEqual(rdur, 4)
