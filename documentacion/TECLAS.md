@@ -66,10 +66,10 @@ python cliente/lanzar_firmado.py --cliente <carpeta del cliente> --teclas izq=A,
 
 ## Qué tiene que mandar el launcher
 
-El launcher aplica la misma lista que genera `apply_lab_patch.patch(..., teclas=...)`. `lanzar_firmado.parches_en_memoria(..., teclas=...)` la devuelve como `(tramos, secciones nuevas)`. Para verla en JSON:
+El launcher aplica la misma lista que genera `apply_lab_patch.patch(..., teclas=...)`. `lanzar_firmado.parches_en_memoria(..., teclas=...)` la devuelve como `(tramos, bloques)`. Para verla en JSON:
 
 ```
-python cliente/teclas.py <ruta al LoveRitmo.exe original> --teclas izq=A,arr=W,der=D,aba=S [--seccion-va 0xDC0000]
+python cliente/teclas.py <ruta al LoveRitmo.exe original> --teclas izq=A,arr=W,der=D,aba=S
 ```
 
 Esto imprime los 11 sitios (`address`, `before`, `after`) y la sección (`section`, `address`, `size`, `table_address`, `bytes`).
@@ -77,8 +77,8 @@ Esto imprime los 11 sitios (`address`, `before`, `after`) y la sección (`sectio
 - **Entrada desde los ajustes:** `{"left": "A", "up": "W", "right": "D", "down": "S", "space": "Espacio"}`. Es el mismo formato de `cliente/key_bindings.py` (`validate_bindings`): las cinco acciones y sin teclas repetidas.
 - **Si las cinco son las de siempre:** no se escribe nada.
 - **Si no:**
-  1. Reservar `.lrtecla` en su VA con `VirtualAllocEx` (MEM_COMMIT|MEM_RESERVE). La VA es el siguiente múltiplo de 64 KB después de la última sección. Sin sección de pantalla es **0xDB0000**; con `.lrlibre` o `.lrwide` es **0xDC0000**.
-  2. Escribir los `bytes` de la sección.
+  1. Dar permiso de ejecución y escritura (`VirtualProtectEx`) al hueco **0xCAE500**, que es memoria del propio exe. No se reserva memoria nueva: ver [dónde van los bloques](PANTALLA_LIBRE.md#dónde-van-los-bloques-en-la-memoria).
+  2. Escribir ahí los `bytes` del bloque.
   3. Escribir los 11 sitios, comprobando antes los `before`.
 - **Para parametrizar sin regenerar:** con la VA fija, el código y los 11 sitios no cambian con las teclas. Solo cambian los **256 bytes de la tabla**, al principio de la sección: `tabla[i] = i` y, por cada acción, `tabla[VK de su tecla] = VK de la acción`.
 
@@ -88,4 +88,4 @@ Esto imprime los 11 sitios (`address`, `before`, `after`) y la sección (`sectio
 - **Otros usos de las letras:** si la partida usa una letra o un número para otra cosa, esa función sigue andando además de la nota. No se encontró ninguno: los únicos suscriptores de `WM_KEYDOWN` son los cinco controladores, el chat y el minijuego de la boda (flechas).
 - **El modo de 8 teclas** (Inicio, RePág, AvPág y Fin; en Monstruo, el teclado numérico) no se reasigna: sigue en sus teclas.
 - **Audition no estaba en el lanzador con Frida.** Está verificado en el emulador, pero no en vivo.
-- **Lo verificado:** las pruebas (`pruebas/test_teclas.py`) ejecutan las diez funciones parcheadas y el autofoco del chat en un emulador x86 (unicorn) con un controlador y un enrutador falsos. Falta la prueba en el juego.
+- **Lo verificado:** las pruebas (`pruebas/test_teclas.py`) ejecutan las diez funciones parcheadas y el autofoco del chat en un emulador x86 (unicorn) con un controlador y un enrutador falsos. En el juego (16-dic, Clásico, con WASD): las cuatro letras llegan como flechas, las flechas y el Espacio siguen andando, una letra sin asignar abre el chat y en el lobby se escribe normal.

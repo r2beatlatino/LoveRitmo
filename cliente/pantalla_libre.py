@@ -30,6 +30,7 @@ from pathlib import Path
 import capstone
 import pefile
 
+from cliente import huecos
 from cliente.hud_wide_patch import X86, align
 
 IMAGE = 0x400000
@@ -338,7 +339,8 @@ def _ui_int_sites(image, source):
     return found
 
 
-def install(source, window=None, section_rva=None):
+def install(source, window=None, section_rva=None, en_hueco=False):
+    """`en_hueco`: el bloque va en el relleno del propio exe (cliente/huecos.py), sin seccion nueva."""
     image = pefile.PE(data=source, fast_load=True)
     if image.OPTIONAL_HEADER.ImageBase != IMAGE or image.OPTIONAL_HEADER.DllCharacteristics & 0x40:
         raise ValueError('La imagen no tiene la base fija esperada')
@@ -349,7 +351,7 @@ def install(source, window=None, section_rva=None):
         if section_rva < virtual:
             raise ValueError('La seccion nueva no puede pisar el ejecutable')
         virtual = section_rva
-    D = IMAGE + virtual
+    D = huecos.PANTALLA[0] if en_hueco else IMAGE + virtual
     payload = _defaults()
     changes = []
 
@@ -446,6 +448,12 @@ def install(source, window=None, section_rva=None):
         hide = add(hide_code, D, original_fn)
         put(slot, struct.pack('<I', original_fn), struct.pack('<I', hide))
 
+    details = {'resolution_key': 'libre', 'layout': 'runtime-generic', 'section': '.lrlibre',
+               'patched_sites': len(changes), 'window': list(window) if window else None}
+    if en_hueco:
+        huecos.colocar(output, image, huecos.PANTALLA, payload)
+        return bytes(output), details | {'hueco': [D, len(payload)]}
+
     # Seccion nueva (codigo + datos, lectura/escritura)
     raw = align(len(output), image.OPTIONAL_HEADER.FileAlignment)
     raw_size = align(len(payload), image.OPTIONAL_HEADER.FileAlignment)
@@ -459,5 +467,4 @@ def install(source, window=None, section_rva=None):
     struct.pack_into('<I', output, image.OPTIONAL_HEADER.get_field_absolute_offset('SizeOfImage'),
                      align(virtual + len(payload), image.OPTIONAL_HEADER.SectionAlignment))
     struct.pack_into('<I', output, image.OPTIONAL_HEADER.get_field_absolute_offset('CheckSum'), 0)
-    return bytes(output), {'resolution_key': 'libre', 'layout': 'runtime-generic', 'section': '.lrlibre',
-                           'patched_sites': len(changes), 'window': list(window) if window else None}
+    return bytes(output), details
