@@ -93,6 +93,11 @@ memoria.
 - Estado: probado con el emulador, con todas las idas y vueltas entre pestañas (`pruebas/test_lab_patch_ip.py`). Falta
   verlo en el juego: recibir varios regalos a la vez, y uno con el inventario lleno.
 
+## Cajas: botón «Abrir todo» hasta 10 unidades (`0x006a2309`, `0x006a2445`, `0x0098e04d`, `0x004694b8`)
+- Qué hace el original (R): `CUIPopup_RandBox` (`0x006a218f`) solo muestra el botón `Abrir` (`[esi+0x27]`, `x=468`) y al pulsarlo envía siempre `184 <I sn>` para abrir una única caja y pasar por la animación y `CUIPopup_RandBox_Result`.
+- Parche: consulta el total de cajas de ese `ItemSN` en `[0xd5d968]` (`[item+0x0c]==sn`, suma de `[item+0x18]`). Si hay 2 o más, mueve `Abrir` a `x=402` y añade al costado (`x=535, y=454`) un segundo botón **ABRIR TODO** del mismo tamaño (`130x38`) y estilo amarillo (`boxopen_all_bt_normal.png` servido desde memoria vía `0x0098e04d`, con el texto integrado en la imagen para que toda el área reciba clic). Al pulsarlo envía `184 <IB sn, min(qty, 10)>`, cierra la ventana y, al recibir `185 <IBB sn, 2, opened>` (`res=2`), muestra la confirmación rápida vía `0x006b5b6c`/`0x0040a396` enviando todos los premios directo a Correo → Regalo.
+- FF: sin parche el cliente no ofrece segundo botón ni envía el byte de cantidad en el `184`, aunque el servidor ya admite `184` de 4 bytes (1 caja) o 5 bytes (`<IB>` hasta 10 cajas).
+
 ## Pendiente
 - Pruebas con el emulador (unicorn) de los cuatro, como las de `pruebas/test_teclas.py`. Las actuales solo
   comprueban que los bytes estén.

@@ -90,6 +90,10 @@ CLIENT_FIXES = (
      "cmp [esi+0x4d], 0; je 0x00432353 (mostrar Recibir); mov ecx, [esi+0x79]; call 0x0041b237; jmp 0x00432392"),
     (0x00434cde, "e85465feff8b4b79e8e4effcff", "e8dbe7feff8b4b79e8a7effcff",
      "RenewalMailBox::ctor: habilitar y mostrar boton Recibir al abrir en Regalo"),
+    # Cajas aleatorias (CUIPopup_RandBox): cuando el jugador tiene >= 2 cajas en [0xd5d968], mueve Abrir a x=402
+    # y crea el boton amarillo 130x38 "ABRIR TODO" a x=535 (PNG integrado en memoria, sin nodo de texto encima).
+    # Al pulsarlo envia 184 <IB sn, min(qty,10)> y cierra la ventana; al llegar 185 con res=2 muestra confirmacion.
+    *__import__("cliente.randbox_assets", fromlist=["randbox_patch_entries"]).randbox_patch_entries(),
 )
 
 

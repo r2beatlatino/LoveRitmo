@@ -5729,6 +5729,33 @@ class XmasBoxTests(ServerTestCase):
             self.server.attendance.stamp_exchange(self.alice, b"\x03\x01")
         self.assertEqual(store.level(self.alice), 50)
 
+    def test_batch_box_open_up_to_ten_and_mail_delivery(self):
+        from servidor.juego import mail, shop
+        store = self._character("Form_01_Female")
+        self.server.mail.prices = self.cat
+        self._give_item(250, 14)
+
+        # Abrir 10 de 14 cajas en lote: descuenta 10, envia 10 correos y responde 185 res=2 opened=10.
+        pkts, detail = shop.use_item(store, struct.pack("<IB", 250, 10), self.alice, mail=self.server.mail)
+        self.assertEqual((detail["result"], detail["opened"], detail["remaining"]), ("usado", 10, 4))
+        self.assertEqual(self._quantity(250), 4)
+        self.assertIn((185, struct.pack("<IBB", 250, 2, 10)), pkts)
+        self.assertIn((24, mock.ANY), pkts)
+        self.assertEqual(sum(1 for cmd, _ in pkts if cmd == mail.SC_MSN_MAIL), 10)
+
+        # Si pide 10 pero quedan 4, abre solo las 4 y borra el casillero (128).
+        pkts_rest, detail_rest = shop.use_item(store, struct.pack("<IB", 250, 10), self.alice, mail=self.server.mail)
+        self.assertEqual((detail_rest["opened"], detail_rest["remaining"]), (4, 0))
+        self.assertEqual(self._quantity(250), 0)
+        self.assertIn((185, struct.pack("<IBB", 250, 2, 4)), pkts_rest)
+        self.assertIn((128, struct.pack("<BBBI", 1, 1, 8, 3000500)), pkts_rest)
+
+        # No admite mas de 10 por clic ni paquetes que no sean cajas.
+        self._give_item(250, 2)
+        pkts_bad, detail_bad = shop.use_item(store, struct.pack("<IB", 250, 11), self.alice, mail=self.server.mail)
+        self.assertEqual((pkts_bad, detail_bad["result"]), ([(185, struct.pack("<IB", 250, 0))], "solicitud_invalida"))
+        self.assertEqual(self._quantity(250), 2)
+
 
 class RealTablesBoxTests(ServerTestCase):
     """Cajas, cuerpos y Starbox con las tablas DEL JUEGO (data/avatar-items.json y data/shop-items.json), que salen
