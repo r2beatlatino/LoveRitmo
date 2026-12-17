@@ -73,7 +73,12 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - **Nombrar master** desde el menú del jugador (175 → 86). *Probado con el juego.*
 - **Expulsar** desde el menú del dueño (108): al expulsado le sale «Usted fue expulsado» y no puede volver a esa sala.
 - **Emociones de dos** (58–61, 66/67): pedirla a otro jugador, aceptar o rechazar, y la animación para toda la sala.
-- **Ropa nueva en la sala:** al guardar un conjunto, los demás lo ven (83).
+- **Ropa nueva en la sala:** al guardar un conjunto (109), la sala entera lo ve, incluido quien se cambió:
+  su propio cliente no se redibuja solo. El 83 redibuja la ropa pero **no los accesorios**, así que se manda
+  además el 2010 selector 3 (`Room.shop_look_packet`), que es el mismo paquete que el cliente ya recibe al
+  cerrar el vestidor sin guardar. Sin él, el accesorio se guardaba bien pero solo aparecía al salir de la
+  sala y volver a entrar. En el vestíbulo el 83 va a quien se cambió y alcanza. Comprobado en vivo los dos,
+  sala y vestíbulo, el 16 de diciembre de 2026.
 - **Invitar a sala:**
   - lista de quién está en el lobby (131 → 132);
   - invitación, aceptar o rechazar (544–549);

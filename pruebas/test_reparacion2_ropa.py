@@ -222,6 +222,56 @@ class ClothesEverywhere:
         await alice.send(109, struct.pack("<7I", first + 1, *range(first + 2, first + 7), NOTHING) + bytes(9))
         await self.look_around(bob)
         self.assertEqual(bob.screen.drawn(self.alice), self.plain)           # se quita el conjunto: vuelve la ropa
+        self.assertEqual(alice.screen.drawn(self.alice), self.plain)
+
+    async def test_changing_accessories_inside_the_room_redraws_them_now(self):
+        """Los accesorios se guardaban bien pero no se veian hasta volver a entrar en la sala.
+
+        El 83 (receptor 0x00544b77) redibuja la ropa y no los accesorios, aunque los lleve. El que si los
+        dibuja es el 2010 selector 3, el mismo que el cliente ya recibe al cerrar el vestidor sin guardar
+        (Room.shop_look_packet). Comprobado en vivo el 16 de diciembre de 2026: sin el, el accesorio elegido
+        aparecia recien al salir y volver a entrar; con el, se ve en el acto.
+
+        Va a la sala entera, incluido quien se cambio: su cliente tampoco redibuja su propio personaje.
+        """
+        alice = await self.player("alice", "secret1", "Alicia")
+        bob = await self.player("bob_2", "secret2", "Roberto")
+        await self.create(alice)
+        await self.go(bob)
+        await alice.send(109, self.dress(self.alice))
+        for quien, nombre in ((alice, "quien se cambio"), (bob, "los demas de la sala")):
+            cuerpos = [cuerpo for cmd, cuerpo in await base.drain(quien) if cmd == 2010]
+            self.assertTrue(cuerpos, f"{nombre} no recibe el 2010: los accesorios no se dibujarian")
+            cuerpo = cuerpos[-1]
+            selector, cuenta = struct.unpack_from("<I", cuerpo, 4)[0], struct.unpack_from("<I", cuerpo, 8)[0]
+            self.assertEqual((selector, cuenta), (3, self.alice))
+            cantidad = cuerpo[40]
+            self.assertEqual(cantidad, len(self.ACCESSORIES), f"{nombre} recibe otra cantidad de accesorios")
+            self.assertEqual(sorted(struct.unpack_from(f"<{cantidad}I", cuerpo, 41)), sorted(self.ACCESSORIES))
+
+    async def test_changing_clothes_in_the_lobby_redraws_the_own_character(self):
+        """Sin sala, el 109 tambien tiene que mandar el 83 a quien se cambio.
+
+        El vestibulo tiene su propio receptor del 83 (0x517b07, registrado en 0x517eca) y es el que redibuja.
+        Mientras el servidor solo lo mandaba estando en una sala, la ropa se guardaba bien pero el lobby seguia
+        mostrando la vieja hasta entrar a una sala, donde el 34 la traia.
+
+        A los demas del vestibulo no se les manda: su lista de jugadores se llena con los 34 de la sala, asi que
+        no tienen a quien se cambio y su receptor se iria sin tocar nada (test edi,edi / je en 0x517c80).
+        """
+        alice = await self.player("alice", "secret1", "Alicia")
+        bob = await self.player("bob_2", "secret2", "Roberto")
+        await alice.send(109, self.dress(self.alice))
+
+        propios = await base.drain(alice)
+        self.assertIn((110, b"\x01"), propios)
+        suyo = next(body for cmd, body in propios if cmd == 83)
+        cuenta, forma, _cabeza, _cara, torso, _pantalon, _zapatos, conjunto = struct.unpack_from("<8I", suyo)
+        self.assertEqual((cuenta, forma, torso, conjunto), (self.alice, self.FORM + 1, self.SHIRT, self.SET))
+
+        alice.screen.feed(propios)
+        self.assertEqual(alice.screen.drawn(self.alice), self.worn)       # el lobby ya la dibuja con la ropa nueva
+        self.assertEqual([cmd for cmd, _ in await base.drain(bob) if cmd == 83], [])
 
     async def test_closing_the_minishop_keeps_the_outfit(self):
         """El cliente guarda al cerrar la mini tienda lo que lleva su personaje EN LA SALA (2009 sel 3): si el 34
