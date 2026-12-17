@@ -124,8 +124,28 @@ class IpEnReservaTests(unittest.TestCase):
         for (uno, fin), (otro, _) in zip(tramos, tramos[1:]):
             self.assertLessEqual(fin, otro, (hex(uno), hex(otro)))
 
+    def test_cupones_en_beats_y_jardin_completar_parcheados(self):
+        original, parcheado, _ = self.parchear("127.0.0.1")
+        self.assertIn(bytes.fromhex("088b01ff502883f8020f8563010000"), original)
+        self.assertIn(bytes.fromhex("088b01ff5028" + "90" * 9), parcheado)
+        self.assertIn(bytes.fromhex("c745ec07a06700"), original)
+        self.assertIn(bytes.fromhex("c745ecf89e6700"), parcheado)
+
     def test_cajas_boton_abrir_todo_parcheado(self):
+        import struct
+        import zlib
         from cliente.randbox_assets import ABRIR_TODO_PNG
+        pos = 8
+        idat = b""
+        while pos < len(ABRIR_TODO_PNG):
+            clen, ctype = struct.unpack_from(">I4s", ABRIR_TODO_PNG, pos)
+            cdata = ABRIR_TODO_PNG[pos + 8:pos + 8 + clen]
+            ccrc = struct.unpack_from(">I", ABRIR_TODO_PNG, pos + 8 + clen)[0]
+            self.assertEqual(ccrc, zlib.crc32(ctype + cdata) & 0xFFFFFFFF, ctype)
+            if ctype == b"IDAT":
+                idat += cdata
+            pos += 12 + clen
+        self.assertEqual(len(zlib.decompress(idat)), 38 * (1 + 130 * 4))
         original, parcheado, _ = self.parchear("127.0.0.1")
         self.assertIn(bytes.fromhex("e85c23efff"), original)
         self.assertIn(bytes.fromhex("e84eb60200"), original)
