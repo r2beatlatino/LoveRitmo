@@ -1,10 +1,14 @@
 """Guardas en cliente para mascotas evolutivas cuando PetMgr aun no tiene el SN."""
 import struct
 
+from cliente.huecos import RESPALDO_MASCOTAS
+
 
 TARGET_GET_EVO = 0x008377BC
-FALLBACK_RDATA_VA = 0x00D58D30   # 64 bytes en relleno vacio de .data, fuera de huecos.TECLAS
-FALLBACK_RDATA_SIZE = 0x40
+# Struct de respaldo, solo se lee. Antes estaba en 0x00d58d30 (.data): ahi viven el objeto de red (0xd58d40) y el
+# asignador de memoria (0xd58d5c), que el juego inicializa al arrancar y pisaban el respaldo.
+FALLBACK_RDATA_VA = RESPALDO_MASCOTAS[0]
+FALLBACK_RDATA_SIZE = RESPALDO_MASCOTAS[1] - RESPALDO_MASCOTAS[0]
 CAVE_HEAD_VA = 0x00AC78A1   # 15 bytes cc tras c3 en .text
 CAVE_TAIL_VA = 0x00AC7861   # 15 bytes cc tras c3 en .text
 CAVE_PETNAME_A_VA = 0x00AC7721  # 15 bytes cc tras c3 en .text

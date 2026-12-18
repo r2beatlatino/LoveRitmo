@@ -41,7 +41,7 @@ ABRIR_TODO_PNG = base64.b64decode(
 )
 
 RDATA_CAVE = 0x00CAE800
-RDATA_CAPACITY = 0x0800   # 0x00cae800..0x00caefff tras huecos.TECLAS (0xcae500..0xcae7ff)
+RDATA_CAPACITY = 0x07C0   # 0x00cae800..0x00caefbf tras huecos.TECLAS; despues va huecos.RESPALDO_MASCOTAS
 # 0x00ac7d90..0x00ac7da6 (23 bytes) ya lo usa RenewalMailBox en develop; el bloque de cajas empieza en +0x18.
 TEXT_CAVE = 0x00AC7DA8
 TEXT_CAPACITY = 600
