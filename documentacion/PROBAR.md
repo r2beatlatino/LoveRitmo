@@ -33,6 +33,10 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Desde las opciones, pasar a pantalla completa y volver a ventana.
 - [ ] En una PC de 1366×768, o con 1920×1080 y la escala de Windows al 150 %: el juego abre, en ventana y sin bordes.
 
+### Ícono de conexión ([ARREGLOS_CLIENTE.md](ARREGLOS_CLIENTE.md))
+- [x] En el lobby, con el servidor local: el ícono muestra cinco barras verdes y, al pasar el mouse, dice
+      «La conexión al internet es veloz.».
+
 ### Sin Cash ([SIN_CASH.md](SIN_CASH.md))
 - [ ] La tienda muestra en Beat la ropa, los accesorios, los conjuntos y los generales que antes eran de Cash, a 10 veces
       el número. Comprar uno con Beat: se descuenta lo mismo que muestra.

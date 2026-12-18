@@ -93,6 +93,7 @@ def lobby_reply(identifier, body):
         # del servidor. Tras cinco respuestas promedia la referencia (R) y la compara con su propia medida
         # (M) en 0x005ce436: el nivel queda en 3 si R >= M/5 y en 5 si R == 0; los niveles 1, 2 y 4 no
         # salen nunca por esa formula. Iconos MediaPath/UI/PingState/net01..05: 05 = cinco barras verdes.
-        # Con R = 0 todos ven la mejor senal; una referencia real solo podria bajarla a tres barras.
+        # Con R = 0 todos ven la mejor senal; una referencia real solo podria bajarla a tres barras. El cartel de las
+        # cinco barras ("veloz") lo corrige el cliente: documentacion/ARREGLOS_CLIENTE.md, icono de conexion.
         return SC_CHECKPING, bytes([CHECKPING_SELECTOR_LOBBY, 0, 0])
     return None
