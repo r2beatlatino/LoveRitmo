@@ -256,7 +256,7 @@ Respuestas (2037, R):
 - **famleveltable** (20 niveles): Fam_Level, Fam_Point, Fam_BeatBonus, Fam_ExpBonus, Fam_PeopleMax.
   - Fam_Point acumulado: 0, 1000, 5000, 12000, 20000, 35000, 60000, 100000, 150000, 250000, 300000, 360000, 430000, 510000, 610000, 712800, 1622025, 2731725, 4185000, 6566400.
   - Máximo de miembros: 100 en los niveles 1–4, 110, 120, 130, 140, y 150 desde el nivel 9.
-  - Bonos: de 0 a 150 %.
+  - Bonos: de 0 a 150 %. El servidor los suma al premio con 2 o más de la misma Fam en la sala (`documentacion/BONOS.md`).
   - I: es la tabla de la mejora (sub 4) y del grado.
 - **famitemtable** (21): todos son `NEW_FAM_ITEM_SKIN` (tienda de Fam).
   - El SN 1 «Skin de Fam» es básico y cuesta 100.

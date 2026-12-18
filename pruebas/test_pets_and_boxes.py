@@ -204,13 +204,14 @@ class TestPetsAndBoxes(unittest.TestCase):
                 replies, _ = pets.handle_packet(store, struct.pack("<BQ20s", 3, 2000011, b"Draco"), account=1)
                 self.assertEqual(replies[0], (289, struct.pack("<BQ20s", 3, 2000011, b"Draco".ljust(20, b"\x00"))))
 
-                # sub=11 renombra y devuelve res=1; sub=6, 7, 10 devuelven res=1 y energia valida
+                # sub=11 renombra y devuelve res=1. Sin el objeto 754 ni la EXP del paso no evoluciona (sub=6) y sin
+                # corazones no come (sub=7): res=0 (pruebas/test_mascotas_evolutivas.py). sub=10 da la comida que queda.
                 replies, _ = pets.handle_packet(store, struct.pack("<BQI20s", 11, 2000010, 3376, b"Chimuelo"), account=1)
                 self.assertEqual(replies[0][1][:2], bytes((11, 1)))
                 r6, _ = pets.handle_packet(store, struct.pack("<BQ", 6, 2000011), account=1)
-                self.assertEqual(r6[0][1][:2], bytes((6, 1)))
+                self.assertEqual(r6[0][1][:2], bytes((6, 0)))
                 r7, _ = pets.handle_packet(store, struct.pack("<BQB", 7, 2000011, 1), account=1)
-                self.assertEqual(r7[0][1][:2], bytes((7, 1)))
+                self.assertEqual(r7[0][1][:2], bytes((7, 0)))
                 r10, _ = pets.handle_packet(store, struct.pack("<BQ", 10, 2000011), account=1)
                 self.assertGreater(struct.unpack_from("<I", r10[0][1], 9)[0], 0)
             finally:

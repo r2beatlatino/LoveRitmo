@@ -1,7 +1,7 @@
 # Sala (2): expulsar, emociones dobles, ropa, caja de la suerte y paquetes sueltos
 Análisis estático de `client\LoveRitmo.exe`. **R** = leído en el desensamblado (con dirección). **I** = inferido.
 Cuerpo desde el cursor 4 (tras la cabecera), little endian.
-Implementado en `servidor/juego/rooms.py` (kick, dual_emotion), `servidor/comun/protocol.py` (encode_change_equip) y `servidor/main.py` (83 tras el 109, 2018 → 2019).
+Implementado en `servidor/juego/rooms.py` (kick, dual_emotion), `servidor/comun/protocol.py` (encode_change_equip) y `servidor/main.py` (83 tras el 109). El 2018 → 2019 es ahora el tiempo conectado (`servidor/juego/tiempo_conectado.py`, §6).
 
 ## 0. Método para "¿lo envía el cliente?"
 * Todos los envíos escriben el id dos veces (cabecera +0 y +0xb) antes de `call 0x40150f`. `snd4.py` encuentra 470. Todos usan un id inmediato (R).
@@ -126,7 +126,10 @@ Receptor `CGameStage_WaitingRoom_Renew` 0x53cd59. Lee **1 byte** y pone el curso
     * resultado 1 y sub 0 → `u8 nivel, u32 tiempo` y abre la ventana. Con sub 1 o 2 → `u8`: CLEAR_ALL o STEP_UP.
     * resultado 2 y sub 2 → `u32`, FAIL.
     * 3 ERROR_DATE, 4 TRY_TWICE, 5 ENOUGH_TIME, 6 MAX_USER (R 0x5f8b85–0x5f8e8c).
-  * Mínimo (I): `2019 = (sub, 3)` → "No es tiempo del evento". Desbloquea el botón.
+  * Antes el servidor contestaba solo `2019 = (sub, 3)` → "No es tiempo del evento" (I), y nunca llegaba un 2018: sin el 775 no sale el botón.
+  * **Hecho: tiempo conectado.** El servidor atiende el 774 `01` (0x5ce8af, una vez antes del 122) y manda el **775** `01 | u32 1 | u8 1`
+    (receptor 0x46998b) con el lobby ya abierto: sin lobby se cierra el juego (0x84afe9 → 0x51b0b6). El 2018 contesta el nivel (1..5) y los segundos,
+    sube o cobra, y el premio va por correo. Reglas, errores y opciones en [documentacion/BONOS.md](../../documentacion/BONOS.md#tiempo-conectado).
 * **2081 CS_REQ_ITEM_NOTYFY_CAST**: `u8 | u8 | u16 len | texto[len]` (R 0x469829–0x469894).
   Lo envía el receptor de abrir una caja aleatoria (`SC_SEND_USEITEM RandBox`, 0xad77f0) si la caja está en una lista fija (0x468cde). El texto lleva el usuario, el objeto y la fecha.
   * Respuesta **2082** (`CommonEvent_SC_ANS_ITEM_NOTIFY_CAST` 0x465c2f): `u8 tipo | u16 len | texto` (R 0x465ca7–0x465ce3). La pinta en el chat con la clave `RANDOMBOX_GET_%02d`.

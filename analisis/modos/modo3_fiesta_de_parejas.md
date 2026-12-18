@@ -73,7 +73,7 @@ Convenciones de paquetes iguales que en `spec_couple.md` (cuerpo desde el cursor
 * Mapa del registro de 78 bytes del 81, según el ctor 0x8066bf llamado desde 0x8068ad (R):
   `0` slot · `1` u32 puntuación · `5` i16 Exp · `7` i16 Beat · `9` i16 · **`11` i16 → `+0x32` Exp de pareja** · **`13` u32 → `+0x36` joya de pareja** · `17` u32 · `21` u32 · `25` u32 · `29` u32 (Exp extra, se suma al nivel en 0x8067dc) · `33..65` u32 · `69` u8 · `70` u32 · `74` u32.
   Si `rec@13 ≠ 0` aparece el panel `CRndResult_NewCoupleInfo` con "joya = rec@13, Exp = rec@11" (0x717710 → 0x734d17, registro "CoupleResult iCoupleJewel…", R).
-  Si `rec@37 ≠ 0` aparece otro panel (0x71767a → 0x74186d; I, no identificado). **Hay que dejarlos a 0** salvo que se quiera mostrar el panel.
+  Si `rec@37 ≠ 0` aparece otro panel (0x71767a → 0x74186d; I, no identificado). **Hay que dejar el 37 a 0.** El 11 y el 13 los pone el servidor cuando los dos de una pareja juegan en la misma sala (ver §5).
 * Riesgo: el slot de cada registro debe ser un jugador real. 0x86067e desreferencia `[player+0xc]` sin comprobar (R).
 
 ## 4. CoupleModeValues.slk
@@ -94,8 +94,7 @@ El modo historia simula al servidor y sirve de modelo para el 148 en línea:
 * El modo 3 no exige que los miembros sean pareja en el sistema de parejas: el cliente solo mira el equipo (R §1).
 * `couple_results` (main.py) ya suma Exp de pareja cuando los dos de una pareja real están en la misma sala, en cualquier modo, y la avisa con 273/2008. Es compatible con el modo 3.
   Con la puntuación a 0 de hoy solo suma `EXP_PER_GAME` (100), porque `song_exp` es 0.
-* Opcional: escribir la Exp de pareja en `rec@11` del 81 de ambos miembros y una joya distinta de 0 en `rec@13`. Esto muestra el panel de pareja (R §3).
-  Las joyas no están modeladas en el servidor, así que se recomienda dejar los dos campos a 0 (I).
+* Hecho, en cualquier modo: con los dos de la pareja en la sala, el servidor escribe la Exp de pareja ganada en `rec@11` del 81 de ambos y la joya elegida (la cuarta decoración) en `rec@13`, y sale el panel de pareja (R §3). La Exp lleva el Amor de la sala VIP y de los accesorios; detalle en [documentacion/BONOS.md](../../documentacion/BONOS.md).
 * Los textos RESULT_NEWCOUPLE_BONUS_EXP/BEAT se muestran en una lista de bonificaciones de eventos (`[0xd5cae4]+0x50`, 0x727eac). No salen de campos del 81 (I).
 
 ## 6. Qué debe hacer el servidor, en orden (I salvo los formatos, que son R)
