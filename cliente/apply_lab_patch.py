@@ -226,6 +226,14 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
         from cliente.teclas import install as install_teclas
         output, key_changes = install_teclas(output, teclas, en_hueco=hud_section_rva is not None)
         changes += key_changes
+    if hud_section_rva is not None:
+        # Pantallas del inicio a la medida de la pantalla (cliente/logo_inicio.py, documentacion/LOGO_INICIO.md): solo en
+        # memoria, porque su bloque va en la cola de .data, que no esta en el archivo. Sin las imagenes nuevas en
+        # MediaPath\UI\Logo\ el juego dibuja las de fabrica.
+        from cliente.logo_inicio import install as install_logo
+        con_logo, logo_changes = install_logo(bytes(output))
+        output = bytearray(con_logo)
+        changes += logo_changes
     fingerprint = hashlib.sha256(output).hexdigest()
     existing = hashlib.sha256(destination.read_bytes()).hexdigest()
     recognized = {ORIGINAL_SHA256,
