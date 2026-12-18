@@ -2824,6 +2824,13 @@ class RoomTests(LobbyTests):
         couples.marry(self.alice, 2)
         await alice.send(104, buy(37, 4))
         self.assertEqual((await drain(alice))[0][1][0], 5)
+        # Sin Cash: con el parche llega pago 2 y se cobra en Beat; la joya 37 da EXP, asi que x20 (1200 -> 24000).
+        profile = self.server.characters.profile(self.alice)
+        profile["beat"] = 30000
+        self.server.characters.update_profile(profile, self.alice)
+        await alice.send(104, b"\x02" + buy(37, 4)[1:])
+        self.assertEqual((await drain(alice))[0][1][0], 1)
+        self.assertEqual(self.server.characters.profile(self.alice)["beat"], 6000)
         # El diario usa la pose comprada; cuando la pareja ya no la tiene vuelve a la basica.
         message = b"Juntos".ljust(250, b"\0")
         await alice.send(272, b"\x06" + struct.pack("<8I", 22, uid, 3, 3, 4, 4, 1, 1) + struct.pack("<IB", 0, 0) + message)
@@ -3273,20 +3280,20 @@ class RoomTests(LobbyTests):
         self.assertEqual((await alice.receive(), await bob.receive()), (expected, expected))
         await alice.send(539, b"\x04otra")
         self.assertEqual(await drain(bob), [])
-        # Altavoz con Cash: sin saldo, 07; con saldo, 01 + 136 y el FF a todos.
+        # Altavoz con pago 3 (en Beat, sin Cash): sin saldo, 07; con saldo, 01 + 136 y el FF a todos.
         text = b"x" * 130
         request = bytes((3, 1, 2, 3, len(text))) + text
         await bob.send(560, request[:5 - 1] + bytes((4,)) + b"hola")
         self.assertEqual(await bob.receive(), (561, b"\x07"))
         profile = self.server.characters.profile(self.bob)
-        profile.update(cash=1000)
+        profile.update(beat=10000)
         self.server.characters.update_profile(profile, self.bob)
         await bob.send(560, bytes((3, 1, 2, 3, 4)) + b"hola")
         self.assertEqual(await bob.receive(), (561, b"\x01"))
         self.assertEqual((await bob.receive())[0], 136)
         broadcast = (561, b"\xff" + b"Roberto".ljust(20, b"\0") + bytes((1, 2, 3, 4)) + b"hola")
         self.assertEqual((await bob.receive(), await alice.receive()), (broadcast, broadcast))
-        self.assertEqual(self.server.characters.profile(self.bob)["cash"], 120)
+        self.assertEqual(self.server.characters.profile(self.bob)["beat"], 1200)   # sin Cash: 880 x10 en Beat
         # Visitar: su canal y sala 303 (esta en el lobby), sea o no amiga. La pide tambien el boton de los anuncios.
         await bob.send(562, b"Alicia".ljust(20, b"\0"))
         identifier, answer = await bob.receive()

@@ -56,6 +56,16 @@ multiplicar su precio. Se cambian las filas al cargarlas. Lo que da bonos va a �
 Default 0, Basic 1, New 2, Hot 3, SoldOut 4, Plus 5, Sale 6, Discount 7, Time 8, Discount2 9, VIP 10) pasa a Default
 para que quede un solo precio (R: 0x5a9a03 y 0x4bd7a9 dibujan el descuento solo con 7 o 9).
 
+**Hecho** (2026-12-18) para pareja, Fam, jardín y altavoz (C5–C8 de `SIN_CASH.md`):
+* `CNewCoupleItemData` (R 0x8308b9: `mov ecx, [eax+0x1a]; mov [edi+0x8d], ecx`), `CNewFamItemData` (R 0x83a430:
+  `mov eax, [edi+0x1a]; mov [esi+0x91], eax`) y `CFlowerGardenItemData` (R 0x854bf1: `mov eax, [esi+0x1a];
+  mov [edi+0x8e], eax`): tipo u32 en fila+0x1a; los cuatro precios (fila+0x22..+0x2e) se copian justo después.
+* Altavoz: `CPopupShout` revisa el pago «Cash» con `mov edi, [eax+0x9d]` (R 0x41b4b5) y la compra rápida
+  (`CPopupBuyShoutTicket`) con `mov ecx, [eax+0x9d]` (R 0x41dcfe); +0x95 es el Beat. En R 0x41f020 la compra rápida
+  llamaba al objeto para forzarlo a Cash; ahora deja la opción en 0 y salta a 0x41f031.
+* «Completar ya» del jardín: R 0x67bb95..0x67bbf6, minutos / 90.0 (0xad20f8) con semilla GMoney y / 60.0 (0xacb7d8)
+  con Cash, redondeo hacia arriba (0x679c86).
+
 1. Parche en memoria (método de `PANTALLA_LIBRE.md`): que `vfn+0x28` devuelva GMoney (1) donde la tabla dice Cash (2), y
    que los precios de esos objetos (`vfn+0x30`… y `vfn+0x3c`, el permanente que usa la venta, `venta_y_deseos.md` §1.4)
    salgan multiplicados por la tasa. Así la tienda muestra Beat, revisa el Beat y envía pago 2. Hay que ubicar las clases

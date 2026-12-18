@@ -12,6 +12,9 @@ a todos.
 
 Precios: el del catalogo (8:14 «Mensaje Altavoz», 880 Cash; 8:15, 240 Cash). En corazones el cliente calcula
 Cash / 80 (0x007fbcdd: idiv 0x50 -> 11 y 3 corazones).
+
+Sin Cash (documentacion/SIN_CASH.md): con el parche, el pago 3 del 560 se revisa contra el Beat (0x0041b4b5) y aca
+se cobra en Beat al precio que muestra el cliente (shop.beat_price: 880 -> 8800).
 """
 import struct
 import time
@@ -82,7 +85,10 @@ class Shouts:
     def price(self, scope, payment):
         entry = self.prices.get(f"8:{PRICE_SN[scope]}") or {}
         cash = (entry.get("prices") or [DEFAULT_PRICE[scope]])[0] or DEFAULT_PRICE[scope]
-        return cash if payment == PAY_CASH else max(1, cash // 80)
+        if payment == PAY_CASH:
+            from servidor.juego import shop
+            return shop.beat_price(cash, entry or {"kind": 8, "sn": PRICE_SN[scope]})
+        return max(1, cash // 80)
 
     def paid(self, account, name, body):
         """560 -> (paquetes para quien paga, paquete para todos o None, detalle)."""
@@ -90,7 +96,7 @@ class Shouts:
         if request is None or body[0] not in (PAY_CASH, PAY_HEARTS):
             return [(SC_MEGAPHONE, bytes((ERROR,)))], None, dict(result="solicitud_invalida")
         scope, category, style, text = request
-        field = "cash" if body[0] == PAY_CASH else "hearts"
+        field = "beat" if body[0] == PAY_CASH else "hearts"
         price = self.price(scope, body[0])
         connection = self.characters.connection
         with connection:
