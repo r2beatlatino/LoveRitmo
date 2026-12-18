@@ -9,6 +9,7 @@ el 1505 (0x00544fea) los enciende para TODA la sala. El icono sigue en la lista 
 sala (39) y en los resultados (81). Valen para una canción. Cuánto dan no está en el cliente: es regla propia.
 """
 import struct
+import time
 
 DOUBLE_EXP, DOUBLE_BEAT = 9, 10
 # Usos que trae cada unidad comprada o regalada (limit_single_quantity de la tabla).
@@ -19,6 +20,29 @@ POWER_BEAT, POWER_EXP, POWER_BOTH, POWER_LOVE, POWER_COUPLE = 1, 2, 3, 4, 5
 # juego de toda la sala, así que el 1505 solo sale con estos. Los paquetes (255-260, 352, 353) se guardan ya como
 # su SN real. El tipo 4 (Super love power, 261) no se sabe qué hace: no se puede usar y no se gasta.
 SUPERPOWERS = {244: POWER_BEAT, 245: POWER_EXP, 246: POWER_BOTH, 351: POWER_COUPLE}
+
+# Bonos de equipo, sala y Fam (fase 2). Valores leídos de las tablas del cliente (R).
+# waitingroomthemetable: ItemSN del tema de la sala -> (% EXP, % Beat, % Amor). BonusFam vale 0 en todas.
+VIP_ROOMS = {
+    111: (40, 40, 0), 115: (20, 20, 0), 131: (30, 30, 0), 157: (60, 80, 0), 168: (100, 100, 0), 176: (50, 50, 0),
+    182: (110, 80, 0), 183: (40, 60, 0), 192: (60, 40, 0), 251: (5, 5, 0), 252: (100, 100, 0), 359: (70, 70, 0),
+    367: (80, 60, 0), 396: (100, 100, 0), 420: (100, 100, 0), 424: (100, 100, 0), 444: (100, 100, 0),
+    479: (100, 100, 0), 493: (100, 100, 0), 504: (100, 100, 0), 567: (100, 100, 0), 624: (100, 100, 0),
+    631: (100, 100, 0), 704: (50, 50, 50), 705: (100, 100, 0), 716: (100, 100, 0), 753: (100, 100, 0),
+    763: (100, 100, 0), 813: (100, 100, 0), 979: (100, 100, 0), 1133: (75, 75, 50), 1134: (75, 75, 50),
+    1406: (75, 75, 50)}
+# newcouplejeweltable: SN de la joya de pareja -> % de EXP (la columna de Beat vale 0 en todas; 1 es la básica).
+COUPLE_JEWELS = {5: 10, 32: 20, 33: 30, 34: 40, 37: 50, 63: 50, 64: 70, 50: 90, 67: 90, 68: 100, 74: 100, 71: 110,
+                 78: 120, 81: 120, 79: 130, 80: 140}
+# famleveltable: % de EXP y % de Beat de los niveles 1 a 20.
+FAM_EXP = (0, 5, 0, 10, 10, 10, 20, 20, 30, 30, 40, 50, 60, 70, 100, 105, 110, 120, 130, 150)
+FAM_BEAT = (0, 0, 10, 10, 10, 20, 20, 30, 30, 30, 40, 50, 60, 70, 100, 105, 110, 120, 130, 150)
+# Miembros de la misma Fam que tienen que jugar en la sala para que cuente el nivel (regla acordada).
+FAM_MIN_PLAYERS = 2
+# Columnas de bono de un accesorio (shop_catalog.BONUS_COLUMNS).
+ACC_EXP, ACC_BEAT, ACC_LOVE, ACC_FAM, ACC_VIP, ACC_SUPER = range(6)
+# Anillo y acompañante raros (ranuras 47 y 48, 0x7fe117): sus % van en el registro del 81 (53, 57 y 61).
+RARE_PARTS = ("Rare_1", "Rare_2")
 
 # Porcentajes y topes por defecto; se cambian en server.json o con LR_BONO_* (documentacion/BONOS.md).
 POWER_PERCENT = 100
@@ -45,6 +69,14 @@ class BonusStore:
     couple_exp = staticmethod(lambda song_exp: 0)
     # Bono del horario en este momento (servidor/juego/bonus_schedule.py), o None.
     event = staticmethod(lambda: None)
+    # Los pone el servidor: SN de los accesorios puestos, (id, nivel) de la Fam de una cuenta y joya de su pareja.
+    worn = staticmethod(lambda account: ())
+    fam = staticmethod(lambda account: None)
+    jewel = staticmethod(lambda account: 0)
+    # Lo pone el servidor: (uid, SN, paso, EXP, comida hasta) de la mascota puesta, o None (pets.worn_pet).
+    pet = staticmethod(lambda account: None)
+    # Catalogo con las columnas de bono de los accesorios; None = el de la tienda (shop_catalog.catalog).
+    items = None
 
     def __init__(self, characters, power_percent=POWER_PERCENT, exp_cap=EXP_CAP, beat_cap=BEAT_CAP):
         self.characters = characters
@@ -53,6 +85,43 @@ class BonusStore:
         # Cuenta -> uids de dobladores agotados. El inventario se pone al día al volver de los resultados.
         self.changed = {}
         self._fix_single_units()
+
+    def accessory_bonus(self, account):
+        """Columnas de bono de los accesorios puestos, sumadas: ([EXP, Beat, Amor, Fam, sala VIP, superpoder] de todos,
+        lo mismo solo de los raros), en %. El cliente guarda un SN por ranura (0x543f15) y suma las ranuras distintas.
+        Salen del catalogo (shop_catalog.BONUS_COLUMNS); con un catalogo anterior a la version 8, todo a 0."""
+        from servidor.juego.shop_catalog import catalog, key
+        items = (self.items or catalog)()
+        total, rare = [0] * 6, [0] * 6
+        # Uno por ranura, el ultimo: asi lo dibuja el cliente aunque llegue una lista con dos mascotas.
+        slots = {}
+        for sn in self.worn(account):
+            item = items.get(key(7, sn), {})
+            slots[item.get("part") or ("sn", sn)] = item
+        for item in slots.values():
+            for column, value in enumerate(item.get("bonuses", ())[:6]):
+                total[column] += value
+                if item.get("part") in RARE_PARTS:
+                    rare[column] += value
+        return total, rare
+
+    def pet_bonus(self, account, now=None):
+        """Mascota evolutiva puesta: dict(uid, sn, step, exp, fed, bonuses=[EXP, Beat, Amor, Fam] en %), o None.
+        Los % son los de su fila (SN, paso) de pet_evolution_info, los mismos que enseña el cliente en los resultados
+        (0x7189b9); en itemtable_acc valen 0, asi que accessory_bonus no los cuenta. fed: tiene comida (si no, da el
+        bono pero no crece: regla propia)."""
+        from servidor.juego.pets import clamp_step, evolution
+        from servidor.juego.shop_catalog import catalog
+        found = self.pet(account)
+        if not found:
+            return None
+        uid, sn, step, exp, food_until = found
+        rows = evolution(sn, (self.items or catalog)())
+        if rows is None:
+            return None
+        step = clamp_step(step)
+        now = time.time() if now is None else now
+        return dict(uid=uid, sn=sn, step=step, exp=exp, fed=food_until > now, bonuses=list(rows[step - 1][:4]))
 
     def _fix_single_units(self):
         """Una sola vez: antes cada doblador se guardaba como 1 unidad y ahora la cantidad son canciones. Los

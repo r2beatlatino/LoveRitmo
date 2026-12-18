@@ -252,6 +252,15 @@ class RoomSession:
         # Exp de la cancion sin bonos y Exp de pareja del superpoder, por puesto (las usa couple_results).
         self.base_exp = {}
         self.couple_power = {}
+        self.power_love = 0
+        # Bonos de sala, accesorios, Fam y joya de la ultima cancion, por puesto (team_bonuses); la Exp de pareja y los
+        # puntos de Fam que ganaron (los guardan couple_results y fam_results) y el 81 de cada uno (result_for).
+        self.team = {}
+        self.couple_gain = {}
+        self.fam_points = {}
+        self.header_extra = {}
+        # EXP que gana la mascota evolutiva puesta, por cuenta: (uid, EXP). Va en 74 del 81 y la guarda pets.save_song_exp.
+        self.pet_exp = {}
         # Dobladores y superpoderes (servidor/juego/bonuses.py); None = sin bonos por objeto.
         self.bonuses = None
         # SN del superpoder encendido en la sala (0 = ninguno) y si ya se gasto en la ultima cancion.
@@ -556,13 +565,15 @@ class RoomSession:
         self.base_exp = {slot: exp for slot, (exp, _) in base.items()}
         power = self.song_power(header)
         event_flags = result_fields(header, self.song_event) if any(self.base_exp.values()) else 0
+        self.team_bonuses(power)
         players = bytearray()
         for slot, human in sorted(self.humans.items()):
             player = bytearray(78)
             player[0] = slot
             struct.pack_into("<I", player, 1, self.scores[slot])
             if self.played_s >= MIN_REWARD_S:
-                (experience, beat), (power_exp, power_beat) = self.with_bonuses(human["account"], base[slot], power)
+                team = self.team.get(slot, {})
+                (experience, beat), (power_exp, power_beat) = self.with_bonuses(human["account"], base[slot], power, team)
                 if self.mode in BONUS_BEAT_MODES and self.pair_beat.get(slot):
                     # Beat de los tiempos de Beat: el cliente lo suma a su saldo con el resto del 81.
                     beat = min(FIELD_MAX, beat + self.pair_beat[slot])
@@ -574,6 +585,7 @@ class RoomSession:
                 struct.pack_into("<hh", player, 5, min(FIELD_MAX, experience - power_exp + card_exp), beat)
                 struct.pack_into("<I", player, 21, event_flags if any(base[slot]) else 0)
                 struct.pack_into("<III", player, 25, power_beat, power_exp, self.couple_power.get(slot, 0))
+                self.team_fields(slot, player)
             players.extend(player)
         for slot, score in self.bot_scores.items():
             record = bytearray(78)
@@ -597,10 +609,11 @@ class RoomSession:
         """Superpoder de la sala para esta cancion: (% Exp, % Beat). Se gasta si la cancion da premio; si no, sigue
         encendido. Escribe su SN en la cabecera del 81 (u32 en 12: sin el, el cliente no enseña el panel)."""
         from servidor.juego.bonuses import SUPERPOWERS, power_bonus
-        self.couple_power = {}
+        self.couple_power, self.power_love = {}, 0
         if self.bonuses is None or self.power_sn not in SUPERPOWERS or not any(self.base_exp.values()):
             return 0, 0
         experience, beat, love = power_bonus(SUPERPOWERS[self.power_sn], self.bonuses.power_percent)
+        self.power_love = love
         if love:
             slots = {human["account"]: slot for slot, human in self.humans.items()}
             for account, slot in slots.items():
@@ -612,15 +625,109 @@ class RoomSession:
         self.power_sn, self.power_spent = 0, True
         return experience, beat
 
-    def with_bonuses(self, account, base, power):
-        """((Exp, Beat) con sus bonos, (Exp, Beat) que pone el superpoder). Gasta una cancion de cada doblador."""
+    def team_bonuses(self, power=(0, 0)):
+        """Bonos de sala VIP, accesorios, nivel de Fam y joya de cada puesto para esta cancion (documentacion/BONOS.md).
+        power: % de EXP y Beat del superpoder de la sala. Deja en self.team (por puesto) los % y lo que va al 81, y en
+        couple_gain y fam_points (por cuenta) lo que ganan la pareja y la Fam. Sin premio no hay bonos."""
+        from collections import Counter
+        from servidor.juego.bonuses import (ACC_BEAT, ACC_EXP, ACC_FAM, ACC_LOVE, ACC_SUPER, ACC_VIP, COUPLE_JEWELS,
+                                            FAM_BEAT, FAM_EXP, FAM_MIN_PLAYERS, VIP_ROOMS)
+        from servidor.juego.fam import SONG_POINTS
+        from servidor.juego.rewards import FIELD_MAX
+        from servidor.juego.pets import song_exp_gain
+        self.team, self.couple_gain, self.fam_points, self.header_extra, self.pet_exp = {}, {}, {}, {}, {}
+        if self.bonuses is None or not any(self.base_exp.values()):
+            return
+        store = self.bonuses
+        slots = {human["account"]: slot for slot, human in self.humans.items()}
+        # El cliente enseña el bono de la sala a todos, sin mirar quien es el dueño (0x717441).
+        room = VIP_ROOMS.get(self.theme_id)
+        fams = {slot: store.fam(account) for account, slot in slots.items()}
+        together = Counter(found[0] for found in fams.values() if found)
+        for account, slot in slots.items():
+            worn, rare = store.accessory_bonus(account)
+            partner = slots.get(store.partner(account))
+            fam = fams[slot]
+            fam_ok = fam is not None and together[fam[0]] >= FAM_MIN_PLAYERS
+            level = min(max(fam[1], 1), len(FAM_EXP)) - 1 if fam_ok else None
+            # «Sala VIP +%» solo dentro de una sala VIP y «Superpoder +%» solo con un superpoder que suba EXP o Beat
+            # (0x718035, 0x718043): con el de pareja (351) no se pagaria, asi que tampoco se enseña.
+            vip = worn[ACC_VIP] if room else 0
+            extra = worn[ACC_SUPER] if any(power) else 0
+            jewel = store.jewel(account) if partner is not None else 0
+            # Mascota evolutiva: sus % (SN y paso) cuentan como los de un accesorio. Crece con la EXP base de la cancion
+            # si tiene comida; sin comida el bono sigue y el 74 va a 0 (regla propia).
+            pet = store.pet_bonus(account)
+            pet_exp, pet_love, pet_fam = 0, 0, 0
+            if pet is not None:
+                pet_exp = song_exp_gain(pet["exp"], self.base_exp.get(slot, 0)) if pet["fed"] else 0
+                pet_love, pet_fam = pet["bonuses"][2], pet["bonuses"][3]
+                self.pet_exp[account] = (pet["uid"], pet_exp)
+            exp = worn[ACC_EXP] + (room[0] + vip if room else 0) + (FAM_EXP[level] if fam_ok else 0) + COUPLE_JEWELS.get(jewel, 0)
+            beat = worn[ACC_BEAT] + (room[1] + vip if room else 0) + (FAM_BEAT[level] if fam_ok else 0)
+            if pet is not None:
+                exp, beat = exp + pet["bonuses"][0], beat + pet["bonuses"][1]
+            love = worn[ACC_LOVE] + pet_love + (room[2] if room else 0)
+            self.team[slot] = dict(exp=exp, beat=beat, love=love, power=extra, partner=partner, jewel=jewel,
+                                   fam_ok=fam_ok, rare=rare if partner is not None else rare[:2] + [0] + rare[3:],
+                                   pet_exp=pet_exp)
+            if vip or extra:
+                self.header_extra[account] = (vip, extra)
+            # Puntos de Fam de la cancion: el % de Fam de los accesorios y la mascota solo vale con otro de la Fam en la sala.
+            self.fam_points[account] = SONG_POINTS * (100 + (worn[ACC_FAM] + pet_fam if fam_ok else 0)) // 100
+        accounts = {slot: account for account, slot in slots.items()}
+        for slot, team in self.team.items():
+            partner = team["partner"]
+            if partner is None or accounts[slot] in self.couple_gain:
+                continue
+            # Exp de pareja: la de jugar juntos con el Amor de la sala (una vez), el de los accesorios de los dos y el
+            # del superpoder de pareja, todo dentro del tope de EXP. Lo que se guarda es lo que enseña el 81 (i16).
+            love = min(team["love"] + self.team[partner]["love"] - (room[2] if room else 0) + self.power_love,
+                       store.exp_cap)
+            amount = store.couple_exp(self.base_exp.get(slot, 0) + self.base_exp.get(partner, 0)) * (100 + love) // 100
+            for member in (slot, partner):
+                self.couple_gain[accounts[member]] = min(FIELD_MAX, amount)
+
+    def team_fields(self, slot, player):
+        """Campos del registro del 81 con los bonos de team_bonuses: joya y Exp de pareja (11 y 13), puntos de Fam
+        (17), % de los accesorios raros (53, 57 y 61) y EXP de la mascota evolutiva (74: el cliente la suma a la suya y
+        enseña el panel GrowPetExp si no es 0, 0x8606cb y 0x718920). Lo demas el cliente lo calcula con lo que lleva puesto."""
+        team = self.team.get(slot)
+        if team is None:
+            return
+        if team["partner"] is not None and team["jewel"]:
+            # Con el 13 sale el panel de la joya (0x717710); el cliente busca el SN en su tabla (0x734e59).
+            struct.pack_into("<hI", player, 11, self.couple_gain.get(self.reward_accounts[slot], 0), team["jewel"])
+        if team["fam_ok"]:
+            # Con el 17 sale el panel de Fam y su nivel (0x7356c2): a 0 si no hay otro de la misma Fam.
+            struct.pack_into("<I", player, 17, self.fam_points.get(self.reward_accounts[slot], 0))
+        struct.pack_into("<III", player, 53, *team["rare"][:3])
+        struct.pack_into("<I", player, 74, team.get("pet_exp", 0))
+
+    def result_for(self, account):
+        """El 81 de una cuenta: la cabecera lleva el «Sala VIP +%» y el «Superpoder +%» de sus accesorios (16 y 20).
+        Va por cuenta: quien se siente en el puesto de otro durante los resultados no recibe la de aquel."""
+        result = self.final_result
+        extra = self.header_extra.get(account)
+        if result is None or extra is None:
+            return result
+        result = bytearray(result)
+        struct.pack_into("<II", result, 16, *extra)
+        return bytes(result)
+
+    def with_bonuses(self, account, base, power, team=None):
+        """((Exp, Beat) con sus bonos, (Exp, Beat) que pone el superpoder). Gasta una cancion de cada doblador.
+        team: los % de sala, accesorios, Fam y joya de este jugador (team_bonuses), que se suman a los del horario."""
         from servidor.juego.bonuses import boost
         from servidor.juego.rewards import FIELD_MAX
         if self.bonuses is None or not any(base):
             return base, (0, 0)
+        team = team or {}
         caps = self.bonuses.exp_cap, self.bonuses.beat_cap
         doubles = self.bonuses.spend_doublers(account)
         event = (self.song_event["exp"], self.song_event["beat"]) if self.song_event else (0, 0)
+        event = (event[0] + team.get("exp", 0), event[1] + team.get("beat", 0))
+        power = tuple(percent + team.get("power", 0) if percent else 0 for percent in power)
         totals = tuple(min(FIELD_MAX, boost(amount, extra + percent, cap, double))
                        for amount, extra, percent, cap, double in zip(base, event, power, caps, doubles))
         plain = tuple(min(FIELD_MAX, boost(*values)) for values in zip(base, event, caps, doubles))
