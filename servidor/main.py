@@ -897,6 +897,14 @@ class LabServer:
             packets = self.mail.take(account, body)
             for packet in packets:
                 await send(*packet)
+            if packets and packets[0][0] == mail.SC_SEND_PRESENTITEM and len(packets[0][1]) >= 10:
+                res, item_kind = packets[0][1][0], packets[0][1][1]
+                if res == mail.TAKEN and item_kind == 7:
+                    uid, sn = struct.unpack_from("<II", packets[0][1], 2)
+                    from servidor.juego import pets
+                    if pets.is_pet_sn(sn, self.item_prices):
+                        pets.register_pet(self.characters, account, uid, sn, items=self.item_prices)
+                        await send(*pets.encode_pet_list(self.characters, account))
             event("mail_item_taken", result=packets[0][1][0])
         # 137 (deseo ya regalado) no espera respuesta.
 
@@ -1235,10 +1243,13 @@ class LabServer:
             name = (creation[:20] if creation is not None else b"Jugador").split(b"\0", 1)[0][:19] or b"Jugador"
             titles, keep_title = self.characters.titles(account) if creation is not None else ((0, 0, 0), 0)
             look = current_look(self.characters, account) if creation is not None else Look(complete_outfit([0] * 5))
-            return Seat(account, 0, send, name, look.parts,
+            seat = Seat(account, 0, send, name, look.parts,
                         self.characters.level(account), max(1, self.characters.profile(account)["experience"]),
                         fam=self.fams.tag(account), titles=titles, keep_title=keep_title,
                         whole_set=look.whole_set, accessories=look.accessories)
+            if creation is not None:
+                seat.wear(self.characters)
+            return seat
 
         async def leave_room():
             nonlocal room, seat, in_room
@@ -1456,8 +1467,14 @@ class LabServer:
                     await send(143, encode_tutorial_list(completed))
                 elif identifier == CS_REQ_TUTORIAL and logged_in:
                     await send(SC_SEND_TUTORIAL, self.tutorials.complete(body, account))
-                elif identifier == 288 and logged_in and len(body) == 5 and body[0] == 1:
-                    await send(289, body + b"\0")
+                elif identifier == 288 and logged_in:
+                    from servidor.juego import pets
+                    replies, room_packets = pets.handle_packet(self.characters, body, account, room=room, seat=seat)
+                    for packet in replies:
+                        await send(*packet)
+                    if room is not None and room_packets:
+                        await room.deliver(room.present(), room_packets)
+                    event("generic_pet", sub=body[0] if body else None, replies=len(replies))
                 elif identifier == 253 and logged_in and body == b"\1\0":
                     await send(254, struct.pack("<HII", 1, 0, 0))
                 elif identifier == rings.CS_REQ_COUPLEINFO and logged_in:
@@ -1644,9 +1661,15 @@ class LabServer:
                         event("minishop_equip", ok=saved, **detail)
                         if saved:
                             if seat is not None:
+                                prev_pet = seat.pet
                                 seat.wear(self.characters)
-                                room.look_changed(seat)
+                                change = room.look_changed(seat)
                                 await room.deliver(room.members(), [room.shop_look_packet(seat)])
+                                if seat.pet != prev_pet:
+                                    await room.deliver(room.present(), [change])
+                                    if seat.pet[0]:
+                                        from servidor.juego import pets
+                                        await send(*pets.encode_pet_list(self.characters, account))
                         elif seat is not None and body[40] <= 52 and len(body) == 41 + body[40] * 4 and struct.unpack_from("<I", body, 8)[0] == account:
                             await room.deliver(room.members(), [room.shop_look_packet(seat)])
                     else:
@@ -1738,21 +1761,23 @@ class LabServer:
                     event("equip_composition", ok=saved, **detail)
                     await send(SC_CHANGE_EQUIPCOMPOSITION, encode_equip_composition_result(saved))
                     if saved and room is not None and seat is not None:
-                        # Los demas de la sala ven la ropa nueva (83) y los 34 siguientes la llevan. Quien aun no
-                        # volvio de una cancion la recibe al volver (Room.settle).
+                        # Incluye al propio jugador para refrescar mascota/accesorios (83 -> 0x00544b77) en sala.
                         try:
                             seat.wear(self.characters)
                             change = room.look_changed(seat)
                         except (OSError, ValueError, KeyError) as error:
                             event("change_equip_skipped", detail=str(error))
                         else:
-                            await room.deliver([s for s in room.present() if s is not seat], [change])
+                            await room.deliver(room.present(), [change])
                             # El 83 redibuja la ropa pero NO los accesorios: se guardaban bien y solo
                             # aparecian al volver a entrar en la sala. El 2010 sel 3 (shop_look_packet) si
                             # los dibuja, y es el mismo que ya se manda al cerrar el vestidor sin guardar,
                             # asi que el cliente lo sabe recibir. Va a la sala entera, el que se cambio
                             # incluido: su cliente tampoco redibuja su propio personaje.
                             await room.deliver(room.present(), [room.shop_look_packet(seat)])
+                            if seat.pet[0]:
+                                from servidor.juego import pets
+                                await send(*pets.encode_pet_list(self.characters, account))
                     elif saved:
                         # En el vestibulo el cliente tambien redibuja con el 83: su receptor (0x517b07) esta
                         # registrado en 0x517eca, igual que el de la sala lo esta en 0x54610c. Sin esto la ropa se
@@ -1847,6 +1872,11 @@ class LabServer:
                     await send(shop.SC_ITEM_BUY, reply)
                     if detail.get('coupon_reply'):
                         await send(shop.SC_ITEM_BUY, detail['coupon_reply'])
+                    if detail.get('result') == 'comprado' and detail.get('item_type') == 7:
+                        from servidor.juego import pets
+                        if pets.is_pet_sn(detail.get('item_sn'), self.item_prices):
+                            pets.sync_owned_pets(self.characters, account)
+                            await send(*pets.encode_pet_list(self.characters, account))
                 elif identifier == shop.CS_ITEM_BUY and logged_in and len(body) == shop.ITEM_BUY_REQUEST_SIZE and body[1] in (shop.COUPLE_ITEM, shop.FAM_ITEM):
                     handler = self.couple_item_buy if body[1] == shop.COUPLE_ITEM else self.fam_item_buy
                     reply, detail = handler(account, body)
@@ -1856,6 +1886,11 @@ class LabServer:
                     await send(shop.SC_ITEM_BUY, reply)
                     if detail.get('coupon_reply'):
                         await send(shop.SC_ITEM_BUY, detail['coupon_reply'])
+                    if detail.get('result') == 'comprado' and detail.get('item_type') == 7:
+                        from servidor.juego import pets
+                        if pets.is_pet_sn(detail.get('item_sn'), self.item_prices):
+                            pets.sync_owned_pets(self.characters, account)
+                            await send(*pets.encode_pet_list(self.characters, account))
                 elif identifier == shop.CS_ITEM_BUY and logged_in:
                     starter_uids = {uid for uid, _ in body_starter_items(self.characters, account)}
                     reply, detail = shop.buy(self.characters, self.item_prices, body, account)
@@ -1879,6 +1914,11 @@ class LabServer:
                     await send(shop.SC_ITEM_BUY, reply)
                     if detail.get('coupon_reply'):
                         await send(shop.SC_ITEM_BUY, detail['coupon_reply'])
+                    if detail.get('result') == 'comprado' and detail.get('item_type') == 7:
+                        from servidor.juego import pets
+                        if pets.is_pet_sn(detail.get('item_sn'), self.item_prices):
+                            pets.sync_owned_pets(self.characters, account)
+                            await send(*pets.encode_pet_list(self.characters, account))
                 elif identifier == CS_REQ_QUICKMATCH and logged_in and body:
                     # Partida rapida de la Batalla Fam (servidor/juego/fam_quickmatch.py).
                     sub = body[0]

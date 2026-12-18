@@ -15,6 +15,8 @@ class CharacterStore:
         self.connection.execute("CREATE TABLE IF NOT EXISTS character_shop_items (uid INTEGER PRIMARY KEY, account INTEGER NOT NULL REFERENCES characters(account), item_type INTEGER NOT NULL, item_sn INTEGER NOT NULL, duration INTEGER NOT NULL, expires INTEGER NOT NULL, purchased INTEGER NOT NULL, price INTEGER NOT NULL, currency TEXT NOT NULL, quantity INTEGER NOT NULL)")
         self.connection.execute("CREATE TABLE IF NOT EXISTS character_equipment_extra (account INTEGER PRIMARY KEY, body_uid INTEGER NOT NULL, fullset_uid INTEGER NOT NULL, accessories BLOB NOT NULL)")
         self.connection.execute("CREATE TABLE IF NOT EXISTS character_titles (account INTEGER PRIMARY KEY REFERENCES characters(account), title1 INTEGER NOT NULL DEFAULT 0, title2 INTEGER NOT NULL DEFAULT 0, title3 INTEGER NOT NULL DEFAULT 0, keep_title INTEGER NOT NULL DEFAULT 0)")
+        from servidor.juego.pets import ensure_table
+        ensure_table(self.connection)
         self.connection.commit()
 
     PURCHASE_UID_BASE = 2000000

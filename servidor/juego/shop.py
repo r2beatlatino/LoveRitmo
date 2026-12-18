@@ -417,7 +417,7 @@ def buy(store,prices,body,account=1,now=None):
         return fail(*rejected.args)
     profile=store.profile(account)
     balances=tuple(profile[k] for k in ('beat','cash','bonus_cash','hearts','points'))
-    key64 = uid if kind == 8 else expires
+    key64 = uid if (kind == 8 or (kind == 7 and entry.get("part") == "Pet")) else expires
     detail = dict(request,granted_sn=granted_sn,quantity=total_qty,result='comprado',uid=uid,name=entry['name'],price=price,currency=field,avatar_class=entry['avatar_class'],expires=expires,balance=profile[field])
     if coupon_used is not None:
         detail['coupon_reply'] = encode_reply(

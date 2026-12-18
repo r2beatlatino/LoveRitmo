@@ -3843,9 +3843,11 @@ class ChangeEquipTests(unittest.TestCase):
         from servidor.comun import protocol
         with mock.patch("servidor.juego.avatar_inventory.avatar_body", lambda appearance: (2, 2)):
             body = protocol.encode_change_equip(7, b"Eva", [11, 12, 13, 14, 15])
+            body_pet = protocol.encode_change_equip(7, b"Eva", [11, 12, 13, 14, 15], pet=(1, 2, b"Draco"))
         self.assertEqual(len(body), 58)
         self.assertEqual(struct.unpack_from("<8I", body), (7, 2, 11, 12, 13, 14, 15, 0xFFFFFFFF))
-        self.assertEqual((body[37:40], body[57]), (b"Eva", 0))
+        self.assertEqual((body[37:40], body[57]), (b"\x00\x00\x00", 0))
+        self.assertEqual((struct.unpack_from("<IB", body_pet, 32), body_pet[37:42], body_pet[57]), ((1, 2), b"Draco", 0))
 
 
 class FamTests(unittest.TestCase):
@@ -4738,6 +4740,12 @@ def game_catalog():
     for gender, items in boxes._PET_SHEEP.items():
         for kind, sn, _ in items:
             add(kind, sn, gender=gender)
+    for egg_pool in boxes._PET_EGGS.values():
+        for gender, items in egg_pool.items():
+            for kind, sn in items:
+                add(kind, sn, gender=gender)
+    for egg_sn, egg_price in ((873, 125000), (976, 127000), (1054, 134000)):
+        add(8, egg_sn, currency="GMoney", prices=[egg_price] * 4)
     for items in boxes.FASHION_PACKAGES.values():
         wear("Form_01_Female", items)
     for steps in attendance.EVENT_REWARDS.values():
@@ -5138,7 +5146,7 @@ class XmasBoxTests(ServerTestCase):
         change83 = next(body for cmd, body in bob_packets if cmd == 83)
         self.assertEqual(struct.unpack_from("<I", change83, 28)[0], 608)
         self.assertEqual(change83[57], 2)
-        self.assertEqual(struct.unpack_from("<IQIQ", change83, 58), (110, 0, 3226, 0))   # SN y 8 bytes mas: 0x00544e32
+        self.assertEqual(struct.unpack_from("<IQIQ", change83, 58), (110, acc1_uid, 3226, acc2_uid))   # SN y u64 uid real: 0x00544e32
 
         # Al consultar Info personal (553 -> 554), deben venir el conjunto (362) y los 2 accesorios (366..375),
         # preservando la pose/fondo/piel del diario y el visible=1 al final (412 + 8).
@@ -5163,7 +5171,7 @@ class XmasBoxTests(ServerTestCase):
         alice_room34 = next(body for cmd, body in carla_packets if cmd == 34 and struct.unpack_from("<I", body, 0)[0] == self.alice)
         self.assertEqual(struct.unpack_from("<I", alice_room34, 129)[0], 608)
         self.assertEqual(alice_room34[164], 2)
-        self.assertEqual(struct.unpack_from("<IQIQ", alice_room34, 165), (110, 0, 3226, 0))   # 0x00543ec5
+        self.assertEqual(struct.unpack_from("<IQIQ", alice_room34, 165), (110, acc1_uid, 3226, acc2_uid))   # 0x00543ec5
 
         couple_row = dict(idx=1, a=self.alice, b=self.bob, deco=b"", title=0, level=1, exp=0, title_flag=0, married=0, wedding_date=0, created=1700000000, divorce_by=0, message=b"")
         app = self.server.characters.current_appearance(self.alice)
@@ -5442,8 +5450,8 @@ class XmasBoxTests(ServerTestCase):
             take_reply = next(body for cmd, body in take_pkts if cmd == 139)
             self.assertEqual(take_reply[0], mail.TAKEN, f"Fallo al cobrar premio de 8:{sn}")
 
-        # Cajas habilitadas en la tienda aunque la tabla base traiga SoldOut (762, 995..1000, 1288, 1326).
-        for sn in (762, 995, 996, 997, 998, 999, 1000, 1288, 1326):
+        # Cajas habilitadas en la tienda aunque la tabla base traiga SoldOut (762, 995..1000, 1288, 1326) y huevos (873, 976, 1054).
+        for sn in (762, 873, 976, 995, 996, 997, 998, 999, 1000, 1054, 1288, 1326):
             entry = cat[f"8:{sn}"]
             payment = 3 if entry["currency"] == "Cash" else 2
             await alice.send(104, shop.REQUEST.pack(payment, 8, sn, 1, 0, 0))
@@ -5453,6 +5461,15 @@ class XmasBoxTests(ServerTestCase):
             use_pkts = await drain_until(alice, lambda pkts: any(cmd == 185 for cmd, _ in pkts))
             use_reply = next(body for cmd, body in use_pkts if cmd == 185)
             self.assertEqual(struct.unpack_from("<IBB", use_reply, 0), (sn, 1, 1))
+            if sn in (873, 976, 1054):
+                rk, rsn, rdur = struct.unpack_from("<BIB", use_reply, 6)
+                self.assertEqual((rk, rdur), (7, 4))
+                self.assertIn((7, rsn), set(random_boxes._PET_EGGS[random_boxes.SHOP_BOX_KINDS[sn]]["Female"]))
+                egg_mail = next(body for cmd, body in use_pkts if cmd == mail.SC_MSN_MAIL)
+                egg_mid = struct.unpack_from("<Q", egg_mail, 0)[0]
+                await alice.send(138, struct.pack("<QI", egg_mid, 0))
+                take_egg = await drain_until(alice, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
+                self.assertEqual(next(b for c, b in take_egg if c == 139)[0], mail.TAKEN)
 
         # Cupones y cajas de cupones retirados de la venta y del catalogo de cajas.
         for retired_sn in (435, 460):
@@ -5479,6 +5496,15 @@ class XmasBoxTests(ServerTestCase):
             self.assertTrue(rk == 8 and 940 <= rsn <= 944)
             rk, rsn, rdur = random_boxes.roll_shop_box(1000, cat=cat, form="Form_01_Female", rng=rng)
             self.assertNotEqual(rk, shop.COUPON_ITEM)
+            rk, rsn, rdur = random_boxes.roll_shop_box(873, cat=cat, form="Form_00_Male", rng=rng)
+            self.assertIn((rk, rsn), random_boxes._PET_EGGS["unicorn_egg"]["Male"])
+            self.assertEqual(rdur, 4)
+            rk, rsn, rdur = random_boxes.roll_shop_box(976, cat=cat, form="Form_00_Male", rng=rng)
+            self.assertIn((rk, rsn), random_boxes._PET_EGGS["squirrel_egg"]["Male"])
+            self.assertEqual(rdur, 4)
+            rk, rsn, rdur = random_boxes.roll_shop_box(1054, cat=cat, form="Form_00_Male", rng=rng)
+            self.assertIn((rk, rsn), random_boxes._PET_EGGS["dragon_egg"]["Male"])
+            self.assertEqual(rdur, 4)
             rk, rsn, rdur = random_boxes.roll_shop_box(494, cat=cat, form="Form_01_Female", rng=rng)
             self.assertIn((rk, rsn), ((8, 244), (8, 245), (8, 246), (8, 351), (8, 255), (8, 257), (8, 259), (8, 352)))
             self.assertEqual(rdur, 1)
