@@ -202,6 +202,15 @@ class CoupleStore:
             (couple["idx"], int(self.clock()))).fetchall()
         return [(sn, sn, 4, 0) for sn in BASIC_ITEMS] + [tuple(row) for row in bought]
 
+    def jewel(self, account):
+        """SN de la joya que eligio la pareja (la cuarta decoracion); la basica si ya no la tienen, como en el diario
+        (encode_info), y 0 sin pareja."""
+        couple = self.couple_of(account)
+        if couple is None:
+            return 0
+        sn = struct.unpack("<4I", couple["deco"].ljust(16, b"\0")[:16])[3]
+        return sn if sn in {row[1] for row in self.inventory(account)} else DEFAULT_DECO[3]
+
     def buy_item(self, account, sn, duration, expires, pay):
         """Compra el objeto de pareja sn. pay() cobra dentro de la misma transaccion y devuelve True
         si alcanza. Devuelve (resultado, uid): 'comprado', 'sin_pareja', 'ya_lo_tienen' o 'saldo_insuficiente'."""

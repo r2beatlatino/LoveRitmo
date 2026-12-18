@@ -3980,11 +3980,11 @@ class FamTests(unittest.TestCase):
         self.assertEqual(self.send(1, 470, b"\x18"), [(None, 471, bytes((0x18, 1)) + struct.pack("<I20s6I", 1, b"Rivales", monday.year, monday.month,
                                                                                             monday.day, end.year, end.month, end.day))])
         self.now -= 7 * 86400
-        # Ranking: Fam por puntos (Alicia 1000 + 5) y guerra (solo Fam con guerras).
+        # Ranking: Fam por puntos (Alicia 1000 + 15 por perder la guerra) y guerra (solo Fam con guerras).
         rankings = ranking.Rankings(self.store)
         [(_, fams)] = rankings.top(bytes((3,)))
         self.assertEqual((fams[:2], len(fams), fams[10:20], struct.unpack_from("<I", fams, 30)[0], fams[34:40]), (bytes((3, 2)), 2 + 2 * 69, b"Bailarines", 7, b"Alicia"))
-        self.assertEqual(struct.unpack_from("<II", fams, 2 + 57), (1005, 1))
+        self.assertEqual(struct.unpack_from("<II", fams, 2 + 57), (1015, 1))
         [(_, wars)] = rankings.top(bytes((6,)))
         self.assertEqual((wars[:2], len(wars), wars[10:17], struct.unpack_from("<I", wars, 2 + 57)[0]), (bytes((6, 2)), 2 + 2 * 81, b"Rivales", 3))
         self.assertEqual(rankings.find(bytes((3,)) + b"rivales".ljust(20, b"\0"))[0][1][:3], bytes((3, 0, 1)))

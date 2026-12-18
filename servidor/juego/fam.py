@@ -70,9 +70,10 @@ DEFAULT_RANKS = [b"", b"Lider", b"Sublider", b"Veterano", b"Activo", b"Miembro"]
 STORIES = json.loads(Path(__file__).with_name("fam_story.json").read_text(encoding="utf-8"))["stories"]
 CS_STORY, SC_STORY = 2083, 2084
 SUB_STORY_STATE = 0x12
-# Guerra de Fam (Batalla Fam, modo 22): resultado 1 gana, 2 empata, 3 pierde. Puntos: regla propia.
+# Guerra de Fam (Batalla Fam, modo 22): resultado 1 gana, 2 empata, 3 pierde. Puntos: los que enseña el cliente al
+# terminar (0x717b01, 0x717b6b y 0x717bdb).
 WAR_WIN, WAR_DRAW, WAR_LOSS = 1, 2, 3
-WAR_POINTS = {WAR_WIN: 30, WAR_DRAW: 10, WAR_LOSS: 5}
+WAR_POINTS = {WAR_WIN: 50, WAR_DRAW: 20, WAR_LOSS: 15}
 WAR_HISTORY = 30
 # Historial de ganadores de la Batalla Fam (470/0x18, imagen fambattle_winner_info_list y
 # "%d.%d.%d ~ %d.%d.%d" en 0x0068bda4): una temporada por semana, de lunes a domingo; gana la Fam con

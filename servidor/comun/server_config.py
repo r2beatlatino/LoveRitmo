@@ -82,6 +82,8 @@ DEFAULTS = {
     "power_percent": 100,
     "exp_bonus_cap": 300,
     "beat_bonus_cap": 150,
+    # Beat que cuesta el objeto 754 «Evolucion de mascota» (servidor/juego/shop.py, PET_EVOLUTION_PRICE).
+    "pet_evolution_price": 120000,
     # Aumento de la puntuacion (servidor/juego/scoring.py, documentacion/SERVIDOR.md, «Puntuación»), en % (100 = sin cambio). La
     # Exp, el Beat y el daño al jefe salen siempre de los puntos sin aumentar.
     "score_percent": 150,               # todos los modos
@@ -92,6 +94,12 @@ DEFAULTS = {
     "score_judge_points": [0, 0, 0, 0, 0],  # puntos extra por frase: WOW, BIEN, NORMAL, MAL y UY
     # Diagnostico temporal: 1 = un resumen de cada partida en el registro (servidor/comun/diagnostico.py).
     "match_diagnostics": 0,
+    # Tiempo conectado (barra de tiempo del lobby, servidor/juego/tiempo_conectado.py): 1 = encendido, segundos de cada uno
+    # de los 5 niveles, Beat por nivel alcanzado (llega por correo al cobrar) y regalos por dia.
+    "connected_time": 1,
+    "connected_time_level_s": 1200,
+    "connected_time_beat": 100,
+    "connected_time_gifts": 5,
 }
 
 # Variable de entorno -> (opcion, tipo). LR_CLAVE_PUBLICA gana a R2_CUENTAS_CLAVE_PUBLICA (el
@@ -132,6 +140,11 @@ ENVIRONMENT = (
     ("LR_PUNTOS_BONO", "score_bonus_percent", int),
     ("LR_PUNTOS_JUICIO", "score_judge_points", list),
     ("LR_DIAGNOSTICO", "match_diagnostics", int),
+    ("LR_PRECIO_EVOLUCION", "pet_evolution_price", int),
+    ("LR_TIEMPO_CONECTADO", "connected_time", int),
+    ("LR_TIEMPO_NIVEL_S", "connected_time_level_s", int),
+    ("LR_TIEMPO_BEAT", "connected_time_beat", int),
+    ("LR_TIEMPO_REGALOS", "connected_time_gifts", int),
 )
 ENVIRONMENTS = ("", "prod", "prueba")
 # Audiencia del pase (aud) cuando no se elige con LR_PASE_JUEGO o enenos_game.
@@ -290,6 +303,11 @@ def validate(raw, environ=None):
     _integer(config["power_percent"], "power_percent (LR_BONO_SUPERPODER)", 0, 1000)
     _integer(config["exp_bonus_cap"], "exp_bonus_cap (LR_BONO_TOPE_EXP)", 0, 1000)
     _integer(config["beat_bonus_cap"], "beat_bonus_cap (LR_BONO_TOPE_BEAT)", 0, 1000)
+    _integer(config["pet_evolution_price"], "pet_evolution_price (LR_PRECIO_EVOLUCION)", 1, 2000000000)
+    _integer(config["connected_time"], "connected_time (LR_TIEMPO_CONECTADO)", 0, 1)
+    _integer(config["connected_time_level_s"], "connected_time_level_s (LR_TIEMPO_NIVEL_S)", 60, 86400)
+    _integer(config["connected_time_beat"], "connected_time_beat (LR_TIEMPO_BEAT)", 0, 100000)
+    _integer(config["connected_time_gifts"], "connected_time_gifts (LR_TIEMPO_REGALOS)", 1, 100)
     from servidor.juego import scoring
     points = scoring.from_config(config)
     config["score_mode_percent"], config["score_judge_points"] = points.mode_percent, points.judge_points

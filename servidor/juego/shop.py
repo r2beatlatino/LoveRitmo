@@ -21,6 +21,11 @@ COUPON_ITEM=15   # cupones de descuento (discountcuponiteminfo)
 DAYS={1:1,2:7,3:30,4:0}
 BOX_CASH_PRICES = {}
 RETIRED_GENERAL_SNS = frozenset((435, 460))
+# «Evolucion de mascota» (general, eRelavieType PetEvolution 0x12, 0x0069dc92): la ventana de evolucion la exige y el
+# servidor gasta una al evolucionar (servidor/juego/pets.py). En la tabla es Cash y SoldOut: aqui se vende solo por Beat,
+# a este precio (regla propia; check(..., evolution_price=) o cambiando la constante).
+PET_EVOLUTION_SN = 754
+PET_EVOLUTION_PRICE = 120000
 # Sin Cash (documentacion/SIN_CASH.md): Love Bit es gratis y no se vende Cash. El parche del cliente
 # (cliente/sin_cash.py) muestra los objetos de Cash de ropa, accesorios, generales y conjuntos en Beat, a
 # CASH_A_BEAT Beats por Cash, y manda pago 2. Aca se cobra lo mismo. Un cliente sin el parche sigue mandando
@@ -350,9 +355,9 @@ def _resolve_coupon(store, prices, request, entry, field, base_price, account, n
     return max(0, base_price * (100 - rate) // 100), dict(uid=coupon_uid, sn=c_sn, duration=c_dur, expires=c_exp, quantity=c_qty), None
 
 
-def check(store,prices,request,account=1,now=None):
+def check(store,prices,request,account=1,now=None,evolution_price=None):
     """Comprobaciones de compra (tambien para regalar: account es quien recibe). Devuelve
-    (entrada, moneda, precio) o (None, motivo, codigo)."""
+    (entrada, moneda, precio) o (None, motivo, codigo). evolution_price: Beat del SN 754 (None = PET_EVOLUTION_PRICE)."""
     def fail(reason,code=NOBUY):return None,reason,code
     if store.get(account) is None:return fail('sin_personaje')
     kind,sn,duration=(request[k] for k in ('item_type','item_sn','duration'))
@@ -360,14 +365,26 @@ def check(store,prices,request,account=1,now=None):
     if kind not in (1,7,8,9) or not entry:return fail('tipo_o_item_desconocido')
     from servidor.juego import random_boxes
     is_box = kind==8 and (random_boxes.is_shop_box(sn) or random_boxes.is_xmas_box(sn) or random_boxes.is_package_box(sn))
-    if (kind == 8 and sn in RETIRED_GENERAL_SNS) or not entry['sell'] or (entry['condition']=='SoldOut' and not is_box):return fail('no_en_venta')
+    evolution = kind==8 and sn==PET_EVOLUTION_SN
+    if (kind == 8 and sn in RETIRED_GENERAL_SNS) or not entry['sell'] or (entry['condition']=='SoldOut' and not is_box and not evolution):return fail('no_en_venta')
     if duration not in (1,2,3,4):return fail('duracion_invalida')
+    # Una sola mascota evolutiva de cada SN: el cliente busca el bono por SN y usa la primera (FindEvo, R 0x8377bc;
+    # aviso PET_EVOLUTION_OVERLAP), y el servidor paga la que esta puesta.
+    if kind==7 and entry.get('evolution') and any(row[1]==sn for row in owned_items(store,7,account,now)):return fail('mascota_repetida')
     # Sin fecha, las opciones 2-4 darian el mismo objeto a mayor precio (la cantidad real que
     # representan no se conoce): solo se vende la primera.
     if entry['dates']=='NoneDateType' and duration!=1:return fail('duracion_invalida')
     # Solo las opciones que la tienda ofrece (strBuyDate): 'D' es solo indefinido y 'A|B|C' no lo tiene.
     if entry['dates']!='NoneDateType' and duration not in buy_durations(entry['dates']):return fail('duracion_invalida')
-    if request['payment'] == 5:
+    if evolution:
+        # Solo por Beat: el precio en Cash de la tabla no se acepta. Sin las filas de pet_evolution_info en el catalogo
+        # (version 8) ninguna mascota puede evolucionar: no se cobra por un objeto que no sirve.
+        if request['payment'] != 2:
+            return fail('moneda_incompatible')
+        if not any(item.get('evolution') for item in prices.values()):
+            return fail('sin_evolucion')
+        field, price = 'beat', PET_EVOLUTION_PRICE if evolution_price is None else evolution_price
+    elif request['payment'] == 5:
         star_prices = entry.get('star_prices') or ()
         if entry.get('heart') != 'Star' or len(star_prices) < duration:
             return fail('moneda_incompatible')
@@ -411,12 +428,12 @@ def new_uid(connection):
 class _BuyRejected(Exception):
     """Compra rechazada dentro de la transaccion de buy (motivo, codigo)."""
 
-def buy(store,prices,body,account=1,now=None):
+def buy(store,prices,body,account=1,now=None,evolution_price=None):
     now=int(time.time() if now is None else now)
     try:request=parse_request(body)
     except ValueError:return encode_reply(NOBUY),dict(result='solicitud_invalida')
     def fail(reason,code=NOBUY):return encode_reply(code),dict(request,result=reason)
-    entry,field,price=check(store,prices,request,account,now=now)
+    entry,field,price=check(store,prices,request,account,now=now,evolution_price=evolution_price)
     if entry is None:return fail(field,price)
     _, coupon_used, _ = _resolve_coupon(store, prices, request, entry, field, entry['prices'][request['duration'] - 1] if request['payment'] != 5 else price, account, now)
     kind,sn,duration=(request[k] for k in ('item_type','item_sn','duration'))

@@ -61,6 +61,25 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Con dos jugadores: el superpoder de uno sube el premio de los dos.
 - [ ] Al llegar la hora de un bono del horario sale el aviso grande. Una canción empezada en esa hora enseña el panel
   Golden Time o BONUS y el premio sube. Al terminar la hora sale el aviso de fin.
+- [ ] **Sala VIP:** al terminar sale su panel con los % del tema y el premio sube. Azotea (813), Disfruta la VIDA (1133)
+  y Escuela Zombie (1134) ya se pueden elegir como sala VIP.
+- [ ] **Accesorios con bono** (mascota, montura, anillo o acompañante raro): sale su panel y el premio sube. Con
+  «Sala VIP +%» o «Superpoder +%», el segundo panel raro sale solo dentro de una sala VIP o con un superpoder.
+- [ ] Ya se sabe que la pantalla no aplica los topes (+300 % / +150 %): el premio real sí los aplica.
+- [ ] **Mascota evolutiva** puesta ([BONOS.md](BONOS.md#mascotas-evolutivas)): al terminar sale el panel de su bono con los
+  % de su paso y el panel de EXP de la mascota con la EXP base de la canción; el diario la suma. Sin comida, el panel
+  del bono sale y el de EXP no.
+- [ ] **Comida de la mascota:** comer 1, 7 o 30 días cobra 24, 48 o 96 corazones y el saldo queda bien. El diario enseña
+  el tiempo de comida y el cumpleaños (la fecha de compra). Sin corazones, sale el aviso. Al acabarse la comida sale
+  el aviso y el globo.
+- [ ] **Evolucionar** (solo cuando la tienda enseñe a la venta la «Evolución de mascota», 754, por 120.000 Beat): con la
+  EXP del paso siguiente sale el globo; se gasta el objeto, sube el paso y cambia el modelo. Con otro jugador en la
+  sala, él ve el aviso de evolución y el modelo nuevo.
+- [ ] **Tiempo conectado** ([BONOS.md](BONOS.md#tiempo-conectado)): el botón de la barra de tiempo sale en el lobby al
+  terminar la carga y al volver de una sala, sin que el juego se cierre. La ventana enseña el nivel y los minutos que
+  faltan. A los 20 minutos, «try» sube de nivel y «present» cobra: salen sus avisos (mirar que el texto «Nivel…» se
+  vea bien) y llega un correo con 100 Beat por nivel, que se recoge. El sexto regalo del día dice que el evento ya
+  está completado.
 
 ### Tienda e inventario
 - [ ] **Duración de lo comprado:** comprar una prenda, un accesorio y un conjunto por 1 día y otro indefinido.
@@ -80,6 +99,7 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 
 ### Diario
 - [ ] **Horóscopo:** elegir sangre y signo. Gasta 1 corazón y sale el texto. Sin corazones, sale el aviso de error.
+- [ ] **Tiempo de conexión:** la ventana abre con el nivel 1 y no se cierra el juego.
 - [ ] **Ranking:**
   - Abre la ventana: deben salir los tres primeros de cada pestaña (nivel, popular, pareja y boda).
   - Cambia de página y de pestaña.
@@ -162,6 +182,8 @@ Hacen falta dos clientes, por ejemplo con Sandboxie.
 ### Parejas
 - [ ] **Diario de pareja:** la cara de la chica sale bien. Guardar el mensaje y las decoraciones.
 - [ ] **Nivel de amor:** jugar juntos en la misma sala y ver que sube a buen ritmo.
+- [ ] **Joya de pareja:** con una joya elegida en el diario y los dos en la sala, sale el panel de la joya con su % y la
+  EXP de pareja ganada, y el nivel de amor sube eso mismo. Si uno no está en la sala, no sale.
 - [ ] **Tienda de pareja** (General → Pareja):
   - Comprar una pose o un fondo; la ventana se cierra sin que el juego se cierre.
   - Lo tienen los dos y se puede poner en el diario.
@@ -196,6 +218,10 @@ Hacen falta dos clientes, por ejemplo con Sandboxie.
 - [ ] **Salir y expulsar**, y **disolver** cuando solo queda el líder.
 - [ ] **Cambiar líder, marca y nombre** con sus objetos de la tienda (SN 23, 707 y 709).
 - [ ] Al cambiar de canal, al otro le sale «Acaba de conectarse…» (puede salir en cada cambio de canal).
+- [ ] **Nivel de Fam en los resultados:** dos de la misma Fam en una sala: sale el panel de Fam con el % del nivel y
+  «+1 pt», y el premio sube. Con uno solo de la Fam, no sale.
+- [ ] **Bonus_Fam de los accesorios:** con un accesorio que lo tenga, mirar qué enseña el panel de Fam, para saber si
+  el juego lo cuenta como % o como puntos.
 
 ---
 
@@ -225,7 +251,7 @@ Hacen falta dos clientes, por ejemplo con Sandboxie.
 - [ ] **Batalla Fam** (22):
   - Pasa de ronda.
   - Todas las canciones del grupo deben estar en el catálogo; si no, ese jugador se queda esperando.
-  - **Guerra de Fam:** si cada equipo es de una Fam distinta, al terminar sale en el historial de guerras del Diario (ganada, empatada o perdida) y en el ranking de guerra.
+  - **Guerra de Fam:** si cada equipo es de una Fam distinta, al terminar sale en el historial de guerras del Diario (ganada, empatada o perdida) y en el ranking de guerra. Los puntos que enseña la pantalla (50, 20 o 15) son los que suma la Fam.
   - **Partida rápida** (2040, botón de «Mi Fam», dos Fam con dos jugadores conectados cada una): cada Fam se registra con «2 vs 2»; al registrarse la segunda, al líder de la primera le sale el aviso de 10 s y pasa solo al canal «Fam batalla 1» a crear la sala; a los demás, el aviso y entran en ella. Cada Fam queda en un equipo y al acabar cuenta como guerra de Fam.
     - Cancelar antes de emparejar: sale el aviso de cancelación a los de esa Fam.
     - Mientras está registrado, el dueño de otra sala no puede empezar la partida (lo bloquea el propio juego).
@@ -253,10 +279,14 @@ Estos valores no salen del juego; los decidimos nosotros:
 | Ayudas gratis en el jardín | 3 al día; después, 3 corazones |
 | Premio aleatorio del jardín | el valor de la tabla como porcentaje |
 | Popularidad en el ranking | número de amigos |
-| Experiencia de pareja por canción | 100 + 5 × la experiencia de canción de los dos |
+| Experiencia de pareja por canción | 100 + 5 × la experiencia de canción de los dos, más el % de Amor de la sala VIP y de los accesorios |
 | Puntos de Fam | +10 por asistencia al día y +1 por canción de cada miembro |
-| Guerra de Fam | 30 puntos de Fam si gana, 10 si empata y 5 si pierde |
+| Nivel de Fam en el premio | solo con 2 o más de la misma Fam en la sala |
 | Ranking de guerra | 3 por victoria y 1 por empate |
 | Objeto «Corazón» (8:37), sin número en el nombre | 50 corazones, por costar lo mismo que el «Corazón x50» |
 | Cajas de cupones «Random (Cupón de DC)» (8:435) y «Cofre al azar» (8:460) | Retiradas de la venta (`RETIRED_GENERAL_SNS` en `shop.py`) |
+| EXP de la mascota evolutiva por canción | la EXP base de la canción; sin comida da el bono pero no crece |
+| Comida de la mascota | 1, 7 o 30 días por 24, 48 o 96 corazones (los corazones son de la tabla) |
+| «Evolución de mascota» (8:754) | solo por Beat, 120.000 |
+| Tiempo conectado | 5 niveles de 20 min; 100 Beat por nivel al cobrar, por correo; 5 regalos al día |
 | Caja de la suerte | cada 4 a 10 min en la sala de espera, dura 60 s; 300 Beat, 3 corazones o 100 de EXP; la grande (10 %), 10 corazones |

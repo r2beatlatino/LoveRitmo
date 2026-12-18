@@ -1167,7 +1167,7 @@ class Room:
             # Un 80 repetido no vuelve a traer el 81: el cliente suma su Exp y su Beat cada vez que lo recibe (0x008607bb).
             if seat.account not in self.result_sent:
                 self.result_sent.add(seat.account)
-                await self.deliver([seat], [(81, self.session.final_result)])
+                await self.deliver([seat], [(81, self.session.result_for(seat.account))])
             return
         if not self.session.started:
             return
@@ -1187,7 +1187,9 @@ class Room:
         self.reset_start()
         self.event("room_results", room_id=self.id, players=len(self.seats), song=self.session.song_id)
         extras = self._apply_title_award(self.session.result_extras)
-        await self.deliver(self.members(), extras + [(81, result)])
+        # Cada jugador con su 81: la cabecera lleva los % de sus accesorios (RoomSession.result_for).
+        for seat in self.members():
+            await self.deliver([seat], extras + [(81, self.session.result_for(seat.account))])
         if self.trace is not None:
             self.trace.finish(self, "resultados")
         if self.on_change is not None:
