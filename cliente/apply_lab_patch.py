@@ -90,6 +90,22 @@ CLIENT_FIXES = (
      "cmp [esi+0x4d], 0; je 0x00432353 (mostrar Recibir); mov ecx, [esi+0x79]; call 0x0041b237; jmp 0x00432392"),
     (0x00434cde, "e85465feff8b4b79e8e4effcff", "e8dbe7feff8b4b79e8a7effcff",
      "RenewalMailBox::ctor: habilitar y mostrar boton Recibir al abrir en Regalo"),
+    # Cupones en Beat: tras validar el cupon con CouponMatchesItem (0x0081d639, que ya comprueba Price_Type
+    # en discountcuponinfo.slk como AllPrice), tienda, carrito y minitienda mantenian un cmp eax, 2 (Cash)
+    # que bloqueaba aplicar el descuento en articulos GMoney (Beat = 1). Quitar esa guarda permite usar
+    # cupones AllPrice en Beat igual que en Cash.
+    (0x004ddf74, "83f8020f8563010000", "90" * 9, "ShopBuy (1): permitir cupones validados sobre Beat (GMoney)"),
+    (0x004e41f5, "83f8020f8563010000", "90" * 9, "ShopBuy (2): permitir cupones validados sobre Beat (GMoney)"),
+    (0x004da5ec, "83f8027564", "90" * 5, "PurchaseAll (1): permitir descuento de cupon sobre Beat (GMoney)"),
+    (0x004da87b, "83f8027564", "90" * 5, "PurchaseAll (2): permitir descuento de cupon sobre Beat (GMoney)"),
+    (0x004e16f4, "83f8027564", "90" * 5, "PurchaseAll slot: calcular descuento de cupon en Beat (GMoney)"),
+    (0x005a5dae, "83f8027524", "90" * 5, "MiniShop calc: permitir descuento de cupon en Beat (GMoney)"),
+    (0x005a826a, "83f8020f851a010000", "90" * 9, "MiniShop aplicar: permitir cupones validados sobre Beat (GMoney)"),
+    # Jardin "Proceso" (completar ya con corazones): en el jardin propio, la UI mostraba el costo en corazones
+    # ("N unidades") pero ataba el boton al mensaje 0x0067a007 ("No se puede terminar") en lugar de 0x00679ef8,
+    # que comprueba tiempo restante y envia 2034 sub 8 (complete_now).
+    (0x0067bc76, "c745ec07a06700", "c745ecf89e6700",
+     "Jardin Proceso: enlazar 0x00679ef8 (2034 sub 8) en lugar de 0x0067a007 (No se puede terminar)"),
     # Cajas aleatorias (CUIPopup_RandBox): cuando el jugador tiene >= 2 cajas en [0xd5d968], mueve Abrir a x=402
     # y crea el boton amarillo 130x38 "ABRIR TODO" a x=535 (PNG integrado en memoria, sin nodo de texto encima).
     # Al pulsarlo envia 184 <IB sn, min(qty,10)> y cierra la ventana; al llegar 185 con res=2 muestra confirmacion.

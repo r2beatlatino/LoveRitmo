@@ -124,6 +124,13 @@ class IpEnReservaTests(unittest.TestCase):
         for (uno, fin), (otro, _) in zip(tramos, tramos[1:]):
             self.assertLessEqual(fin, otro, (hex(uno), hex(otro)))
 
+    def test_cupones_en_beats_y_jardin_completar_parcheados(self):
+        original, parcheado, _ = self.parchear("127.0.0.1")
+        self.assertIn(bytes.fromhex("088b01ff502883f8020f8563010000"), original)
+        self.assertIn(bytes.fromhex("088b01ff5028" + "90" * 9), parcheado)
+        self.assertIn(bytes.fromhex("c745ec07a06700"), original)
+        self.assertIn(bytes.fromhex("c745ecf89e6700"), parcheado)
+
     def test_cajas_boton_abrir_todo_parcheado(self):
         import struct
         import zlib
