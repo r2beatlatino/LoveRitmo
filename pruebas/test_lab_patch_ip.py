@@ -118,6 +118,51 @@ class IpEnReservaTests(unittest.TestCase):
                 self.assertEqual(vis - {"recibir"}, vis_antes - {"recibir"})
                 self.assertEqual("recibir" in vis_antes, pestana == recompensa)
 
+    def cartel_de_conexion(self, exe, nivel):
+        """Emula CPingState (0x0050e952) con el nivel de senal [0xd5c63a] y devuelve (icono, cartel): los campos que
+        quedan en +0x36 y +0x3a. Cada imagen es su propio desplazamiento (+0x3e Net01 .. +0x4e Net05, +0x52 netlow,
+        +0x56 nethigh); las dos llamadas a los controles solo vuelven."""
+        try:
+            import unicorn as u
+            from unicorn import x86_const as x
+        except ImportError:
+            self.skipTest("sin unicorn")
+        import pefile
+        uc = u.Uc(u.UC_ARCH_X86, u.UC_MODE_32)
+        pe = pefile.PE(data=exe, fast_load=True)
+        uc.mem_map(0x400000, (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFFF) & ~0xFFFF)
+        uc.mem_write(0x401000, exe[pe.get_offset_from_rva(0x1000):][:pe.sections[0].SizeOfRawData])
+        uc.mem_map(0x10000000, 0x10000)
+        estado, pila = 0x10001000, 0x10008000
+        for campo in range(0x3e, 0x5a, 4):
+            uc.mem_write(estado + campo, campo.to_bytes(4, "little"))
+        uc.mem_write(0x00d5c63a, bytes([nivel]))
+        vuelven = {0x004234fb: 0, 0x004059d6: 4}  # sin argumentos; un argumento (thiscall, ret 4)
+
+        def paso(uc, direccion, tamano, _):
+            if direccion in vuelven:
+                esp = uc.reg_read(x.UC_X86_REG_ESP)
+                uc.reg_write(x.UC_X86_REG_EIP, int.from_bytes(uc.mem_read(esp, 4), "little"))
+                uc.reg_write(x.UC_X86_REG_ESP, esp + 4 + vuelven[direccion])
+        uc.hook_add(u.UC_HOOK_CODE, paso)
+        fin = 0x0050e9ad  # ret 4
+        uc.mem_write(pila, (0xdead0000).to_bytes(4, "little") + bytes(4))
+        uc.reg_write(x.UC_X86_REG_ECX, estado)
+        uc.reg_write(x.UC_X86_REG_ESP, pila)
+        uc.emu_start(0x0050e952, fin, count=100)
+        leer = lambda campo: int.from_bytes(uc.mem_read(estado + campo, 4), "little")
+        return leer(0x36), leer(0x3a)
+
+    def test_cinco_barras_dicen_veloz(self):
+        original, parcheado, _ = self.parchear("127.0.0.1")
+        netlow, nethigh = 0x52, 0x56  # "... es lenta" / "... es veloz" en las imagenes en espanol
+        for nivel in range(1, 6):
+            icono = 0x3e + 4 * (nivel - 1)  # Net01 .. Net05
+            with self.subTest(nivel=nivel):
+                # el original pone "lenta" justo con la mejor senal (4 y 5)
+                self.assertEqual(self.cartel_de_conexion(original, nivel), (icono, netlow if nivel >= 4 else nethigh))
+                self.assertEqual(self.cartel_de_conexion(parcheado, nivel), (icono, nethigh if nivel >= 4 else netlow))
+
     def test_los_arreglos_no_se_pisan(self):
         from cliente.apply_lab_patch import CLIENT_FIXES
         tramos = sorted((direccion, direccion + len(despues) // 2) for direccion, _, despues, _ in CLIENT_FIXES)

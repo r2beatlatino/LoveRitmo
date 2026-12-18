@@ -113,6 +113,19 @@ memoria.
 - Parche (`cliente/pet_fix.py`): redirige las 12 llamadas sin guarda a los huecos `0x00ac78a1` / `0x00ac7861` que llaman a `0x008377bc` y, si devuelve `0`, entregan un struct estático de respaldo de 64 bytes en el relleno final de `.rdata` (`0x00caefc0`, `huecos.RESPALDO_MASCOTAS`, `+0x31=1`, `+0x3b=30d`). Ese relleno está vacío en el exe y ninguna instrucción del juego apunta ahí. La primera versión lo ponía en `0x00d58d30`, dentro de `.data`: el archivo trae ceros, pero ahí están el objeto de red (`0xd58d40`) y el asignador de memoria (`0xd58d5c`), que el juego llena al arrancar, así que el respaldo se pisaba. Además protege `OnRecv_SC_SEND_PETNAME` (`0x005dcc23` → huecos `0x00ac7721`/`0x00ac7761`) para exigir `kind == 7` antes de indexar `[0xd5c924]`, evitando el crash en `0x005dcc34`.
 - Servidor (`servidor/juego/pets.py`, `avatar_inventory.py`, `shop.py`, `mail.py`, `protocol.py`, `rooms.py`, `main.py`): persistencia en `character_pets`, primer `u64` (`item+0x25/+0x29`) igual a `uid` para mascotas en `15`, `105` y `139`, manejo real de `288/289` (`sub=1, 3, 6, 7, 10, 11`), empuje de `289 sub=1` al comprar/reclamar/equipar mascotas, UID real (`<IQ`) de accesorios y estado de mascota (`pet_flag`, `pet_step`, `pet_name`) en `34` y `83` (incluyendo al propio jugador en sala al guardar `109`).
 
+## Ícono de conexión: «lenta» con cinco barras (`0x0050e981`, `0x0050e99b`)
+- Qué hace el original (R 0x0050e952–0x0050e9ad, `CPingState`): según el nivel de señal `[0xd5c63a]` (1..5) elige el
+  dibujo (`+0x3e` Net01, una barra roja … `+0x4e` Net05, cinco verdes) y el cartel que sale al pasar el mouse: con 4 y
+  5 `+0x52` = `netlow_tooltip.png`, con 1 a 3 `+0x56` = `nethigh_tooltip.png` (cargados en R 0x0050ef6e y 0x0050efbd).
+  En las imágenes en español, `netlow` dice «La conexión al internet es lenta.» y `nethigh` «… es veloz.»: con la mejor
+  señal salía «lenta».
+- FF: el 749 → 750 (`NetComponent_CheckPing`, receptor 0x005ce542) fija el nivel. El servidor contesta referencia 0,
+  que da el nivel 5 (R 0x005ce460); con otra referencia la fórmula de 0x005ce436 solo da 1, 2 o 3, que son menos barras.
+  Ningún valor del 750 da cinco barras con «veloz»: el cruce está en el cliente.
+- Parche: se cruzan los dos punteros (`mov eax, [esi+0x52]` ↔ `[esi+0x56]`). Las imágenes no se tocan.
+- Estado: probado con el emulador para los cinco niveles (`pruebas/test_lab_patch_ip.py`) y visto en el juego el
+  2026-12-17: cinco barras y «veloz».
+
 ## Sin Cash (`cliente/sin_cash.py`)
 Los objetos de Cash pasan a Beat ×10 (×20 si dan bonos) y el botón de cargar Cash no hace nada. No está en `CLIENT_FIXES` porque lleva
 su propio bloque de código (en la cola de `.rsrc`, `0xda1d60`). Todo en [SIN_CASH.md](SIN_CASH.md).
