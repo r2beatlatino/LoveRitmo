@@ -118,7 +118,7 @@ Los SN salen de los desplazamientos 0x38/0x3c/0x50/0x64/0x54/0x118 ÷ 4 (R 0x41c
 ## 4. 562 CS_MSN_VISITUSER → 563 SC_MSN_VISITUSER ("ir donde está mi amigo")
 * `Net::Event::NetComponent_RequestMsnVisitUser` (0x5eb0b2, R). Lo usan los escenarios `NetScenario_From{Channel,Lobby,Market,WaitingRoom}ToSomeWhereByVisit` (RTTI 0xaff320/0xaff7a8/0xaffa04/0xaffe88).
 * Primero registra el receptor 563 de un solo uso (0x5eb0f7) y luego envía **`char[20]` nombre del amigo** (20 B, R 0x5eb127–0x5eb199).
-* Respuesta 563: `char[20] nombre | u16 canal | u8 indicador | u32 sala | char[20] nombre2` (51 B, R 0x5eaf8a–0x5eafe7).
+* Respuesta 563: `char[20] nombre | u16 canal | u8 indicador | u32 sala | char[20] nombre2` (47 B, R 0x5eaf8a–0x5eafe7).
   El cliente descarta los nombres y pasa `{u16, u8, u32}` al escenario (0x5eaff7–0x5eb010).
 * Escenario desde el vestíbulo (0x6029d8, R):
   * `canal == 0`: error (componente `+0x32`). Es "no conectado / no encontrado" (I).
@@ -127,6 +127,7 @@ Los SN salen de los desplazamientos 0x38/0x3c/0x50/0x64/0x54/0x118 ÷ 4 (R 0x41c
   * Si es otro canal: busca el canal por id (0x812ed3; si no existe, código 1) y comprueba nivel y estado (códigos 2, 5–9), luego cambia de canal.
 * **Solo al emisor.** Sin respuesta: el escenario se queda en "Entrando" (systemmsg 495, componente `+0x56`), es decir, **bloqueo probable** (I).
 * Mínimo: amigo desconectado → 563 con `canal = 0`. Conectado → su canal real; `sala` = número de su sala, o 303 si no está en una sala; `indicador` 0 (I).
+* **No es solo para amigos** (R): el mismo 562 lo mandan el botón de los anuncios (`CBtnCallback_ShoutPopupVisit`, en `CShoutUI::AddShoutPopup`) y el de «visitar» del menú de cualquier jugador (`CBtnCallback_Visit` de `CPopupUser`). El servidor responde a cualquiera conectado, salvo si te tiene bloqueado (corregido el 2026-12-17: antes exigía ser amigos y los anuncios decían «desconectado»).
 
 ## 5. 2081 CS_REQ_ITEM_NOTYFY_CAST → 2082 SC_ANS_ITEM_NOTIFY_CAST (objeto raro de una caja)
 * Se envía desde el receptor de **185 SC_SEND_USEITEM** (0x468dd8) en la rama de caja aleatoria (`0x468cde(sn)` verdadero, R 0x46948d).
