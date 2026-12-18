@@ -33,6 +33,21 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Desde las opciones, pasar a pantalla completa y volver a ventana.
 - [ ] En una PC de 1366×768, o con 1920×1080 y la escala de Windows al 150 %: el juego abre, en ventana y sin bordes.
 
+### Sin Cash ([SIN_CASH.md](SIN_CASH.md))
+- [ ] La tienda muestra en Beat la ropa, los accesorios, los conjuntos y los generales que antes eran de Cash, a 10 veces
+      el número. Comprar uno con Beat: se descuenta lo mismo que muestra.
+- [ ] Lo que da bonos sale a 20 veces: «Dobla tu EXP» permanente a 288 000, una mascota con bono (Michi Blanco) a
+      288 000, una sala VIP (Discoteca, permanente) a 134 400. Comprarlo descuenta eso.
+- [ ] Los objetos que tenían la banda «DESCUENTO» muestran un solo precio, en Beat, sin «antes → ahora».
+- [ ] VIP › «Sala de espera» lista las 22 salas en venta (con la cinta «Nuevo»), cada una con un solo precio.
+- [ ] El botón Tienda del lobby muestra solo la remera y «Tienda», sin la estrella «80 %»; al pasar el mouse se aclara
+      y al hacer clic baja un píxel.
+- [ ] Con 0 Cash se puede comprar; sin Beat suficiente sale el aviso de falta de Beat.
+- [ ] Vender uno de esos objetos: el cartel y el Beat que se suma coinciden (un cuarto del precio permanente).
+- [ ] Regalar uno desde la tienda y comprar un anillo de pareja: se cobran en Beat.
+- [ ] El botón «Cargar Cash» (tienda y jardín) no abre el navegador ni minimiza el juego.
+- [ ] La caja «Abrir todo» sigue funcionando (su código está junto al de sin Cash en el exe).
+
 ### Bonos ([BONOS.md](BONOS.md))
 - [ ] Comprar «Dobla tu EXP»: el inventario muestra 100 usos. Tras una canción de más de 30 s, la EXP sale doble y al
   volver a la sala quedan 99.
