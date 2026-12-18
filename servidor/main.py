@@ -36,6 +36,7 @@ from servidor.juego import scoring
 from servidor.juego.match_results import MatchResults
 from servidor.juego.lobby_replies import is_notice, lobby_reply
 from servidor.juego import attendance
+from servidor.juego import colecciones
 from servidor.juego import bonuses
 from servidor.juego.bonus_schedule import BonusSchedule
 from servidor.juego import manito
@@ -198,6 +199,8 @@ class LabServer:
         self.attendance = attendance.AttendanceStore(self.characters.connection, self.characters, mail=self.mail)
         # Tiempo conectado: la barra de tiempo del lobby (774/775, 2018/2019) con premio por correo.
         self.timegauge = tiempo_conectado.ConnectedTime.from_config(self.characters.connection, self.config, mail=self.mail)
+        # Diario > Coleccion (2022/2023): casillas, temas cobrados y vistos de cada personaje.
+        self.colecciones = colecciones.Colecciones(self.characters.connection, mail=self.mail, gender=self.gender_name)
         # Misiones diarias (294/295/297): las 5 del dia, sus avances y el premio al inventario.
         self.quests = misiones_diarias.DailyQuests.from_config(
             self.characters.connection, self.config, characters=self.characters, prices=lambda: self.item_prices,
@@ -2076,6 +2079,18 @@ class LabServer:
                     if not replies:
                         extra = diagnostic_body(identifier, body, in_room)
                         event("unimplemented", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra)
+                elif identifier == colecciones.CS_REQ_COLLECTION and logged_in and body:
+                    # Diario > Coleccion (servidor/juego/colecciones.py): 1, 2, 3 y 5 se contestan siempre (sin el 2023 el
+                    # gestor del cliente queda ocupado toda la sesion); el 4 solo se guarda.
+                    answer = self.colecciones.request(account, body)
+                    if answer is None:
+                        extra = diagnostic_body(identifier, body, in_room)
+                        event("unimplemented", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra)
+                    else:
+                        packets, detail = answer
+                        event("coleccion", account_id=account, **detail)
+                        for packet in packets:
+                            await send(*packet)
                 elif logged_in and lobby_reply(identifier, body) is not None:
                     await send(*lobby_reply(identifier, body))
                 elif logged_in and is_notice(identifier, body):

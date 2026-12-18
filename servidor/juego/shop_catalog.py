@@ -21,9 +21,9 @@ TABLES = {1: 'itemtable', 7: 'itemtable_acc', 8: 'generalitemtable', 9: 'itemtab
 # 6: cupones de descuento (discountcuponiteminfo + discountcuponinfo); 7: 'bonus' de los accesorios con
 # Bonus_Exp/Beat/Love/Fam/VIP/Super, que se cobran a shop.CON_BONO con el parche sin Cash; 8: los % de esas columnas
 # ('bonuses', servidor/juego/bonuses.py) y las mascotas evolutivas (pet_evolution_info: 'evolution' y 'hearts');
-# 9: colecciones del Diario (rama de colecciones, PR 29: data/collections.json); 10: misiones diarias (dailyquest_info,
-# quest_reward y el tipo de las emociones y generales que pueden salir de premio -> data/misiones.json, ver
-# servidor/juego/misiones_diarias.py)).
+# 9: colecciones del Diario (collectioninfo + collectionreward -> data/collections.json, ver servidor/juego/colecciones.py);
+# 10: misiones diarias (dailyquest_info, quest_reward y el tipo de las emociones y generales que pueden salir de
+# premio -> data/misiones.json, ver servidor/juego/misiones_diarias.py)).
 VERSION = 10
 # Columnas de bono de itemtable_acc, en %: EXP, Beat, Amor, Fam, sala VIP y superpoder (servidor/juego/bonuses.py).
 BONUS_COLUMNS = ('Bonus_Exp', 'Bonus_Beat', 'Bonus_Love', 'Bonus_Fam', 'Bonus_VIP', 'Bonus_Super')
@@ -176,6 +176,14 @@ def build(game):
             result[key(7, sn)].update(pet)
     (BASE/'data/shop-items.json').write_text(json.dumps(result,ensure_ascii=True,separators=(',',':')),encoding='utf-8')
     (BASE/'data/avatar-items.json').write_text(json.dumps(avatar,ensure_ascii=True,separators=(',',':')),encoding='utf-8')
+    from servidor.juego import colecciones
+    # Tabla opcional: si no se puede leer, colecciones apagadas, pero el catalogo y el lanzador siguen.
+    try:
+        tablas_coleccion = colecciones.build(game, decode_table)
+    except Exception:
+        tablas_coleccion = {"temas": {}}
+    (BASE/'data'/colecciones.DATA_FILE).write_text(json.dumps(tablas_coleccion,ensure_ascii=True,separators=(',',':')),encoding='utf-8')
+    colecciones.load.cache_clear()
     from servidor.juego import misiones_diarias
     # Tablas opcionales: si no se pueden leer, misiones vacias, pero el catalogo y el lanzador siguen.
     try:
