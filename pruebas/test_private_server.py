@@ -3287,18 +3287,40 @@ class RoomTests(LobbyTests):
         broadcast = (561, b"\xff" + b"Roberto".ljust(20, b"\0") + bytes((1, 2, 3, 4)) + b"hola")
         self.assertEqual((await bob.receive(), await alice.receive()), (broadcast, broadcast))
         self.assertEqual(self.server.characters.profile(self.bob)["cash"], 120)
-        # Visitar: sin ser amigos, canal 0; siendo amigos, su canal y sala 303 (esta en el lobby).
-        await bob.send(562, b"Alicia".ljust(20, b"\0"))
-        identifier, answer = await bob.receive()
-        self.assertEqual((identifier, struct.unpack_from("<HBI", answer, 20)), (563, (0, 0, 303)))
-        self.server.messenger.request(self.bob, b"Alicia")
-        self.server.messenger.accept(self.alice, self.bob)
-        await drain(alice)
+        # Visitar: su canal y sala 303 (esta en el lobby), sea o no amiga. La pide tambien el boton de los anuncios.
         await bob.send(562, b"Alicia".ljust(20, b"\0"))
         identifier, answer = await bob.receive()
         channel, flag, room_id = struct.unpack_from("<HBI", answer, 20)
         self.assertEqual((identifier, channel != 0, flag, room_id, answer[27:33]), (563, True, 0, 303, b"Alicia"))
         alice.close()
+        bob.close()
+
+    async def test_visit_anyone_online_unless_blocked(self):
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        await drain(alice)
+
+        async def visit(name):
+            await bob.send(562, name.ljust(20, b"\0"))
+            identifier, answer = await bob.receive()
+            self.assertEqual((identifier, len(answer)), (563, 47))
+            return struct.unpack_from("<HBI", answer, 20)
+
+        # Sin ser amigos y en una sala: su canal y el numero de la sala. Sin importar mayusculas.
+        await alice.send(25, create_room_body())
+        await drain(alice)
+        channel, flag, room_id = await visit(b"aLiCiA")
+        self.assertEqual((channel != 0, flag, room_id), (True, 0, self.server.rooms.room_of(self.alice).id))
+        # Nadie con ese nombre, uno mismo o quien te bloqueo: canal 0 (el cliente dice que no esta conectado).
+        self.assertEqual((await visit(b"Nadie"))[0], 0)
+        self.assertEqual((await visit(b"Roberto"))[0], 0)
+        self.server.messenger.connection.execute("INSERT INTO msn_blocks (owner, blocked) VALUES (?, ?)", (self.alice, self.bob))
+        self.assertEqual((await visit(b"Alicia"))[0], 0)
+        # Desconectada: canal 0.
+        self.server.messenger.connection.execute("DELETE FROM msn_blocks")
+        alice.close()
+        await wait_for_condition(lambda: not self.server.is_online(self.alice))
+        self.assertEqual((await visit(b"Alicia"))[0], 0)
         bob.close()
 
     async def test_kick_dual_emotion_and_event_gauge(self):

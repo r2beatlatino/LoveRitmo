@@ -34,7 +34,7 @@
     "analisis/paquetes/fam_quickmatch.md": "4388efac03dc2abd3511fa8f969279cc38103317ffa3cd617b1d14b82a677465",
     "analisis/paquetes/jardin_almacen.md": "d1abed32939b5636851b7b7e64158b767a2edeb2d7ee598cff7d2c0e5bbb094f",
     "analisis/paquetes/jardin_de_flores.md": "1796b1165f02deb5cc36236b5b909cc0ddd7e5dc49b32a4144bc87544776dc7a",
-    "analisis/paquetes/mensajero_gritos.md": "4aa94289fc74cc2e227c8b54ca15a4e45d8c4a1ee4b409279ec5417e0febeb9e",
+    "analisis/paquetes/mensajero_gritos.md": "cd6035612ff11531d089501a7058c4178c849cf1ff31094bb4a399e542146fbb",
     "analisis/paquetes/ranking.md": "79c2cf71a787d73d1c049478588c7d99c507cb702a803b0915e1c1d39fe53ca4",
     "analisis/paquetes/sala_expulsar_emociones.md": "d8ce74f730eabc5b042def1057d17003048b185321d2e01838e2e2bd267985f2",
     "analisis/paquetes/vehiculos_mano_jardin_emociones.md": "da0d1c1a5e18c92661d2bd9bef24359ec784dd4b519811adf095075c6d6624e8",
@@ -192,7 +192,7 @@
     "pruebas/test_musica_publicable.py": "bdfdd710b7c46fb56246b5c63e179e20697e6dd279d1263718ba2618338e2566",
     "pruebas/test_panel_gestion.py": "a956a4de61c1f88cfc6b167f57878dac06d2621a2fa9f11e7860c6f65675a758",
     "pruebas/test_pantalla_libre.py": "534b606e1df9104a8345667b3a2f5830879143a43a9069558824ae00d10bb54b",
-    "pruebas/test_private_server.py": "e502ac14b1dc54fbda03af6800bbdf5e1909a60d90e2c1589a45640928d61485",
+    "pruebas/test_private_server.py": "d73aa7e854458c2a7c25e3cb00806bb40a74d7ed9af6010fcb756b0f9f4626b7",
     "pruebas/test_ranuras.py": "bf46fea5347e4e62e497dca4448e1c4cf23654dada6fb7329ce76004ddc9a66e",
     "pruebas/test_reparacion2_bomba.py": "5e45bed8a35cd58acec912d0b9dca2dc15826746985b73215fe338fc24c6fe65",
     "pruebas/test_reparacion2_escalera.py": "2d0d8cc7a0954f1f4fc3263d24c76c10fa990d1622151c0ce65f39db6f0b60f4",
@@ -274,7 +274,7 @@
     "servidor/login/bkg_http.py": "cf594e6f39b27eceef33184bccc68b6f4f730ffe0351cf7bf7535d93d48a822a",
     "servidor/login/enenos_canje.py": "f599833e8b27df4c37845ee0e0db3efdf8f3fcdc2acdc90dd5e42886d483a2be",
     "servidor/login/enenos_pass.py": "b6f328031e00a07d2279158b3b03e5d6a688c0fc95ceebafda41c4e3916f29d2",
-    "servidor/main.py": "29d77068f3fc92f090b030aa066d7efae1063e731db283fc021fde6bd85b205c",
+    "servidor/main.py": "7081f5f95c946b92b8aac8fbed5dfca7ef2cbfc0fd62d330ab5f1824c880737f",
     "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e"
   }
 }
