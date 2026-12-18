@@ -48,8 +48,9 @@ originales.
 | C6 Fam | `0x83a430` (`CNewFamItemData`) | igual |
 | C7 jardín | `0x854bf1` (`CFlowerGardenItemData`) | igual |
 | C8 altavoz | `0x41b4b5` y `0x41dcfe` (`mov reg, [eax+0x9d]` → `+0x95`); `0x41f020` | el pago «Cash» y la compra rápida revisan el Beat; la compra rápida ya no fuerza Cash (opción 0 y salta a `0x41f031`) |
+| C9 corazones | ranura 0x44 de la vtable de `CGeneralItemData` (`0xb6b410` → `0x7fbcdd`) | el precio en corazones vuelve al del juego original: ÷800 si el objeto ya es de Beat (8800 / 800 = 11) |
 
-En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 591 de 672 bytes, con las listas de SN
+En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 626 de 672 bytes, con las listas de SN
 al final; los saltos internos son cortos para que entre; el relleno de `.text` ya lo usan `CLIENT_FIXES` y el botón «Abrir todo»). En memoria el lanzador le da
 ejecución, como a los huecos de teclas y pantalla libre; en una copia en el disco, `.rsrc` se marca ejecutable. Si la fila dice Cash, la pasa a GMoney y multiplica los cuatro precios (día, semana, mes,
 permanente) por 10, o por 20 si da bonos (accesorio con algún bono, o general de la lista), con tope en `0x7fffffff`
@@ -110,11 +111,15 @@ Probado con el emulador sobre el exe original: [pruebas/test_sin_cash.py](../pru
 - Jardín (`garden.buy`): con pago 2, lo de Cash se cobra `beat_price(precio)` (×10). `garden.sell_price`: un cuarto del
   permanente en Beat, lo que muestra el cliente (antes devolvía la mitad de lo pagado y no coincidía). «Completar ya»
   cobra `max(1, ceil(segundos / 5400))` corazones, lo que muestra el cliente.
-- Altavoz (`shout.py`): el pago 3 del 560 se cobra en Beat, `beat_price(880)` = 8800 (canal: 2400).
+- Altavoz (`shout.py`): el pago 3 del 560 se cobra en Beat, `beat_price(880)` = 8800 (canal: 2400). Con corazones,
+  como en el juego original: 11 (canal: 3).
+
+**Corazones (C9).** Solo los generales tienen columna de corazones (`Heart`), y los 147 que la tienen en «Yes» eran de
+Cash, sin bono: con el C3 su precio en corazones (`vfn+0x30` / 80, R 0x7fbcdd) salía ×10 (altavoz 11 → 110). Decidido
+el 2026-12-18: quedan como en el original. La ranura apunta a una rutina del hueco que divide por 800 cuando el objeto
+ya es de Beat, así que el número es exactamente el de antes (`floor(10p / 800) = floor(p / 80)`).
 
 ## Lo que no cubre todavía
-- **Corazones**: desde el C3, el precio en corazones de los generales de Cash (`vfn+0x30` / 80, R 0x7fbcdd) también
-  subió ×10 en el cliente (altavoz: 11 → 110). El servidor sigue cobrando 11. Falta decidir cuál vale.
 - No se venden y no hay nada que convertir: cupones (`CDiscountItemData`, tipo 15) y agua del árbol
   (`CLoveWaterItemData`, GMoney y `SoldOut`; el minijuego del árbol cuesta 2 corazones o 10 000 Beat, fijo en el exe).
 - Ampliar la lista de amigos (general 73) y las emociones ya se compran en Beat por el C3; usar la ampliación

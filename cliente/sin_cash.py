@@ -40,6 +40,7 @@ venta (0x487bbe) da el 25 % del precio convertido. El servidor cobra lo mismo (s
   C8  Altavoz: el pago "Cash" de CPopupShout (0x41b4b5) y la compra rapida del ticket (0x41dcfe) revisan el Beat
       (+0x95) y no el Cash (+0x9d); la compra rapida ya no fuerza el objeto a Cash (0x41f020). El servidor cobra el
       pago 3 del 560 en Beat (servidor/juego/shout.py).
+  C9  Precio en corazones de los generales (ranura 0x44 de CGeneralItemData): el del juego original (CORAZONES).
 
 Cupones (CDiscountItemData) y agua del arbol (CLoveWaterItemData) no se venden: no hay nada que convertir.
 
@@ -83,6 +84,11 @@ SIN_CARGAR = (
     (0x46D6FA, "6a38", "c390", "C4 CGameStage_Market::OnChargeCash: no abre la pagina de pagos"),
     (0x5C2F47, "6a40", "c390", "C4 boton de cargar Cash del jardin: no abre la pagina de pagos"),
 )
+# Precio en corazones de los generales (ranura 0x44 de la vtable de CGeneralItemData, R 0xb6b410 -> 0x7fbcdd:
+# vfn+0x30 / 80). Solo los generales tienen la columna de corazones, y los 147 que la tienen en "Yes" son de Cash, sin
+# bono (x10): con el precio ya convertido daba 10 veces mas (altavoz 11 -> 110). La ranura apunta a "corazones", que
+# divide por 800 si el objeto ya es de Beat: el mismo numero que el juego original (880 / 80 = 8800 / 800 = 11).
+CORAZONES = (0xB6B410, 0x7FBCDD, "corazones", "C9 corazones de los generales: el precio de antes (vfn+0x30 / 80 del precio en Cash)")
 # (sitio, bytes originales, bytes nuevos, motivo): el altavoz no es una fila de tabla. CPopupShout cobra el pago "Cash"
 # del 560 con el saldo de Cash (+0x9d) y la compra rapida del ticket (CPopupBuyShoutTicket) fuerza el objeto a Cash.
 ALTAVOZ = (
@@ -218,6 +224,14 @@ def codigo(direccion=HUECO[0]):
         code.emit(fila + '68'); code.listas = getattr(code, 'listas', []) + [(len(code.data), nombre)]; code.emit(bytes(4))
         code.jump('e8', 'comun_fila')
         code.emit(original + 'c3')
+    # corazones (thiscall, ecx = objeto): vfn+0x30 / 80, o / 800 si vfn+0x28 dice GMoney (fila ya convertida).
+    code.label('corazones')
+    code.emit('51 8b01 ff5030 59')                         # push ecx; eax = vfn+0x30; pop ecx
+    code.emit('50 51 8b01 ff5028 59 83f801 58')            # push eax; push ecx; vfn+0x28; pop ecx; cmp eax, 1; pop eax
+    code.emit('b950000000'); code.corto('75', 'corazones_div')   # ecx = 80; jne
+    code.emit('b920030000')                                # ecx = 800
+    code.label('corazones_div')
+    code.emit('99 f7f9 c3')                                # cdq; idiv ecx; ret
     code.label('lista_gen')
     code.emit(struct.pack('<%dH' % len(GENERALES_CON_BONO), *GENERALES_CON_BONO) + bytes(2))
     code.label('lista_joyas')
@@ -265,6 +279,14 @@ def install(source, boton_tienda=False, en_disco=False):
         nuevo = (b'\xe8' + struct.pack('<i', code.labels[etiqueta] - (sitio + 5))).ljust(len(antes), b'\x90')
         output[lugar:lugar + len(antes)] = nuevo
         changes.append({"address": hex(sitio), "file_offset": lugar, "before": antes.hex(), "after": nuevo.hex(), "meaning": motivo})
+    ranura, antes, etiqueta, motivo = CORAZONES
+    lugar = image.get_offset_from_rva(ranura - IMAGE)
+    if source[lugar:lugar + 4] != struct.pack('<I', antes):
+        raise ValueError(f'Bytes no reconocidos en {ranura:#x} (sin Cash)')
+    nuevo = struct.pack('<I', code.labels[etiqueta])
+    output[lugar:lugar + 4] = nuevo
+    changes.append({"address": hex(ranura), "file_offset": lugar, "before": struct.pack('<I', antes).hex(), "after": nuevo.hex(),
+                    "meaning": motivo})
     for sitio, antes, despues, motivo in SIN_CARGAR + ALTAVOZ + (BOTON_TIENDA if boton_tienda else ()):
         antes, despues = bytes.fromhex(antes), bytes.fromhex(despues)
         lugar = image.get_offset_from_rva(sitio - IMAGE)

@@ -180,6 +180,42 @@ class SinCashTests(unittest.TestCase):
                 _, igual, objeto = self.emular(self.original, sitio, sitio + 9, fila, en_fila, en_objeto, conserva)
                 self.assertEqual((igual, struct.unpack_from("<I", objeto, copia)[0]), (bytes(fila), 2))
 
+    def test_corazones_de_los_generales_como_en_el_original(self):
+        # Ranura 0x44 de CGeneralItemData: vfn+0x30 (precio, objeto+0xa6) / 80; con el parche, / 800 si ya es de Beat.
+        try:
+            import unicorn as u
+            from unicorn import x86_const as x
+        except ImportError:
+            self.skipTest("sin unicorn")
+        import pefile
+        def corazones(exe, tipo, precio):
+            pe = pefile.PE(data=exe, fast_load=True)
+            uc = u.Uc(u.UC_ARCH_X86, u.UC_MODE_32)
+            uc.mem_map(0x400000, (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFFF) & ~0xFFFF)
+            for s in pe.sections:
+                uc.mem_write(0x400000 + s.VirtualAddress, exe[s.PointerToRawData:s.PointerToRawData + s.SizeOfRawData])
+            uc.mem_map(0x10000000, 0x10000)
+            objeto = bytearray(0x100)
+            struct.pack_into("<I", objeto, 0, 0xB6B3CC)          # vtable de CGeneralItemData
+            struct.pack_into("<I", objeto, 0x9E, tipo)
+            struct.pack_into("<i", objeto, 0xA6, precio)
+            uc.mem_write(OBJETO, bytes(objeto))
+            uc.mem_write(PILA, struct.pack("<I", 0x10000F00))     # direccion de vuelta
+            uc.reg_write(x.UC_X86_REG_ESP, PILA)
+            uc.reg_write(x.UC_X86_REG_ECX, OBJETO)
+            uc.emu_start(struct.unpack_from("<I", bytes(uc.mem_read(0xB6B410, 4)))[0], 0x10000F00, count=200)
+            self.assertEqual(uc.reg_read(x.UC_X86_REG_ESP), PILA + 4)
+            return uc.reg_read(x.UC_X86_REG_EAX)
+        self.assertEqual(corazones(self.original, 2, 880), 11)       # altavoz en el juego original
+        self.assertEqual(corazones(self.parcheado, 1, 8800), 11)     # con el parche: el mismo numero
+        self.assertEqual(corazones(self.parcheado, 1, 2400), 3)
+        self.assertEqual(corazones(self.parcheado, 2, 880), 11)      # una fila que siguiera en Cash
+        # De punta a punta: la fila del altavoz (880 Cash) pasa por el cargador parcheado y se pide su precio en corazones.
+        _, _, objeto = self.emular(self.parcheado, 0x81C2E5, 0x81C31B,
+                                   self.fila(2, (880, 0, 0, 0), 0x1B, 0x23, tipo_u32=True), registro_objeto="ebx")
+        tipo, precio = struct.unpack_from("<I", objeto, 0x9E)[0], struct.unpack_from("<i", objeto, 0xA6)[0]
+        self.assertEqual((tipo, precio, corazones(self.parcheado, tipo, precio)), (1, 8800, 11))
+
     def test_altavoz_revisa_el_beat_y_no_fuerza_cash(self):
         import pefile
         from capstone import Cs, CS_ARCH_X86, CS_MODE_32

@@ -65,6 +65,8 @@ para que quede un solo precio (R: 0x5a9a03 y 0x4bd7a9 dibujan el descuento solo 
   llamaba al objeto para forzarlo a Cash; ahora deja la opción en 0 y salta a 0x41f031.
 * «Completar ya» del jardín: R 0x67bb95..0x67bbf6, minutos / 90.0 (0xad20f8) con semilla GMoney y / 60.0 (0xacb7d8)
   con Cash, redondeo hacia arriba (0x679c86).
+* Corazones: ranura 0x44 de las vtables de CAvaItemData, CAvaAccItemData, CAvaSetItemData, CGeneralItemData (R 0xb6b410),
+  CDiscountItemData y CLoveWaterItemData -> 0x7fbcdd (`vfn+0x30` / 80). Solo los generales tienen columna `Heart`.
 
 1. Parche en memoria (método de `PANTALLA_LIBRE.md`): que `vfn+0x28` devuelva GMoney (1) donde la tabla dice Cash (2), y
    que los precios de esos objetos (`vfn+0x30`… y `vfn+0x3c`, el permanente que usa la venta, `venta_y_deseos.md` §1.4)

@@ -143,7 +143,7 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] **Gritar** gratis. Lo ve todo el mundo conectado, también quien grita, y el segundo grito antes de 2 minutos no sale.
 - [ ] **Altavoz**, una vez con cada forma de pago:
   - El pago que era Cash, ahora en Beat: 8800 para el servidor y 2400 para el canal.
-  - Corazones: 88 y 24, una regla propia.
+  - Corazones: 11 para el servidor y 3 para el canal, como en el juego original (la ventana muestra lo mismo).
   - Cupón.
 
   En los tres casos el mensaje sale para todos y se descuenta el saldo o el cupón. Sin saldo, sale el aviso de «sin Cash».
