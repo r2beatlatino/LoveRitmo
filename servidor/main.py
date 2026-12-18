@@ -776,10 +776,13 @@ class LabServer:
                 await self.push_all(*everyone)
         elif identifier == CS_VISIT_FRIEND and len(body) == messenger.NAME:
             # 563 <nombre[20], u16 canal, u8 indicador, u32 sala, nombre[20]>: canal 0 = no se puede;
-            # sala 303 = esta en el lobby (sin sala).
+            # sala 303 = esta en el lobby (sin sala). No es solo para amigos: lo mandan tambien el boton de los anuncios
+            # (CBtnCallback_ShoutPopupVisit, CShoutUI::AddShoutPopup) y el menu de cualquier jugador (CBtnCallback_Visit
+            # de CPopupUser). Se puede visitar a cualquiera conectado, salvo a quien te tiene bloqueado.
             wanted = messenger.read_name(body)
             friend = self.messenger.account_by_name(wanted)
-            ok = friend is not None and friend in self.messenger.friends(account) and self.is_online(friend)
+            ok = (friend is not None and friend != account and self.is_online(friend)
+                  and not self.messenger.is_blocked(friend, account))
             channel = default_channels(self.game_port, address=self.public_address, layout=self.layout)[0].identifier if ok else 0
             current = self.rooms.room_of(friend) if ok else None
             event("visit_friend", target=friend, online=ok, room_id=current.id if current else None)

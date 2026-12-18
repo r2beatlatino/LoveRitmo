@@ -103,6 +103,11 @@ memoria.
 - Parche: cambiar el puntero de callback en `0x0067bc76` de `0x0067a007` a `0x00679ef8`.
 - FF: no hay porque sin este cambio el botón ni siquiera envía el paquete `2034 sub 8`.
 
+## Cajas: botón «Abrir todo» hasta 10 unidades (`0x006a2309`, `0x006a2445`, `0x0098e04d`, `0x004694b8`)
+- Qué hace el original (R): `CUIPopup_RandBox` (`0x006a218f`) solo muestra el botón `Abrir` (`[esi+0x27]`, `x=468`) y al pulsarlo envía siempre `184 <I sn>` para abrir una única caja y pasar por la animación y `CUIPopup_RandBox_Result`.
+- Parche: consulta el total de cajas de ese `ItemSN` en `[0xd5d968]` (`[item+0x0c]==sn`, suma de `[item+0x18]`). Si hay 2 o más, mueve `Abrir` a `x=402` y añade al costado (`x=535, y=454`) un segundo botón **ABRIR TODO** del mismo tamaño (`130x38`) y estilo amarillo (`boxopen_all_bt_normal.png` servido desde memoria vía `0x0098e04d`, con el texto integrado en la imagen para que toda el área reciba clic). Al pulsarlo envía `184 <IB sn, min(qty, 10)>`, cierra la ventana y, al recibir `185 <IBB sn, 2, opened>` (`res=2`), muestra la confirmación rápida vía `0x006b5b6c`/`0x0040a396` enviando todos los premios directo a Correo → Regalo.
+- FF: sin parche el cliente no ofrece segundo botón ni envía el byte de cantidad en el `184`, aunque el servidor ya admite `184` de 4 bytes (1 caja) o 5 bytes (`<IB>` hasta 10 cajas).
+
 ## Mascotas evolutivas: guarda ante NULL en `PetMgr` (`0x008377bc`, `cliente/pet_fix.py`)
 - Qué hace el original (R): `PetMgr::FindEvo` (`0x008377bc`) devuelve `NULL` si la mascota evolutiva aún no ha llegado al registro en vivo mediante `289 sub=1` o si la interfaz intenta consultarla nada más eclosionar; 12 llamadas (`0x004cfec3` en `CInventoryAvatarPreview`, `0x0096a4d6` en sala de espera, etc.) leen inmediatamente `[eax+0x31]` sin comprobar nulo, lanzando BugTrap al equiparla.
 - Parche (`cliente/pet_fix.py`): redirige las 12 llamadas sin guarda a los huecos `0x00ac78a1` / `0x00ac7861` que llaman a `0x008377bc` y, si devuelve `0`, entregan un struct estático de respaldo en `.rdata` (`0x00caee80`, `+0x31=1`, `+0x3b=30d`). Además protege `OnRecv_SC_SEND_PETNAME` (`0x005dcc23` → huecos `0x00ac7721`/`0x00ac7761`) para exigir `kind == 7` antes de indexar `[0xd5c924]`, evitando el crash en `0x005dcc34`.

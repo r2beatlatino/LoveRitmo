@@ -8,7 +8,7 @@ Solo se escribe en la memoria del proceso; el archivo del disco y su firma no ca
 """
 IMAGE = 0x400000
 PANTALLA = (0x400300, 0x401000)   # relleno de la cabecera, despues de la tabla de secciones (termina en 0x4002b0)
-TECLAS = (0xCAE500, 0xCAF000)     # relleno del final de .rdata (termina en 0xcae4f0)
+TECLAS = (0xCAE500, 0xCAE800)     # relleno de .rdata (0xcae500..0xcae7ff); 0xcae800..0xcaf000 queda para randbox_assets
 
 
 def colocar(output, image, hueco, payload):

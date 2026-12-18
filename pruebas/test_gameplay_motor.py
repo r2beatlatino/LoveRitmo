@@ -149,6 +149,9 @@ class ScoreRaiseTests(SessionCase):
                         body = self.next_note(mode, body, step)
                         packets = ([(148, session.couple_judgement(0, body))] if identifier == 147
                                    else session.handle(identifier, body, slot=0))
+                        if mode == 8:
+                            # Sobrevivencia espera a que todos manden la secuencia: el otro no la manda y se cierra.
+                            packets += session.survival_close()
                         totals.append(next(struct.unpack_from("<I", b, at)[0] for _, b in packets if len(b) >= at + 4))
                     self.assertEqual(totals[-1], session.slot_score(0))
                     results = self.results(session)

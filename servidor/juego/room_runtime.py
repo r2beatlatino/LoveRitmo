@@ -37,7 +37,7 @@ TITLE_COUNT = 189        # Titulo arriba (14): ids de titletable
 BOMB_PASS_S = 8.0        # Revientate bomba (4): sin nota del portador en este tiempo la bomba pasa
 BOMB_RESPAWN_S = 2.0     # tras explotar, la bomba vuelve a salir pasado este tiempo
 BOMB_PENALTY = 0.2       # la explosion quita el 20 % de la puntuacion
-SURVIVAL_MISSES = 10     # Sobrevivencia (8): Miss seguidos para quedar eliminado
+SURVIVAL_WAIT_S = 1.0    # Sobrevivencia (8): espera a los de pie que faltan por mandar la secuencia
 # Ultimo byte de cada registro del 180 (8, 0x008b83a7) y del 187 sub 3 (22, 0x008d2fd5): con 1 el cliente escribe
 # "생존" (sigue vivo) y dibuja el juicio; con 2, "탈락" (eliminado), lo tumba y dibuja el juicio de esa nota. Con
 # cualquier otro valor NO dibuja el juicio de nadie, ni el propio.
@@ -1148,7 +1148,9 @@ class RoomSession:
         if self.mode == 4:
             return {"carrier": None, "since": time.monotonic(), "exploded": None}
         if self.mode == 8:
-            return {"misses": {}, "out": set(), "wows": {}}
+            # seated: sentados de la ronda; rounds: rondas ganadas (el u8 de cada equipo en el 180); tails: ultimo
+            # 179 de cada jugador; closed: ultima secuencia decidida.
+            return {"seated": set(), "rounds": {1: 0, 2: 0}, "tails": {}, "closed": -1}
         if self.mode == 5:
             return {"choices": {}, "sent": False}
         return {}
@@ -1854,6 +1856,8 @@ class RoomSession:
             return self.tournament_close()
         if self.mode == 16:
             return self.dance_close()
+        if self.mode == 8:
+            return self.survival_close()
         pending = self.pending.pop(team, None)
         records = {s: r for s, r in (pending or {"records": {}})["records"].items() if s in self.humans}
         if not records:
@@ -1927,30 +1931,80 @@ class RoomSession:
         return [(187, struct.pack("<HBHB", 19, 1, 0, len(present)) + teams + bytes((len(moves),))
                  + b"".join(bytes((s,)) + struct.pack("<H", move) + bytes(4) for s, (move, _, _) in moves.items()))]
 
-    def survival_wow(self, slot, judge):
-        """Sobrevivencia (8): cuenta un WOW (juicio 4) de quien toco la nota. Se cuentan las mismas notas
-        que suman puntos (humanos y bots, cada nota una sola vez)."""
-        if self.mode == 8 and judge == 4:
-            wows = self.mode_state["wows"]
-            wows[slot] = wows.get(slot, 0) + 1
+    # --- Sobrevivencia en equipo (8) -------------------------------------------------------------------------
+    # La regla esta en el propio cliente, en la version de mision (CMissionTeamSurvivalLogic, 0x00940310); en red la
+    # decide el servidor y el cliente solo aplica el 180. Por secuencia:
+    # - Cuentan los WOW de los que siguen de pie. WOW grupal: todos los de pie de un equipo sacan WOW.
+    # - Con WOW grupal de un equipo se sienta un rival: el de pie con menos puntos y, si empatan, el de puesto mas
+    #   bajo (0x00940850-0x009408a8, puntos de 0x00929529).
+    # - Si los dos lo hacen se sienta uno de cada equipo, salvo que a cada uno le quede uno de pie (0x00940824).
+    # - Un equipo entero sentado pierde la ronda: h0 = 2 levanta a todos (ResetSurvivor) y el ganador suma 1 a su u8
+    #   (0x00940c7b-0x00940d57). Al final gana quien tiene mas rondas y, si empatan, mas puntos (0x008b6c7f).
+    def survival_standing(self, team):
+        return sorted(s for s in self.occupied() if self.teams.get(s) == team and s not in self.mode_state["seated"])
 
-    def team_wows(self, team):
-        """WOW de un equipo: los de sus jugadores, como team_total con los puntos (u8 en el 180)."""
-        wows = self.mode_state.get("wows", {})
-        return min(255, sum(wows.get(s, 0) for s, t in self.teams.items() if t == team))
-
-    def survival_state(self, slot, judge):
-        """SURVIVAL_OUT desde que un jugador queda eliminado (Miss seguidos, regla propia); si no, SURVIVAL_ALIVE."""
+    def survival_note(self, slot, body):
+        """179: lo guarda en la secuencia que espera y, cuando la han mandado todos los de pie, la decide."""
         state = self.mode_state
-        if slot in state["out"]:
-            return SURVIVAL_OUT
-        if judge > 4:
-            return SURVIVAL_ALIVE            # sin nota que juzgar: ni falla ni corta la racha de fallos
-        state["misses"][slot] = state["misses"].get(slot, 0) + 1 if judge == 0 else 0
-        if state["misses"][slot] < SURVIVAL_MISSES:
-            return SURVIVAL_ALIVE
-        state["out"].add(slot)
-        return SURVIVAL_OUT
+        total = self.add_score(slot, struct.unpack_from("<I", body)[0])
+        sequence, = struct.unpack_from("<H", body, 8)
+        tail = body[4:]
+        if slot in state["seated"]:
+            # Sentado: sigue mandando notas (0x008b612c no mira si esta de pie) y no cuenta. Con baile -1 el receptor
+            # se salta su registro (0x008b82f3) y no le corta la animacion de sentado.
+            tail = tail[:2] + b"\xff\xff" + tail[4:]
+        elif tail[2:4] != b"\xff\xff":
+            state["tails"][slot] = tail
+        packets = []
+        pending = self.pending.get(0)
+        if pending is not None and sequence > pending["key"]:
+            packets += self.survival_close()      # alguien no mando la anterior: se decide sin el
+            pending = None
+        if sequence <= state["closed"]:
+            # Llega tarde (o es de un sentado tras decidirla): se ve, pero ya no decide nada.
+            return packets + [(180, self.survival_packet([(slot, total, tail, SURVIVAL_ALIVE)]))]
+        if pending is None:
+            pending = self.pending[0] = {"key": sequence, "records": {}, "judges": {}, "since": time.monotonic(),
+                                         "wait": SURVIVAL_WAIT_S}
+        pending["records"][slot] = tail
+        if slot not in state["seated"]:
+            pending["judges"][slot] = body[10]
+        if all(s in pending["judges"] for t in (1, 2) for s in self.survival_standing(t) if s in self.humans):
+            packets += self.survival_close()
+        return packets
+
+    def survival_close(self):
+        """Decide la secuencia que espera y manda un 180 con los juicios de todos y quien se sienta."""
+        pending, state = self.pending.pop(0, None), self.mode_state
+        if not self.started or pending is None:
+            return []
+        state["closed"] = pending["key"]
+        seated, judges = state["seated"], dict(pending["judges"])
+        for slot, profile in self.bots.items():
+            if slot not in seated:
+                # Los bots no mandan secuencias: su juicio sale de su precision, como el de sus notas.
+                judges[slot] = 4 if self.rng.randrange(100) < profile["accuracy"] else 0
+        standing = {team: self.survival_standing(team) for team in (1, 2)}
+        group = {team: bool(standing[team]) and all(judges.get(s) == 4 for s in standing[team]) for team in (1, 2)}
+        sit = []
+        if not (group[1] and group[2] and len(standing[1]) == len(standing[2]) == 1):
+            for team in (1, 2):
+                if group[team] and standing[3 - team]:
+                    sit.append(min(standing[3 - team], key=lambda s: (self.slot_score(s), s)))
+        seated.update(sit)
+        winner = next((3 - team for team in (1, 2) if any(self.teams.get(s) == team for s in self.occupied())
+                       and not self.survival_standing(team)), 0)
+        if winner:
+            state["rounds"][winner] += 1
+            seated.clear()                   # el cliente los levanta a todos con el h0 = 2
+        records = {s: tail for s, tail in pending["records"].items() if s in self.humans}
+        for slot in sit:
+            if records.get(slot, b"\0\0\xff\xff")[2:4] == b"\xff\xff":
+                # Con baile -1 el receptor se salta el registro y no lo sentaria (0x008b82f3): va su ultimo baile.
+                records[slot] = state["tails"].get(slot) or struct.pack("<HhhBf", 0, 0, 0, 0, 0.0)
+        entries = [(s, self.slot_score(s), records[s], SURVIVAL_OUT if s in sit else SURVIVAL_ALIVE)
+                   for s in sorted(records)]
+        return [(180, self.survival_packet(entries, 2 if winner else 0))] if entries else []
 
     def next_human(self, slot):
         humans = sorted(self.humans)
@@ -1984,15 +2038,17 @@ class RoomSession:
             return self.bomb_give(self.next_human(carrier), carrier)
         return []
 
-    def survival_score(self, slot, score, tail, alive_state=SURVIVAL_ALIVE):
-        # 0x8b8133: cabecera 12 y registros de 17 bytes (máximo 8).
-        # u8 0 | u32 puntos rojo | u32 puntos azul | u8 WOW rojo | u8 WOW azul | u8 registros. Los WOW van al
-        # contador CRndTeamSurvival::TeamWow (0x00901ff3; lo lee 0x0075f286), el cliente lanza su efecto
-        # cuando suben (0x008b81e1) y al terminar gana el equipo con mas WOW y, si empatan, el de mas
-        # puntos (0x008b6c7f). Es un u8: se manda hasta 255.
-        header = struct.pack("<BIIBBB", 0, self.team_total(1), self.team_total(2),
-                             self.team_wows(1), self.team_wows(2), 1)
-        return header + bytes((slot,)) + struct.pack("<I",score) + tail[:11] + bytes((alive_state,))
+    def survival_packet(self, entries, h0=0):
+        # 0x8b8133: cabecera de 12 bytes y registros de 17 (maximo 8). u8 h0 (2 = fin de ronda, 0x008b86e4) | u32
+        # puntos rojo | u32 puntos azul | u8 rondas rojo | u8 rondas azul | u8 registros. Las rondas van al marcador
+        # (0x00901ff3, lo lee 0x0075f286); con h0 = 2 gana la ronda el equipo cuyo u8 subio (0x008b81e1-0x008b8207).
+        # Registro: puesto | u32 puntos | 11 bytes del 179 | estado (1 de pie, 2 se sienta). Los registros van antes
+        # que el h0: el ultimo sentado y el fin de ronda caben en el mismo paquete.
+        rounds = self.mode_state["rounds"]
+        header = struct.pack("<BIIBBB", h0, self.team_total(1), self.team_total(2),
+                             min(255, rounds[1]), min(255, rounds[2]), len(entries))
+        return header + b"".join(bytes((slot,)) + struct.pack("<I", score) + tail[:11] + bytes((alive,))
+                                 for slot, score, tail, alive in entries)
 
     def song_started(self, lead=0.0):
         """La cancion empieza a sonar dentro de `lead` segundos (el 46 de la sala): desde ahi cuentan los bots."""
@@ -2085,8 +2141,9 @@ class RoomSession:
                     bot_tail = struct.pack("<HBHHBfB", 0, bot_gauge, 0xFFFF, 1, judge, moment, int(fever_left > 0))
                     packets.extend(self.wow_fighter_step(slot, judge, bot_tail))
                 elif self.mode == 8:
-                    self.survival_wow(slot, judge)
-                    packets.append((180, self.survival_score(slot, self.bot_scores[slot], tail)))
+                    if slot in self.mode_state["seated"]:
+                        tail = tail[:2] + b"\xff\xff" + tail[4:]
+                    packets.append((180, self.survival_packet([(slot, self.bot_scores[slot], tail, SURVIVAL_ALIVE)])))
                 elif self.mode in (2, 7):
                     packets.append((135, self.team_score(slot, self.bot_scores[slot], tail)))
                 else:
@@ -2134,15 +2191,7 @@ class RoomSession:
             # baile -1, que el receptor no dibuja.
             if len(body) != 15 or not self.started or self.mode != 8 or (body[10] > 4 and body[6:8] != b"\xff\xff"):
                 raise ValueError("Juicio de supervivencia inválido")
-            total = self.add_score(slot, struct.unpack_from("<I",body)[0])
-            self.survival_wow(slot, body[10])
-            tail = body[4:]
-            if slot in self.mode_state["out"]:
-                # Ya eliminado: sigue mandando notas (0x008b612c no mira si esta vivo) pero su avatar se queda en la
-                # animacion de derrota (CGameEvent_TeamSurvival_Suffer). Con baile -1 el receptor se salta el
-                # registro entero (0x008b82f3): ni baila ni sale su juicio. Los puntos del equipo van en la cabecera.
-                tail = tail[:2] + b"\xff\xff" + tail[4:]
-            return [(180, self.survival_score(slot, total, tail, self.survival_state(slot, body[10])))]
+            return self.survival_note(slot, body)
         if identifier == 134:
             if len(body) != 17 or not self.started:
                 raise ValueError("Juicio de equipo inválido")
