@@ -89,11 +89,13 @@ def randbox_patch_entries():
     x.label("hook_98e04d")
     x.emit("817c2408"); x.emit(p32(va_name))
     x.jump("0f85", 0x009B96A0)
-    x.emit("68"); x.emit(p32(png_len)); x.jump("e8", 0x00A1C472); x.emit("59 56 89c6")
+    x.emit("68"); x.emit(p32(png_len)); x.jump("e8", 0x00A1C472); x.emit("59 56 89c6 85f6")
+    x.jump("0f84", "png_done")  # sin memoria para el PNG: devuelve 0, como si faltara el archivo
     x.emit("68"); x.emit(p32(png_len)); x.emit("68"); x.emit(p32(va_png)); x.emit("56")
     x.jump("e8", 0x00A34EC0); x.emit("83c40c 6a14"); x.jump("e8", 0x00401345); x.emit("59 85c0 741e")
     x.emit("c700"); x.emit(p32(0x00B8A4B4))
     x.emit("c74004 01000000 897008 c7400c"); x.emit(p32(png_len)); x.emit("c74010 01000000")
+    x.label("png_done")
     x.emit("5e c20c00")
 
     x.label("hook_ctor_btn")
@@ -154,7 +156,6 @@ def randbox_patch_entries():
     return (
         (0x004BE730, "6a67", "6a6f", "Reservar 8 bytes extra (+0x67/+0x6b) al instanciar CUIPopup_RandBox (inventario)"),
         (0x005314E0, "6a67", "6a6f", "Reservar 8 bytes extra (+0x67/+0x6b) al instanciar CUIPopup_RandBox (tienda/regalo)"),
-        (0x006A2204, "6a076a07", "6a0a6a0a", "Ampliar tabla de texturas de CUIPopup_RandBox de 7 a 10 ranuras"),
         (0x006A2309, "e85c23efff", call_bytes(0x006A2309, x.labels["hook_ctor_tex"]), "CUIPopup_RandBox::ctor: cargar textura amarilla 130x38 'ABRIR TODO' si qty >= 2"),
         (0x0098E04D, "e84eb60200", call_bytes(0x0098E04D, x.labels["hook_98e04d"]), "Servir PNG embebido boxopen_all_bt_normal.png desde memoria en lugar de disco"),
         (0x006A2445, "e88c35d6ff", call_bytes(0x006A2445, x.labels["hook_ctor_btn"]), "CUIPopup_RandBox::ctor: crear boton amarillo 130x38 'ABRIR TODO' (max 10) si qty >= 2"),

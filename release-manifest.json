@@ -1,4 +1,5 @@
 {
+  "schema": 1,
   "files": {
     ".gitattributes": "cde7bf0a61d5abda9d759e698176bfd107fee3c07f6d064d195abb82df17a5a2",
     ".github/workflows/check.yml": "f4c08b4fc2756a76f9201fa79cf6825c096af86204074a7c5398e819116003be",
@@ -66,7 +67,7 @@
     "cliente/pantalla_libre.py": "64e376d3b080f3faa13ee943adcbeb66329f721e44eaf3d982b24f082a736e6f",
     "cliente/prepare_audio_overlay.py": "7ed7dbb3d3c679e033a4e42139630b17da8294b5aa40089a5b2a23bf60446052",
     "cliente/prepare_client.ps1": "4ddb526938eb143b1ef43668e05e409fca05bf70d767763d8e85d55691229a3b",
-    "cliente/randbox_assets.py": "684754164dfc22c6fb45ec4f46054f43a757de8cc6d0a5ca5ad57ce84f0f4504",
+    "cliente/randbox_assets.py": "a028a53ae51ffa1830638442c5aadc5be5f5df3faf8c1e6977ef712ce4355cf6",
     "cliente/run_client.ps1": "bf1a14a87214e8c11c611965f6070131383b3aaa6a0f41f9def6d1c7dd3a86c3",
     "cliente/start_diagnostics.ps1": "c601461afc6b1c376918e04ff6bd03b8058401a6f00558aa9e317b01a114fda0",
     "cliente/start_lab.ps1": "c05ab8829b096154df62c6aa2b812b0a540ac1420492435cfc6f451c68f82204",
@@ -114,7 +115,7 @@
     "documentacion/ARREGLOS_CLIENTE.md": "81f897c44d4f9ae9a5b5540e8e9dc8bf8c3eff6fb041c7343a9fa995774eb89d",
     "documentacion/BONOS.md": "5db0cf805b5eb7bdfefdff73adb37cf4979947e16926904702e7250be913122f",
     "documentacion/GUIA_TESTERS.md": "865fc3e27d987d821160d26282b19f2d5f28172cf38eabf737e27f5946da8d25",
-    "documentacion/HECHO.md": "6b0306b6a68037611bb91be835e11038980dfce77ad8e654e8438d06da3aefb5",
+    "documentacion/HECHO.md": "ec4f48cdc6b6f6655c61d18d430a0a00417a080f7a83be98452937f4de38aca2",
     "documentacion/LLAVES_MUSICA.md": "9991c8ad1e18ee522d71fe29f46576533093a0e324890db66de153ed73de1a25",
     "documentacion/MUSICA.md": "013ea388cadeff81b04f3d5ec321e204632bb75ee04173de211d0e4498f4b9f7",
     "documentacion/MUSICA_SIN_LLAVES.md": "ba508419ad3024d99c9a11eb3f6169d875e59b92aec718b16db907f89584982a",
@@ -187,7 +188,7 @@
     "pruebas/test_gameplay_sincronizacion.py": "b9d9b55493f6b79ab2cf2e24f6f3e8e1ca9b34979f7ba17f4d8c5a863255e24c",
     "pruebas/test_horario_bonos.py": "b46ee08a1d2536ddaf243caec5f754eebd81d464d66517d9fdea6ed16b97acb5",
     "pruebas/test_huecos.py": "c846a7f25d64da8750e8f0bf5c8a44a463c44dca16033f03e9a7f7826485ca7f",
-    "pruebas/test_lab_patch_ip.py": "33427c23cb239e3de61b1b246413d3876927acf20816925156f358be4e02af08",
+    "pruebas/test_lab_patch_ip.py": "ddae2c9157e3acfd5d271bccf3f5adfdd9880b46ab050b99658d1fbdcd276996",
     "pruebas/test_musica_plana.py": "7c36b6ab99406911d1036a78511b6ec2399afe985be64901b8850974062fa5a8",
     "pruebas/test_musica_publicable.py": "bdfdd710b7c46fb56246b5c63e179e20697e6dd279d1263718ba2618338e2566",
     "pruebas/test_panel_gestion.py": "a956a4de61c1f88cfc6b167f57878dac06d2621a2fa9f11e7860c6f65675a758",
@@ -199,7 +200,7 @@
     "pruebas/test_reparacion2_locura.py": "5fd209cd6a819da177b4d10765cbc526f4c5d9b4cd301a5107d4e177f7f67160",
     "pruebas/test_reparacion2_mucho_beat.py": "273574b21d24d0a771ac001c06efd0fa486bc6e3b546fc2f5517bcc7dc62500b",
     "pruebas/test_reparacion2_pelea.py": "8562b08ca3f66a9c5b2a09a440a7a608fad8c98e8657c77d680aca5f97a7b6f4",
-    "pruebas/test_reparacion2_ropa.py": "81de49863da39181c1324c3d0233da471ec8d6045f79c288eff19eac2a962a0c",
+    "pruebas/test_reparacion2_ropa.py": "46fe265619d82a12f4ae3c817fd94d289d28bb145a0794419349cbe14019c696",
     "pruebas/test_teclas.py": "c8991b9e96a9ed385a97a5e1a3512e3f5a97f9bc12650a4cd1417742596f252d",
     "pruebas/test_ventana_que_no_entra.py": "9ca5e413c51bb47fb4d8b35acf6f46290eaf918b0b7f01b5af7f21c19b0fc827",
     "pruebas/test_voice_chat.py": "bf76f430979f15fc34c694a7f9add3823cd5c5d3873c52a2b18e4aa808d388fe",
@@ -273,7 +274,7 @@
     "servidor/login/bkg_http.py": "cf594e6f39b27eceef33184bccc68b6f4f730ffe0351cf7bf7535d93d48a822a",
     "servidor/login/enenos_canje.py": "f599833e8b27df4c37845ee0e0db3efdf8f3fcdc2acdc90dd5e42886d483a2be",
     "servidor/login/enenos_pass.py": "b6f328031e00a07d2279158b3b03e5d6a688c0fc95ceebafda41c4e3916f29d2",
-    "servidor/main.py": "29d77068f3fc92f090b030aa066d7efae1063e731db283fc021fde6bd85b205c",
+    "servidor/main.py": "1017b52e84d80eb4b09f5513c8d4203a20645bc1551862c09367989fc8aea415",
     "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e"
   }
 }

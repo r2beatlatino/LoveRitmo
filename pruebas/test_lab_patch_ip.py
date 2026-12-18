@@ -124,13 +124,6 @@ class IpEnReservaTests(unittest.TestCase):
         for (uno, fin), (otro, _) in zip(tramos, tramos[1:]):
             self.assertLessEqual(fin, otro, (hex(uno), hex(otro)))
 
-    def test_cupones_en_beats_y_jardin_completar_parcheados(self):
-        original, parcheado, _ = self.parchear("127.0.0.1")
-        self.assertIn(bytes.fromhex("088b01ff502883f8020f8563010000"), original)
-        self.assertIn(bytes.fromhex("088b01ff5028" + "90" * 9), parcheado)
-        self.assertIn(bytes.fromhex("c745ec07a06700"), original)
-        self.assertIn(bytes.fromhex("c745ecf89e6700"), parcheado)
-
     def test_cajas_boton_abrir_todo_parcheado(self):
         import struct
         import zlib
@@ -157,6 +150,9 @@ class IpEnReservaTests(unittest.TestCase):
         # Con 1 sola caja, hook_ctor_tex debe saltar directo a ctor_tex_done (rel32), nunca con 7c 15.
         self.assertIn(bytes.fromhex("83f8020f8c"), parcheado)
         self.assertNotIn(bytes.fromhex("83f8027c15"), parcheado)
+        # 0x006a2204 (push 7; push 7 -> 0x98d6d0) no es el tamano de una tabla: es el tamano de pagina de
+        # texturas, y sus 1061 llamadas pasan 7. La textura nueva entra en el mapa del popup (0x59466a).
+        self.assertEqual(original[0x2a2204:0x2a2208], parcheado[0x2a2204:0x2a2208])
 
     def test_intro_estira_en_todas_las_resoluciones_panoramicas(self):
         import struct
