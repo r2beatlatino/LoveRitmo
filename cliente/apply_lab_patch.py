@@ -90,6 +90,12 @@ CLIENT_FIXES = (
      "cmp [esi+0x4d], 0; je 0x00432353 (mostrar Recibir); mov ecx, [esi+0x79]; call 0x0041b237; jmp 0x00432392"),
     (0x00434cde, "e85465feff8b4b79e8e4effcff", "e8dbe7feff8b4b79e8a7effcff",
      "RenewalMailBox::ctor: habilitar y mostrar boton Recibir al abrir en Regalo"),
+    # Icono de conexion (CPingState, 0x0050e952): elige el dibujo y el cartel segun el nivel [0xd5c63a] (1..5: Net01 una
+    # barra roja .. Net05 cinco verdes). Con 4 y 5 pone netlow_tooltip y con 1..3 nethigh_tooltip, pero en las imagenes
+    # en espanol netlow dice "La conexion al internet es lenta" y nethigh "... es veloz": con cinco barras salia "lenta".
+    # Se cruzan los dos punteros (+0x52 netlow, +0x56 nethigh); las imagenes no se tocan.
+    (0x0050e981, "8b4652", "8b4656", "CPingState: niveles 4 y 5 (buena senal) con el cartel nethigh (veloz)"),
+    (0x0050e99b, "8b4656", "8b4652", "CPingState: niveles 1 a 3 con el cartel netlow (lenta)"),
     # Cupones en Beat: tras validar el cupon con CouponMatchesItem (0x0081d639, que ya comprueba Price_Type
     # en discountcuponinfo.slk como AllPrice), tienda, carrito y minitienda mantenian un cmp eax, 2 (Cash)
     # que bloqueaba aplicar el descuento en articulos GMoney (Beat = 1). Quitar esa guarda permite usar
