@@ -1,4 +1,4 @@
-"""Los bloques en memoria (pantalla libre y teclas) van en huecos del propio LoveRitmo.exe (cliente/huecos.py)."""
+"""Los bloques en memoria (pantalla libre, sin Cash y teclas) van en huecos del propio LoveRitmo.exe (cliente/huecos.py)."""
 import importlib.util
 import os
 import sys
@@ -21,12 +21,13 @@ class HuecosTests(unittest.TestCase):
         cls.pe = pefile.PE(str(EXE), fast_load=True)
         cls.tramos, cls.bloques, _ = parches_en_memoria(EXE, "127.0.0.1", "vsync", "original", "libre", None, teclas=WASD)
 
-    def test_los_dos_bloques_caen_dentro_del_exe_y_en_su_hueco(self):
+    def test_los_bloques_caen_dentro_del_exe_y_en_su_hueco(self):
         from cliente import huecos
         from cliente.lanzar_firmado import FIN_DEL_EXE
         self.assertEqual(FIN_DEL_EXE, huecos.IMAGE + self.pe.OPTIONAL_HEADER.SizeOfImage)
-        self.assertEqual([b[0] for b in self.bloques], [huecos.PANTALLA[0], huecos.TECLAS[0]])
-        for (va, tamano, cuerpo), (inicio, fin) in zip(self.bloques, (huecos.PANTALLA, huecos.TECLAS)):
+        esperados = (huecos.PANTALLA, huecos.SIN_CASH, huecos.TECLAS)
+        self.assertEqual([b[0] for b in self.bloques], [h[0] for h in esperados])
+        for (va, tamano, cuerpo), (inicio, fin) in zip(self.bloques, esperados):
             self.assertEqual(tamano, len(cuerpo))
             self.assertLessEqual(va + tamano, fin)
             self.assertEqual(va // 0x1000, (fin - 1) // 0x1000, "una sola pagina")
@@ -39,7 +40,7 @@ class HuecosTests(unittest.TestCase):
         self.assertLessEqual(huecos.IMAGE + tabla, huecos.PANTALLA[0])
         for s in self.pe.sections:
             a, b = huecos.IMAGE + s.VirtualAddress, huecos.IMAGE + s.VirtualAddress + s.Misc_VirtualSize
-            for inicio, fin in (huecos.PANTALLA, huecos.TECLAS):
+            for inicio, fin in (huecos.PANTALLA, huecos.SIN_CASH, huecos.TECLAS):
                 self.assertTrue(b <= inicio or a >= fin, s.Name)
 
     def test_los_tramos_no_pisan_los_bloques_ni_apuntan_a_la_direccion_vieja(self):

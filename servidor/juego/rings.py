@@ -5,12 +5,16 @@ recibe su accesorio (la version de chico o de chica que elige el propio cliente)
 "pareja de anillo" (242). Al entrar en el juego, 245 pide la lista (246, paginada y siempre con un 00
 final). Es independiente de la pareja nueva (272/273, diario y bodas).
 
-239 (emisor 0x0046f87d), capturado en el juego: [u8 tipo][u32 SN general][u8][u32 cupon][char20 pareja]
+239 (emisor 0x0046f87d), capturado en el juego: [u8 pago][u32 SN general][u8][u32 cupon][char20 pareja]
 [char50 nombre de pareja][u8 duracion][u8 tipo][u32 SN] x2 (los dos accesorios)[char40][u16 n][n bytes
 de mensaje]. 240 (receptor 0x0046eae4): [u32 que se ignora][u8 resultado].
+El pago es el mismo byte que el del 104 (R 0x0046fae2): 2 Beat, 3 Cash (4/5 corazones o Stars). Con el parche sin
+Cash el anillo (general de Cash) llega con pago 2 y se cobra en Beat x10 (shop.currency_and_price).
 """
 import struct
 import time
+
+from servidor.juego import shop
 
 CS_REQ_USERINFO, SC_SEND_USERINFO = 237, 238
 CS_REQ_MAKECOUPLE, SC_ANS_MAKECOUPLE = 239, 240
@@ -35,7 +39,7 @@ def decode_purchase(body):
         return None
     kind, sn, _, coupon = struct.unpack_from("<BIBI", body, 0)
     duration, type_a, sn_a, type_b, sn_b = struct.unpack_from("<BBIBI", body, 80)
-    return dict(kind=kind, item_sn=sn, coupon=coupon, partner=body[10:30].split(b"\0", 1)[0],
+    return dict(kind=kind, payment=kind, item_sn=sn, coupon=coupon, partner=body[10:30].split(b"\0", 1)[0],
                 couple_name=body[30:80].split(b"\0", 1)[0], duration=duration,
                 accessories=((type_a, sn_a), (type_b, sn_b)))
 
@@ -99,7 +103,11 @@ class RingStore:
             return WRONG_CONDITION, None, "objeto_no_vendible"
         if request["coupon"]:
             return WRONG_CONDITION, None, "cupon_pendiente"
-        price = entry["prices"][duration - 1]
+        # 4/5 (corazones, Stars) se siguen cobrando como antes, en Cash: solo cambia el pago 2.
+        pago = shop.currency_and_price(entry, 2 if request.get("payment") == 2 else 3, duration)
+        if pago is None:
+            return WRONG_CONDITION, None, "moneda_incompatible"
+        field, price = pago
         if price <= 0:
             return WRONG_CONDITION, None, "precio_no_disponible"
         accessories = []
@@ -120,14 +128,14 @@ class RingStore:
                                   "AND (expires = 0 OR expires > ?)", (request["item_sn"], buyer, partner, partner, buyer, now)).fetchone():
                 return WRONG_CONDITION, None, "ya_lo_tienen"
             connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (?)", (buyer,))
-            if not connection.execute("UPDATE character_settings SET cash = cash - ? WHERE account = ? AND cash >= ?",
+            if not connection.execute(f"UPDATE character_settings SET {field} = {field} - ? WHERE account = ? AND {field} >= ?",
                                       (price, buyer, price)).rowcount:
                 return WRONG_CONDITION, None, "saldo_insuficiente"
             uids = {}
             for sn, owner in zip(accessories, owners):
                 uid = connection.execute("SELECT MAX(COALESCE(MAX(uid), 2999999) + 1, 3000000) FROM character_shop_items").fetchone()[0]
                 connection.execute("INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)",
-                                   (uid, owner, 7, sn, duration, expires, now, price if owner == buyer else 0, "cash", 1))
+                                   (uid, owner, 7, sn, duration, expires, now, price if owner == buyer else 0, field, 1))
                 uids[owner] = uid
             ring_id = connection.execute(
                 "INSERT INTO ring_couples (item_sn, duration, name, a, b, a_uid, b_uid, created, expires) VALUES (?,?,?,?,?,?,?,?,?)",

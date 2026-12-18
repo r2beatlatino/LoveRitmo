@@ -123,7 +123,9 @@ class ParcheTests(unittest.TestCase):
         por_defecto = parches_en_memoria(EXE, "127.0.0.1", "vsync", teclas=leer_teclas(""))
         con = parches_en_memoria(EXE, "127.0.0.1", "vsync", teclas=leer_teclas(WASD))
         self.assertEqual(por_defecto[:2], sin[:2])
-        self.assertEqual([va for va, _, _ in con[1]], [0xCAE500])
+        # en memoria siempre va tambien el bloque de sin Cash (huecos.SIN_CASH, cliente/sin_cash.py)
+        self.assertEqual([va for va, _, _ in con[1]], [0xDA1D60, 0xCAE500])
+        self.assertEqual([va for va, _, _ in sin[1]], [0xDA1D60])
         self.assertGreater(len(con[0]), len(sin[0]))
 
 

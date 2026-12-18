@@ -290,6 +290,16 @@ def main():
                              "herramientas/musica_plana.py y apunta MediaPath a ella (documentacion/MUSICA_SIN_LLAVES.md).")
         if otros:
             print(json.dumps({"aviso": "sin Ogg plano (no sonaran)", "archivos": otros}, ensure_ascii=False), flush=True)
+    # Boton Tienda sin la estrella 80% (documentacion/SIN_CASH.md): imagenes nuevas junto a las de fabrica; si no se
+    # pueden armar, el parche deja el boton de fabrica.
+    from cliente.boton_tienda import fabricar as fabricar_boton_tienda
+    try:
+        boton_listo = fabricar_boton_tienda(exe.parent / "MediaPath")
+    except OSError:
+        boton_listo = False
+    if not boton_listo:
+        print(json.dumps({"aviso": "boton Tienda de fabrica (no se pudieron armar las imagenes sin la estrella 80%)"},
+                         ensure_ascii=False), flush=True)
     dll = None
     if args.escala:
         import os, re, tempfile

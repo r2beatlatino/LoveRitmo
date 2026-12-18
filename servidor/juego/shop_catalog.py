@@ -18,8 +18,9 @@ TABLES = {1: 'itemtable', 7: 'itemtable_acc', 8: 'generalitemtable', 9: 'itemtab
 # Sube cuando cambia como se genera el catalogo: el lanzador lo rehace solo (2: el lector SYLK
 # respeta la posicion de los registros F y ya no pierde filas, como el objeto 124 "Solicitar pareja";
 # 3: objetos de pareja; 4: precios en Stars (starpointpricetable); 5: skins de Fam (famitemtable);
-# 6: cupones de descuento (discountcuponiteminfo + discountcuponinfo)).
-VERSION = 6
+# 6: cupones de descuento (discountcuponiteminfo + discountcuponinfo); 7: 'bonus' de los accesorios con
+# Bonus_Exp/Beat/Love/Fam/VIP/Super, que se cobran a shop.CON_BONO con el parche sin Cash).
+VERSION = 7
 VERSION_FILE = BASE/'data/shop-items.version'
 
 
@@ -121,6 +122,10 @@ def build(game):
                 record.update(couple_type=item.get('CoupleItemType',''), wedding=item.get('Wedding') == '1')
             elif kind == 8:
                 record['heart'] = item.get('Heart', 'No')
+            elif kind == 7:
+                bonos = [item.get(c, '0') or '0' for c in ('Bonus_Exp', 'Bonus_Beat', 'Bonus_Love', 'Bonus_Fam', 'Bonus_VIP', 'Bonus_Super')]
+                if any(b.lstrip('-').isdecimal() and int(b) for b in bonos):
+                    record['bonus'] = True
             elif kind == 15 and sn in coupons:
                 record.update(coupons[sn])
             if (kind, sn) in stars:

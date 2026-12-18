@@ -53,6 +53,7 @@ plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también
 | Teclas de juego elegidas, como WASD (parche) | [documentacion/TECLAS.md](documentacion/TECLAS.md) |
 | Bonos: horario semanal, dobladores, superpoderes, topes y lo que falta | [documentacion/BONOS.md](documentacion/BONOS.md) |
 | Arreglos del cliente en memoria (`CLIENT_FIXES`) y su FF | [documentacion/ARREGLOS_CLIENTE.md](documentacion/ARREGLOS_CLIENTE.md) |
+| Sin Cash: objetos de Cash en Beat ×10 (×20 si dan bonos), sin botón de cargar (parche + servidor) | [documentacion/SIN_CASH.md](documentacion/SIN_CASH.md) |
 | Panel del Coordinador, GM y `.bots` | [documentacion/PANEL.md](documentacion/PANEL.md) |
 | Lo hecho / lo que falta / lo que falta probar | [documentacion/HECHO.md](documentacion/HECHO.md), [documentacion/PENDIENTES.md](documentacion/PENDIENTES.md), [documentacion/PROBAR.md](documentacion/PROBAR.md) |
 | Jugabilidad: puntuación, combos, sincronización y recompensas (diciembre de 2026) | [docs/correcciones-gameplay/README.md](docs/correcciones-gameplay/README.md) |
