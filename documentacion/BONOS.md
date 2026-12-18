@@ -187,9 +187,10 @@ cada paso: **0, 2500, 10000 y 27500**).
 - Se vende **solo por Beat, a 120.000**. El precio en Cash de la tabla no se acepta. Es regla propia, acordada para el
   balance, y se cambia en `server.json` (`pet_evolution_price`) o con `LR_PRECIO_EVOLUCION`.
 - **Aviso:** en la tabla del cliente (`generalitemtable`) es de Cash y está agotado (SoldOut), y así lo enseña la
-  tienda: lo decide la tabla del cliente. El servidor ya acepta comprarlo por Beat, pero para que se vea a la venta a ese
-  precio hace falta un parche del cliente (el de «Sin Cash», que aún no está en el repositorio). **Hasta entonces no se
-  puede evolucionar.** El panel tampoco puede darlo: `item/dar` solo da ropa.
+  tienda: lo decide la tabla del cliente. El servidor ya acepta comprarlo por Beat (pago 2, el que manda el parche
+  [Sin Cash](SIN_CASH.md)), pero ese parche no toca la condición `SoldOut` y lo pasaría a 2.300 × 10 = 23.000 Beat:
+  para que se vea a la venta a `pet_evolution_price` hace falta añadirle el 754 (quitar el `SoldOut` y escribir ese
+  precio). **Hasta entonces no se puede evolucionar.** El panel tampoco puede darlo: `item/dar` solo da ropa.
 - Con un catálogo anterior a la versión 8 (sin las filas de `pet_evolution_info`) no se vende (`sin_evolucion`): no
   serviría para nada.
 - **Una sola mascota evolutiva de cada SN** (`mascota_repetida`): el cliente busca el bono por SN y usa la primera que

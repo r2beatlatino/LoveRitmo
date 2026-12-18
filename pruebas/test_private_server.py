@@ -4181,9 +4181,10 @@ class ShopSellTests(unittest.TestCase):
         return self.shop.sell(self.store, self.prices, struct.pack("<BI", kind, self.uid + kind), 1)[0]
 
     def test_refund_matches_the_sell_dialog(self):
-        # Beat: un cuarto del precio permanente; Cash: x8 (lo que muestra el texto 332 del juego).
+        # Beat: un cuarto del precio permanente. Cash: con el parche sin Cash (documentacion/SIN_CASH.md) se ve en
+        # Beat x10, asi que tambien un cuarto de eso (lo que muestra el texto 332 del juego).
         self.assertEqual(self.sell(7), (199, struct.pack("<BBII", 1, 7, self.uid + 7, 250)))
-        self.assertEqual(self.sell(1), (199, struct.pack("<BBII", 1, 1, self.uid + 1, 1050)))
+        self.assertEqual(self.sell(1), (199, struct.pack("<BBII", 1, 1, self.uid + 1, 250 + 100 * 10 // 4)))
         self.assertEqual(self.shop.owned_items(self.store, 7, 1), [])
         # Ya vendido, tipo general (8) o lo que no es suyo: rechazo, pero siempre con 199.
         self.assertEqual(self.sell(7)[1][0], 0)

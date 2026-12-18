@@ -18,8 +18,9 @@ TABLES = {1: 'itemtable', 7: 'itemtable_acc', 8: 'generalitemtable', 9: 'itemtab
 # Sube cuando cambia como se genera el catalogo: el lanzador lo rehace solo (2: el lector SYLK
 # respeta la posicion de los registros F y ya no pierde filas, como el objeto 124 "Solicitar pareja";
 # 3: objetos de pareja; 4: precios en Stars (starpointpricetable); 5: skins de Fam (famitemtable);
-# 6: cupones de descuento (discountcuponiteminfo + discountcuponinfo); 7: sin publicar, ya hay catalogos locales
-# con ese numero; 8: bonos de los accesorios y de las mascotas evolutivas, pet_evolution_info).
+# 6: cupones de descuento (discountcuponiteminfo + discountcuponinfo); 7: 'bonus' de los accesorios con
+# Bonus_Exp/Beat/Love/Fam/VIP/Super, que se cobran a shop.CON_BONO con el parche sin Cash; 8: los % de esas columnas
+# ('bonuses', servidor/juego/bonuses.py) y las mascotas evolutivas (pet_evolution_info: 'evolution' y 'hearts')).
 VERSION = 8
 # Columnas de bono de itemtable_acc, en %: EXP, Beat, Amor, Fam, sala VIP y superpoder (servidor/juego/bonuses.py).
 BONUS_COLUMNS = ('Bonus_Exp', 'Bonus_Beat', 'Bonus_Love', 'Bonus_Fam', 'Bonus_VIP', 'Bonus_Super')
@@ -154,6 +155,7 @@ def build(game):
                 bonuses = [int(item.get(c, '0') or '0') for c in BONUS_COLUMNS]
                 if any(bonuses):
                     record['bonuses'] = bonuses
+                    record['bonus'] = True   # Sin Cash: se cobra a shop.CON_BONO
             elif kind == 15 and sn in coupons:
                 record.update(coupons[sn])
             if (kind, sn) in stars:

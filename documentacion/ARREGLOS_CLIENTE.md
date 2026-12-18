@@ -113,6 +113,10 @@ memoria.
 - Parche (`cliente/pet_fix.py`): redirige las 12 llamadas sin guarda a los huecos `0x00ac78a1` / `0x00ac7861` que llaman a `0x008377bc` y, si devuelve `0`, entregan un struct estático de respaldo de 64 bytes en el relleno final de `.rdata` (`0x00caefc0`, `huecos.RESPALDO_MASCOTAS`, `+0x31=1`, `+0x3b=30d`). Ese relleno está vacío en el exe y ninguna instrucción del juego apunta ahí. La primera versión lo ponía en `0x00d58d30`, dentro de `.data`: el archivo trae ceros, pero ahí están el objeto de red (`0xd58d40`) y el asignador de memoria (`0xd58d5c`), que el juego llena al arrancar, así que el respaldo se pisaba. Además protege `OnRecv_SC_SEND_PETNAME` (`0x005dcc23` → huecos `0x00ac7721`/`0x00ac7761`) para exigir `kind == 7` antes de indexar `[0xd5c924]`, evitando el crash en `0x005dcc34`.
 - Servidor (`servidor/juego/pets.py`, `avatar_inventory.py`, `shop.py`, `mail.py`, `protocol.py`, `rooms.py`, `main.py`): persistencia en `character_pets`, primer `u64` (`item+0x25/+0x29`) igual a `uid` para mascotas en `15`, `105` y `139`, manejo real de `288/289` (`sub=1, 3, 6, 7, 10, 11`), empuje de `289 sub=1` al comprar/reclamar/equipar mascotas, UID real (`<IQ`) de accesorios y estado de mascota (`pet_flag`, `pet_step`, `pet_name`) en `34` y `83` (incluyendo al propio jugador en sala al guardar `109`). Evolucionar, comer y comprobar la comida (`sub=6, 7, 10`) se rehicieron con la fase 4 de bonos, porque contestaban con campos que el cliente lee de otra forma: ver [BONOS.md](BONOS.md#mascotas-evolutivas). Ojo (R `0x5dc911`, I): el cliente solo escucha el `289 sub=1` mientras tiene un `288 sub=1` abierto, así que un `289 sub=1` que el servidor manda sin que se lo pidan probablemente se pierde.
 
+## Sin Cash (`cliente/sin_cash.py`)
+Los objetos de Cash pasan a Beat ×10 (×20 si dan bonos) y el botón de cargar Cash no hace nada. No está en `CLIENT_FIXES` porque lleva
+su propio bloque de código (en la cola de `.rsrc`, `0xda1d60`). Todo en [SIN_CASH.md](SIN_CASH.md).
+
 ## Pendiente
 - Pruebas con el emulador (unicorn) de los cuatro, como las de `pruebas/test_teclas.py`. Las actuales solo
   comprueban que los bytes estén.
