@@ -43,8 +43,6 @@ ejecucion (es un hueco, como teclas); en una copia en el disco, .rsrc se marca e
 """
 import struct
 
-import pefile
-
 from cliente import huecos
 
 IMAGE = 0x400000
@@ -172,6 +170,7 @@ def install(source, boton_tienda=False, en_disco=False):
     boton_tienda: agregar BOTON_TIENDA; solo cuando las imagenes nuevas ya estan (cliente/boton_tienda.py, listo()).
     en_disco: copia parcheada en el disco; la cabecera de .rsrc pasa a permitir ejecutar (en memoria las cabeceras no
     se copian y el lanzador da permiso al hueco)."""
+    import pefile   # aca y no arriba: el servidor y sus pruebas leen GENERALES_CON_BONO sin pefile
     image = pefile.PE(data=source, fast_load=True)
     if image.OPTIONAL_HEADER.ImageBase != IMAGE or image.OPTIONAL_HEADER.DllCharacteristics & 0x40:
         raise ValueError('La imagen no tiene la base fija esperada')
