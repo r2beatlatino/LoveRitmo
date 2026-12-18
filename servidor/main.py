@@ -1747,6 +1747,31 @@ class LabServer:
                             event("change_equip_skipped", detail=str(error))
                         else:
                             await room.deliver([s for s in room.present() if s is not seat], [change])
+                            # El 83 redibuja la ropa pero NO los accesorios: se guardaban bien y solo
+                            # aparecian al volver a entrar en la sala. El 2010 sel 3 (shop_look_packet) si
+                            # los dibuja, y es el mismo que ya se manda al cerrar el vestidor sin guardar,
+                            # asi que el cliente lo sabe recibir. Va a la sala entera, el que se cambio
+                            # incluido: su cliente tampoco redibuja su propio personaje.
+                            await room.deliver(room.present(), [room.shop_look_packet(seat)])
+                    elif saved:
+                        # En el vestibulo el cliente tambien redibuja con el 83: su receptor (0x517b07) esta
+                        # registrado en 0x517eca, igual que el de la sala lo esta en 0x54610c. Sin esto la ropa se
+                        # guarda pero el lobby sigue mostrando la vieja hasta entrar en una sala, donde el 34 la trae.
+                        # Solo a quien se cambio: en el vestibulo su personaje propio esta en la lista del cliente
+                        # (la pone el 14, 0x005e5668), pero los demas del vestibulo no estan, porque esa lista se
+                        # llena con los 34 de la sala. A ellos el 83 no les serviria: su receptor busca la cuenta y,
+                        # al no tenerla, se va sin tocar nada (test edi,edi / je 0x517e6a en 0x517c80). Que los demas
+                        # del vestibulo vean la ropa nueva es otro asunto, y hay que averiguar por que paquete.
+                        from servidor.comun.protocol import SC_SEND_CHANGEEQUIP, encode_change_equip
+                        from servidor.juego.avatar_inventory import current_look
+                        try:
+                            payload = encode_change_equip(account, self.messenger.name_of(account) or b"",
+                                                          *current_look(self.characters, account))
+                        except (OSError, ValueError, KeyError) as error:
+                            event("change_equip_skipped", detail=str(error))
+                        else:
+                            await send(SC_SEND_CHANGEEQUIP, payload)
+                            event("lobby_look_changed", account_id=account)
                 elif identifier == CS_REQ_CODYLOAD and logged_in:
                     await send(SC_SEND_CODYLOAD, encode_cody_body(self.characters.cody(account)))
                 elif identifier == CS_REQ_CODYUPDATE and logged_in:
