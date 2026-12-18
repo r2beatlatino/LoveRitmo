@@ -131,6 +131,57 @@ class IpEnReservaTests(unittest.TestCase):
         self.assertIn(bytes.fromhex("c745ec07a06700"), original)
         self.assertIn(bytes.fromhex("c745ecf89e6700"), parcheado)
 
+    def test_respaldo_de_mascotas_en_memoria_libre(self):
+        """El respaldo de pet_fix va en relleno vacio de .rdata, sin referencias del juego y sin pisar otros bloques;
+        la guarda devuelve el respaldo si FindEvo (0x008377bc) da NULL y la mascota real si no."""
+        try:
+            import unicorn as u
+            from unicorn import x86_const as x
+        except ImportError:
+            self.skipTest("sin unicorn")
+        import pefile
+        from cliente import pet_fix, randbox_assets
+        original, parcheado, _ = self.parchear("127.0.0.1")
+        pe = pefile.PE(data=original, fast_load=True)
+        rdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".rdata")
+        inicio, fin = pet_fix.FALLBACK_RDATA_VA, pet_fix.FALLBACK_RDATA_VA + pet_fix.FALLBACK_RDATA_SIZE
+        self.assertLessEqual(0x400000 + rdata.VirtualAddress, inicio)
+        self.assertLessEqual(fin, 0x400000 + rdata.VirtualAddress + rdata.SizeOfRawData)
+        self.assertLessEqual(randbox_assets.RDATA_CAVE + randbox_assets.RDATA_CAPACITY, inicio)
+        imagen = pe.get_memory_mapped_image()
+        self.assertFalse(any(imagen[inicio - 0x400000:fin - 0x400000]))
+        for direccion in range(inicio, fin):
+            self.assertNotIn(direccion.to_bytes(4, "little"), imagen, hex(direccion))
+
+        pe = pefile.PE(data=parcheado, fast_load=True)
+        imagen = pe.get_memory_mapped_image()
+        respaldo = imagen[inicio - 0x400000:fin - 0x400000]
+        self.assertEqual(respaldo[0x31], 1)
+        uc = u.Uc(u.UC_ARCH_X86, u.UC_MODE_32)
+        uc.mem_map(0x400000, (len(imagen) + 0xFFFF) & ~0xFFFF)
+        uc.mem_write(0x400000, imagen)
+        uc.mem_map(0x10000000, 0x10000)
+        pila, gestor, sitio = 0x10008000, 0x10002000, pet_fix.UNGUARDED_EVO_CALLS[0]
+        for devuelve, esperado in ((0, inicio), (0x10003000, 0x10003000)):
+            vistas = []
+
+            def find_evo(uc, direccion, tamano, _):
+                esp = uc.reg_read(x.UC_X86_REG_ESP)
+                vistas.append((uc.reg_read(x.UC_X86_REG_ECX), int.from_bytes(uc.mem_read(esp + 4, 4), "little")))
+                uc.reg_write(x.UC_X86_REG_EAX, devuelve)
+                uc.reg_write(x.UC_X86_REG_EIP, int.from_bytes(uc.mem_read(esp, 4), "little"))
+                uc.reg_write(x.UC_X86_REG_ESP, esp + 8)  # thiscall con un argumento: ret 4
+            gancho = uc.hook_add(u.UC_HOOK_CODE, find_evo, begin=pet_fix.TARGET_GET_EVO, end=pet_fix.TARGET_GET_EVO)
+            uc.mem_write(pila, (1234).to_bytes(4, "little"))  # el sn que la llamada original ya empujo
+            uc.reg_write(x.UC_X86_REG_ESP, pila)
+            uc.reg_write(x.UC_X86_REG_ECX, gestor)
+            uc.emu_start(sitio, sitio + 5, count=50)
+            uc.hook_del(gancho)
+            self.assertEqual(uc.reg_read(x.UC_X86_REG_EIP), sitio + 5)
+            self.assertEqual(uc.reg_read(x.UC_X86_REG_EAX), esperado)
+            self.assertEqual(uc.reg_read(x.UC_X86_REG_ESP), pila + 4)
+            self.assertEqual(vistas, [(gestor, 1234)])
+
     def test_cajas_boton_abrir_todo_parcheado(self):
         import struct
         import zlib
