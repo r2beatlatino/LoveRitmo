@@ -11,6 +11,8 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
 - [ ] **Árbol del amor**: cómo se consigue el agua del amor (60 aguas en la tabla, 10.000 Beat cada una). Sin agua no se puede jugar.
 - [ ] **Eventos de sellos y de palabras** (208, 210 y 220): cuándo se activan y qué premios dan.
 - [ ] *(Opcional)* Gastar el objeto 124 «Solicitar pareja» al proponer pareja.
+- [ ] **Colecciones** ([BONOS.md](BONOS.md#colecciones-diario--colección)): qué hacer con los cuerpos M2 y F, que no tienen
+  máscaras en la tabla, y con el unicornio del tema 1, que solo existe para M y F2. Hoy se da el objeto de la tabla según el género.
 
 ## 2. Falta programar
 

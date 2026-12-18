@@ -20,8 +20,9 @@ TABLES = {1: 'itemtable', 7: 'itemtable_acc', 8: 'generalitemtable', 9: 'itemtab
 # 3: objetos de pareja; 4: precios en Stars (starpointpricetable); 5: skins de Fam (famitemtable);
 # 6: cupones de descuento (discountcuponiteminfo + discountcuponinfo); 7: 'bonus' de los accesorios con
 # Bonus_Exp/Beat/Love/Fam/VIP/Super, que se cobran a shop.CON_BONO con el parche sin Cash; 8: los % de esas columnas
-# ('bonuses', servidor/juego/bonuses.py) y las mascotas evolutivas (pet_evolution_info: 'evolution' y 'hearts')).
-VERSION = 8
+# ('bonuses', servidor/juego/bonuses.py) y las mascotas evolutivas (pet_evolution_info: 'evolution' y 'hearts');
+# 9: colecciones del Diario, collectioninfo + collectionreward -> data/collections.json, ver servidor/juego/colecciones.py).
+VERSION = 9
 # Columnas de bono de itemtable_acc, en %: EXP, Beat, Amor, Fam, sala VIP y superpoder (servidor/juego/bonuses.py).
 BONUS_COLUMNS = ('Bonus_Exp', 'Bonus_Beat', 'Bonus_Love', 'Bonus_Fam', 'Bonus_VIP', 'Bonus_Super')
 # Columnas de pet_evolution_info: % de EXP, Beat, Amor y Fam de cada paso, y corazones de 1, 7 y 30 dias de comida.
@@ -173,6 +174,14 @@ def build(game):
             result[key(7, sn)].update(pet)
     (BASE/'data/shop-items.json').write_text(json.dumps(result,ensure_ascii=True,separators=(',',':')),encoding='utf-8')
     (BASE/'data/avatar-items.json').write_text(json.dumps(avatar,ensure_ascii=True,separators=(',',':')),encoding='utf-8')
+    from servidor.juego import colecciones
+    # Tabla opcional: si no se puede leer, colecciones apagadas, pero el catalogo y el lanzador siguen.
+    try:
+        tablas_coleccion = colecciones.build(game, decode_table)
+    except Exception:
+        tablas_coleccion = {"temas": {}}
+    (BASE/'data'/colecciones.DATA_FILE).write_text(json.dumps(tablas_coleccion,ensure_ascii=True,separators=(',',':')),encoding='utf-8')
+    colecciones.load.cache_clear()
     VERSION_FILE.write_text(str(VERSION), encoding='ascii')
     report = {'client_sha256':hashlib.sha256((game/'LoveRitmo.exe').read_bytes()).hexdigest(),
               'tables_sha256':provenance,'counts':dict(Counter(str(v['kind']) for v in result.values())),

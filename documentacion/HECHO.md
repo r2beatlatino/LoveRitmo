@@ -54,7 +54,7 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - **Ficha de otro jugador** por nombre (553 → 554). Sale bien con chicas y con cualquier número de cuenta.
 - **Respuestas del lobby:**
   - ping (749 → 750);
-  - asistencia, colección y tutoriales;
+  - asistencia y tutoriales (la colección tiene su propio punto, en la sección 8);
   - lista de Fam (470/15);
   - avisos que no necesitan respuesta.
 - **Personajes:**
@@ -163,6 +163,7 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - Medidor con puntos por partida jugada en la misma sala, y premio por correo: oro en los niveles 1 a 4 y, en el 5, el accesorio FootHold elegido (chico o chica), por un mes.
 - **Extras de boda** (solo casados): historia de amor e historia de boda con sus recompensas (EXP de boda y objetos por correo), nivel de boda que mejora el anillo (1 a 12) y «Recuerdo infinito» (un objeto deja de caducar). El árbol del amor contesta, pero no se puede jugar: no hay agua del amor.
 - **Horóscopo** del diario (298 → 299) por 1 corazón y la tienda de eventos contesta sin colgarse (211 → 212).
+- **Colecciones del Diario** (2022 → 2023): los 3 álbumes de máscaras se guardan por personaje (también las que ya tenía en el inventario), con el aviso de «nueva colección» solo la primera vez y el premio de cada tema una sola vez por correo. Detalle en [BONOS.md](BONOS.md#colecciones-diario--colección).
 - **Dobladores y superpoderes**: «Dobla tu EXP» y «Dobla tus Beats» dan el doble durante 100 canciones, y los superpoderes (1504 → 1505) suben el premio de toda la sala por una canción. Detalle en [BONOS.md](BONOS.md).
 - **Bonos de sala VIP, accesorios, nivel de Fam y joya de pareja**: se suman al premio de cada canción, con las condiciones que mira la pantalla de resultados, y cada jugador recibe su propio 81 con sus paneles. Detalle en [BONOS.md](BONOS.md#sala-vip-accesorios-nivel-de-fam-y-joya-de-pareja).
 - **Mascotas evolutivas**: dan el bono de su paso, crecen con la EXP base de cada canción si tienen comida, comen 1, 7 o 30 días por 24, 48 o 96 corazones y evolucionan a mano gastando una «Evolución de mascota» (754), que se vende solo por Beat (120.000). Arreglado lo que `pets.py` contestaba mal al comer, evolucionar y comprobar la comida. Para evolucionar falta que la tienda del cliente lo enseñe a la venta (parche «Sin Cash»). Detalle en [BONOS.md](BONOS.md#mascotas-evolutivas).

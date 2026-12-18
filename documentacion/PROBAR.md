@@ -98,6 +98,17 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
   - `item/quitar` de algo puesto, `ropa/poner` y `cuerpo`: al volver a entrar se ve lo guardado.
 
 ### Diario
+- [ ] **Colecciones** ([BONOS.md](BONOS.md#colecciones-diario--colección)):
+  - Primera vez: el aviso «nueva colección» del lobby parpadea; al abrir Diario › Colección deja de parpadear y en la
+    siguiente sesión ya no sale.
+  - Con una máscara de animal en el inventario de antes: al abrir la pestaña Colección su casilla sale en color.
+  - Abrir una caja 427, 499 o 695 y recoger la máscara del correo: la casilla se colorea sin volver a entrar y se puede
+    seguir registrando otras (antes la segunda ya no se registraba).
+  - Completar un tema (con `item/dar` del panel): sale el cartel «¡La Colección está completa!»; el botón de recompensa
+    manda el correo con el unicornio, la foca o el polluelo de tu género. Pulsarlo otra vez no da nada.
+  - Dejar caducar una máscara registrada: la casilla sigue en color.
+  - Ver el diario de otro jugador: salen sus casillas, no las tuyas, y el juego no se cierra.
+  - Con un cuerpo M3, M4, F3 o F4, el unicornio del tema 1 (no se lo puede poner: pendiente de decidir).
 - [ ] **Horóscopo:** elegir sangre y signo. Gasta 1 corazón y sale el texto. Sin corazones, sale el aviso de error.
 - [ ] **Tiempo de conexión:** la ventana abre con el nivel 1 y no se cierra el juego.
 - [ ] **Ranking:**

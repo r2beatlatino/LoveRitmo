@@ -119,9 +119,9 @@ accesorios salen del catálogo. Quién recibe cada uno es lo mismo que mira la p
   misma Fam en la sala. Con 1 punto por canción, en la práctica no cambia nada mientras no llegue a +100 %. Tampoco
   está comprobado si el juego lo pensaba como % o como puntos: queda por medir en el juego.
 
-### El catálogo tiene que ser de la versión 8
+### El catálogo tiene que ser de la versión 8 o posterior
 
-El catálogo (`data/shop-items.json`, `shop_catalog.VERSION`) pasa a la **versión 8**. Trae:
+El catálogo (`data/shop-items.json`, `shop_catalog.VERSION`) pasa a la **versión 8** (hoy 9, con las [colecciones](#colecciones-diario--colección)). Trae:
 
 - `bonuses` de cada accesorio: `[EXP, Beat, Amor, Fam, sala VIP, superpoder]` en %, solo si alguna no es 0.
 - `evolution` de cada mascota evolutiva: `[EXP, Beat, Amor, Fam]` en % de los pasos 1 a 4, de `pet_evolution_info`.
@@ -320,12 +320,66 @@ los reales, así que conviene dejarlo en 1200.
 Es otro sistema (1502 → 1503) y el servidor no lo usa. Contestaba nivel 0 y ahora contesta **nivel 1**, porque la
 ventana lee la fila del nivel − 1 sin tope (R 0x65615e).
 
+## Colecciones (Diario › Colección)
+
+Código: `servidor/juego/colecciones.py`; pruebas: `pruebas/test_colecciones.py`. Todo existe y funciona en el exe (FF
+existentes): no hay parche del cliente. Gestor del cliente `CCollectionInfoMgr` en `[0xd5c81c]`, UI
+`CUIContent_CollectionInfo`.
+
+Son álbumes de máscaras de animales (ropa, tipo 1) de las tablas `collectioninfo` y `collectionreward` (R). Cada casilla
+vale con cualquiera de los SN de su fila, que son las máscaras de los cuerpos de los dos géneros, como en el cliente (R: el texto del tema 1 dice que «se registran sin
+importar el tipo de cuerpo»). Las máscaras salen de las cajas de 60 000 Beat, que el servidor ya abría (`random_boxes.py`);
+su precio no cambia.
+
+| Tema | Casillas | Caja | Premio de chico / chica (R) | Duración (R, columna `owner`) |
+|---|---|---|---|---|
+| 1 | 18 | 427 | 7671 / 7672, máscara de unicornio (ropa) | sin caducidad (4) |
+| 2 | 10 | 499 | 2942 / 2943, foca bebé (mascota) | 30 días (3) |
+| 3 | 14 | 695 | 3197 / 3198, polluelo (mascota) | 30 días (3) |
+
+Las mascotas de premio tienen +100 % de EXP y de Beat en `itemtable_acc` (R), pero el servidor todavía no aplica bonos de
+mascotas (ver «Por hacer»). Los tres temas están activos (`enable = Yes`).
+
+**Reglas** (decididas):
+- Cuentan las máscaras que el jugador tiene en el inventario (sin caducar), aunque el cliente no las haya registrado: el
+  servidor las registra al cargar (2022 sel 1), al abrir un diario (sel 2) y al cobrar (sel 5). Las caducadas antes de
+  registrarse no cuentan.
+- Una casilla registrada se queda aunque la máscara caduque o se venda, como en el cliente (que guarda su propio mapa).
+- El premio de cada tema se da **una sola vez por personaje**, por correo del sistema, con el objeto del género del
+  personaje y la duración de la tabla. El texto del correo es el `message` de la tabla; el remitente, el de siempre.
+
+**Paquetes** (receptor de 2023: `NetComponent_Collection::OnRecv_SC_SEND_COLLECTION` 0x5cf010, R):
+
+| 2022 (cliente) | Quién lo manda (R) | 2023 (servidor) |
+|---|---|---|
+| `01` | 0x5cdb85, en la carga | `01 \| n \| temas vistos`: el cliente los quita de «nuevos» (0x84cb08). Si queda alguno, parpadea el aviso del lobby (0x52328c) |
+| `02 \| u32 id` | 0x84c030 (mi diario), 0x84c125 (el de otro) | `02 \| id \| n1 \| (tema, orden)… \| n2 \| temas cobrados`. El segundo contador va siempre (0x5cf2c2). Un id sin personaje: listas vacías |
+| `03 \| tema \| orden \| tipo \| u32 sn` | 0x84ddbe, al recibir un objeto de un tema activo (compra, correo, regalo, 2006) | `03 \| ok \| tema \| orden`. ok = 1 si el tema está activo, la casilla es de la tabla, el sn es de esa casilla, el jugador tiene o tuvo el objeto (al recibirlo) y no estaba registrada; si no, ok = 0 (el cliente no hace nada) |
+| `04 \| n \| temas` | 0x84c37d, al abrir el Diario con temas nuevos | Sin respuesta: se guardan como vistos |
+| `05 \| tema \| cantidad` | botón de recompensa, 0x67412c → 0x84c215 | `05 \| ok \| tema`. ok = 1: en una transacción se marca cobrado y se manda el correo (526). ok = 0 si no está completo, ya se cobró o el tema no está activo: sale `COLLECTION_DIARY_REWARD_FAIL` |
+
+- R: 2, 3 y 5 dejan el gestor ocupado (`mgr+0x5c`) hasta su 2023 (0x84be6b): se contestan **siempre**, también con un 3
+  corto. Antes el 3 no tenía respuesta y bloqueaba las colecciones el resto de la sesión.
+- I: un 2 o un 5 con ok = 1 que no respondan a su petición cierran el juego (usan la UI sin comprobarla: 0x63606c, 0x637a29,
+  0x67571e). El servidor solo los manda como respuesta.
+- I: un tema que no está en la tabla del cliente crearía un tema vacío (0x84eb2b): el ok = 1 del 3 solo va con temas y
+  órdenes de la tabla. Una casilla repetida contesta ok = 0, para no repetir el cartel `COLLECTION_COMPLETE` (0x84ebd0).
+- `CS/SC_REQ_YEARCOLLECTION` (2131/2132) no existe en este cliente.
+
+**Datos:** las tablas se generan en cada PC con el catálogo (`shop_catalog.build`, versión 9: el lanzador lo rehace solo)
+en `data/collections.json` (o `LR_TABLAS`). Sin ese archivo el servidor arranca y contesta listas vacías y ok = 0. Por
+personaje, en la base de personajes: `coleccion_casillas` (cuenta, tema, orden, tipo, sn, fecha), `coleccion_premios`
+(cuenta, tema, fecha) y `coleccion_vistos` (cuenta, tema). Se crean solas al arrancar con una base que ya existe.
+
+**Pendiente de decidir:** los cuerpos M2 (`Form_01_Male`) y F (`Form_00_Female`) no tienen máscaras en la tabla (las cajas no
+les dan nada), y el unicornio del tema 1 solo existe para M y F2: un M3, M4, F3 o F4 lo recibe y no puede ponérselo. Por
+ahora se hace como el juego original: el objeto de la tabla según el género.
+
 ## Por hacer
 
 | Dificultad | Bono | Por qué |
 |---|---|---|
 | Media-alta | Cupones y estrellas | Hace falta un inventario o un saldo nuevo |
-| Alta | Colecciones | Seguir el progreso de cada jugador |
 | Alta | Misiones | Cientos de misiones con condiciones distintas |
 
 ## Falta probar en el juego
@@ -351,3 +405,4 @@ ventana lee la fila del nivel − 1 sin tope (R 0x65615e).
   la ventana enseña el nivel y los minutos; subir de nivel («try») y cobrar («present») enseñan sus avisos (sus textos
   llevan un formato raro, «Nivel%», R 0x408065, que podría verse mal), y llega el correo con el Beat y se recoge. El sexto regalo del día dice que el evento ya está completado.
 - Diario: el «Tiempo de conexión» abre con el nivel 1, sin cierres.
+- Las colecciones: ver [PROBAR.md](PROBAR.md#diario).
