@@ -20,6 +20,13 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Archivar un personaje desde el launcher: desaparece de la lista, la ranura queda vacía y el nombre se
   puede usar con otro personaje. Restaurarlo desde el panel lo devuelve con su ropa, monedas y amigos.
 
+### Pantallas del inicio ([LOGO_INICIO.md](LOGO_INICIO.md))
+- [ ] Con las imágenes instaladas (`herramientas/imagen_inicio.py instalar`), al abrir: Ñ2Team en negro con Softnyx,
+      Crazy Diamond sobre el degradé y Love Bit con el fondo nuevo, sin deformar y con el fundido. Comparar con
+      `imagen_inicio.py vista`. Probar 1024×768, 1920×1080 y una ventana de otra proporción; cambiar el tamaño mientras se ven.
+- [ ] Lo mismo con la interfaz panorámica de tamaño fijo.
+- [ ] Sin las imágenes nuevas: se ven las de fábrica.
+
 ### Arranque en ventana ([PANTALLA_LIBRE.md](PANTALLA_LIBRE.md#siempre-arranca-en-ventana))
 - [ ] Con la pantalla completa guardada en las opciones del juego, cerrar y volver a abrir: abre en ventana, sin
       «Failed creating the Direct3D device.». Lo mismo con `UISetting.dat` renombrado.
@@ -29,6 +36,21 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 ### Ícono de conexión ([ARREGLOS_CLIENTE.md](ARREGLOS_CLIENTE.md))
 - [x] En el lobby, con el servidor local: el ícono muestra cinco barras verdes y, al pasar el mouse, dice
       «La conexión al internet es veloz.».
+
+### Sin Cash ([SIN_CASH.md](SIN_CASH.md))
+- [ ] La tienda muestra en Beat la ropa, los accesorios, los conjuntos y los generales que antes eran de Cash, a 10 veces
+      el número. Comprar uno con Beat: se descuenta lo mismo que muestra.
+- [ ] Lo que da bonos sale a 20 veces: «Dobla tu EXP» permanente a 288 000, una mascota con bono (Michi Blanco) a
+      288 000, una sala VIP (Discoteca, permanente) a 134 400. Comprarlo descuenta eso.
+- [ ] Los objetos que tenían la banda «DESCUENTO» muestran un solo precio, en Beat, sin «antes → ahora».
+- [ ] VIP › «Sala de espera» lista las 22 salas en venta (con la cinta «Nuevo»), cada una con un solo precio.
+- [ ] El botón Tienda del lobby muestra solo la remera y «Tienda», sin la estrella «80 %»; al pasar el mouse se aclara
+      y al hacer clic baja un píxel.
+- [ ] Con 0 Cash se puede comprar; sin Beat suficiente sale el aviso de falta de Beat.
+- [ ] Vender uno de esos objetos: el cartel y el Beat que se suma coinciden (un cuarto del precio permanente).
+- [ ] Regalar uno desde la tienda y comprar un anillo de pareja: se cobran en Beat.
+- [ ] El botón «Cargar Cash» (tienda y jardín) no abre el navegador ni minimiza el juego.
+- [ ] La caja «Abrir todo» sigue funcionando (su código está junto al de sin Cash en el exe).
 
 ### Bonos ([BONOS.md](BONOS.md))
 - [ ] Comprar «Dobla tu EXP»: el inventario muestra 100 usos. Tras una canción de más de 30 s, la EXP sale doble y al

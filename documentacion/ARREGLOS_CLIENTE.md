@@ -126,6 +126,10 @@ memoria.
 - Estado: probado con el emulador para los cinco niveles (`pruebas/test_lab_patch_ip.py`) y visto en el juego el
   2026-12-17: cinco barras y «veloz».
 
+## Sin Cash (`cliente/sin_cash.py`)
+Los objetos de Cash pasan a Beat ×10 (×20 si dan bonos) y el botón de cargar Cash no hace nada. No está en `CLIENT_FIXES` porque lleva
+su propio bloque de código (en la cola de `.rsrc`, `0xda1d60`). Todo en [SIN_CASH.md](SIN_CASH.md).
+
 ## Pendiente
 - Pruebas con el emulador (unicorn) de los cuatro, como las de `pruebas/test_teclas.py`. Las actuales solo
   comprueban que los bytes estén.

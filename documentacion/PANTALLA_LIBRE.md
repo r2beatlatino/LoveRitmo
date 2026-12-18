@@ -30,6 +30,8 @@ Los enganches saltan a dos bloques de código propio: el de la pantalla (2.605 b
 |---|---|---|
 | Pantalla | `0x400300` | el final de la página de la cabecera, después de la tabla de secciones |
 | Teclas | `0xCAE500` | el final de la última página de `.rdata` |
+| [Pantallas del inicio](LOGO_INICIO.md) | `0xDA0100` | el final de la última página de `.data`, que no está en el archivo: el lanzador escribe los `bytes` del cambio |
+| [Sin Cash](SIN_CASH.md) | `0xDA1D60` | el final de la última página de `.rsrc`, después del último recurso |
 
 El exe no tiene tabla de reubicación: Windows lo carga siempre en `0x400000`, así que esa memoria es del juego en cualquier PC. El lanzador solo le da permiso de ejecución y escritura; no reserva nada.
 

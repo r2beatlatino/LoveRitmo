@@ -21,6 +21,58 @@ COUPON_ITEM=15   # cupones de descuento (discountcuponiteminfo)
 DAYS={1:1,2:7,3:30,4:0}
 BOX_CASH_PRICES = {}
 RETIRED_GENERAL_SNS = frozenset((435, 460))
+# Sin Cash (documentacion/SIN_CASH.md): Love Bit es gratis y no se vende Cash. El parche del cliente
+# (cliente/sin_cash.py) muestra los objetos de Cash de ropa, accesorios, generales y conjuntos en Beat, a
+# CASH_A_BEAT Beats por Cash, y manda pago 2. Aca se cobra lo mismo. Un cliente sin el parche sigue mandando
+# pago 3 y se le cobra Cash como antes (el servidor ya no da Cash, asi que en la practica no puede comprarlos).
+# Lo que da bonos va a CON_BONO Beats por Cash: los accesorios con columnas Bonus_* (catalogo: 'bonus') y los
+# generales de GENERALES_CON_BONO (la misma lista que cliente/sin_cash.py).
+CASH_A_BEAT = 10
+CON_BONO = 20
+CASH_EN_BEAT = (1, 7, 8, 9)     # las tablas que convierte el parche
+PRECIO_MAXIMO = 0x7FFFFFFF
+GENERALES_CON_BONO = frozenset((
+    9, 10, 111, 115, 131, 157, 166, 167, 168, 176, 182, 183, 192, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+    244, 245, 246, 252, 255, 256, 257, 258, 259, 260, 261, 351, 352, 353, 359, 363, 364, 365, 367, 380, 396, 402, 403,
+    404, 405, 406, 407, 408, 409, 410, 420, 424, 444, 459, 479, 493, 494, 504, 567, 624, 631, 704, 705, 716, 753, 763,
+    813, 979, 1133, 1134, 1406,
+))
+
+
+def con_bono(entry):
+    """Si el objeto da bonos de EXP, Beat, Amor, Fam, VIP o superpoder (se cobra a CON_BONO)."""
+    kind = entry.get('kind') if entry else None
+    return bool(kind == 7 and entry.get('bonus') or kind == 8 and entry.get('sn') in GENERALES_CON_BONO)
+
+
+def condition(entry):
+    """La condicion que ve el cliente con el parche: las filas de Cash con Discount / Discount2 pasan a Default (un
+    solo precio, sin la banda de descuento); en los generales (8) a New, porque la pestana de salas VIP esconde las
+    Default. La usan los cupones (Condition_Type)."""
+    value = entry.get('condition')
+    if value in ('Discount', 'Discount2') and entry.get('currency') == 'Cash' and entry.get('kind') in CASH_EN_BEAT:
+        return 'New' if entry.get('kind') == 8 else 'Default'
+    return value
+
+
+def beat_price(cash, entry=None):
+    """Precio en Beat de un precio en Cash, igual que el parche: x10 (x20 si da bonos) con tope; 0 y negativos
+    quedan igual."""
+    return cash if cash <= 0 else min(cash * (CON_BONO if con_bono(entry) else CASH_A_BEAT), PRECIO_MAXIMO)
+
+
+def currency_and_price(entry, payment, duration):
+    """(campo, precio) para el byte de pago del 104, 527 y 239 (2 Beat, 3 Cash), o None si no corresponde."""
+    field = {2: 'beat', 3: 'cash'}.get(payment)
+    currency = {'GMoney': 'beat', 'Cash': 'cash'}.get(entry.get('currency'))
+    if field is None or currency is None:
+        return None
+    price = entry['prices'][duration - 1]
+    if currency == field:
+        return field, price
+    if currency == 'cash' and field == 'beat' and entry.get('kind') in CASH_EN_BEAT:
+        return 'beat', beat_price(price, entry)
+    return None
 # El byte de duracion que llega en la compra (104) es la opcion de la tienda (1 dia, 2 semana, 3 mes,
 # 4 indefinido: CPurchaseDayType 0x005a63cc-0x005a65d6), pero en el objeto del inventario (105, 17,
 # 18, 24, 2006 y regalos) es el tipo de periodo: 1 = sin caducidad y 2 = tiempo restante. El propio
@@ -257,7 +309,7 @@ def _coupon_matches(coupon_entry, target_entry, payment_field, duration):
     if price_type == 'GMoney' and payment_field != 'beat':
         return False
     conds = coupon_entry.get('condition_type') or []
-    if conds and target_entry.get('condition') not in conds:
+    if conds and condition(target_entry) not in conds:
         return False
     cls = coupon_entry.get('class_type', 'Common')
     if cls not in ('', 'Common') and target_entry.get('avatar_class') != cls:
@@ -321,12 +373,12 @@ def check(store,prices,request,account=1,now=None):
             return fail('moneda_incompatible')
         field, price = 'points', star_prices[duration - 1]
     else:
-        field = {2: 'beat', 3: 'cash'}.get(request['payment'])
-        if field is None or {'GMoney': 'beat', 'Cash': 'cash'}.get(entry['currency']) != field:
+        pago = currency_and_price(entry, request['payment'], duration)
+        if pago is None:
             return fail('moneda_incompatible')
-        price = entry['prices'][duration - 1]
-        if price <= 0 and is_box and field == 'cash':
-            price = BOX_CASH_PRICES.get(sn, price)
+        field, price = pago
+        if price <= 0 and is_box and entry['currency'] == 'Cash' and sn in BOX_CASH_PRICES:
+            price = BOX_CASH_PRICES[sn] if field == 'cash' else beat_price(BOX_CASH_PRICES[sn], entry)
     if price <= 0:
         return fail('precio_no_disponible')
     now_ts = int(time.time() if now is None else now)
@@ -432,8 +484,11 @@ CS_ITEM_SELL, SC_ITEM_SELL = 198, 199
 
 def sell_price(entry):
     """Lo que muestra el dialogo de venta (texto 332, 0x00487bbe): sobre el precio permanente de la tabla,
-    un cuarto si es en Beat y x8 si es en Cash."""
+    un cuarto si es en Beat y x8 si es en Cash. Con el parche sin Cash, los de Cash ya se ven en Beat
+    (x CASH_A_BEAT, o x CON_BONO si da bonos): un cuarto de ese precio."""
     price=entry['prices'][3]
+    if entry['currency']=='Cash' and entry.get('kind') in CASH_EN_BEAT:
+        return beat_price(price, entry)//4
     return price//4 if entry['currency']=='GMoney' else price*8 if entry['currency']=='Cash' else price
 
 def equipped_uids(store,kind,account):
