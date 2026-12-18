@@ -201,6 +201,12 @@ class Room:
         self.trace = None
         # Corrutina opcional on_results(room) tras enviar los resultados (amigo secreto).
         self.on_results = None
+        # Funcion opcional on_song_end(room) al cerrar la cancion, antes del 81: el cliente manda los avances de sus
+        # misiones al recibirlo (294 0C, servidor/juego/misiones_diarias.py) y tienen que encontrarla terminada.
+        self.on_song_end = None
+        # Funcion opcional on_emotion(cuentas) al reenviar una emocion de dos o de grupo: las misiones de emocion las
+        # comprueba el cliente al mandarlas o recibirlas (servidor/juego/misiones_diarias.py).
+        self.on_emotion = None
         # Corrutina opcional on_change(room) cuando cambia lo que muestra la lista del lobby.
         self.on_change = None
         # Callback opcional on_title_award(seat, title_id) -> bool al ganar titulo en modo 14.
@@ -854,14 +860,23 @@ class Room:
             if self.emotions.pop(seat.account, None) != (asker, emotion) or source is None:
                 return False
             await self.deliver([source], [(SC_DUAL_EMOTION_RESULT, struct.pack("<BII", answer, seat.account, emotion))])
+            self.emotion_used((asker, seat.account))
             return True
         if identifier == CS_MULTI_EMOTION and len(body) == 45 and body[4] == 2:
             accounts = struct.unpack_from("<I16xI", body, 5)
             if accounts[0] != seat.account or any(self.seat_of(a) is None for a in accounts):
                 return False
             await self.deliver(self.members(), [(SC_MULTI_EMOTION, bytes(body))])
+            self.emotion_used(accounts)
             return True
         return False
+
+    def emotion_used(self, accounts):
+        if self.on_emotion is not None:
+            try:
+                self.on_emotion(set(accounts))
+            except Exception as error:
+                self.event("room_emotion_hook_failed", room_id=self.id, detail=str(error))
 
     # --- espectadores -------------------------------------------------------------------------
     async def handle_watcher(self, seat, identifier, body):
@@ -1181,6 +1196,11 @@ class Room:
         if not self.session.started:
             return   # ya publicados: volver a hacerlo pagaria los premios otra vez
         result = self.session.finish()
+        if self.on_song_end is not None:
+            try:
+                self.on_song_end(self)
+            except Exception as error:
+                self.event("room_song_end_hook_failed", room_id=self.id, detail=str(error))
         self.result_sent = {seat.account for seat in self.members()}
         self.finished.clear()
         self.cancel_finish_timer()
@@ -1242,6 +1262,8 @@ class Room:
 
 class RoomRegistry:
     on_results = None
+    on_song_end = None
+    on_emotion = None
     on_title_award = None
     on_voice_change = None
     resolve_theme = None
@@ -1262,6 +1284,8 @@ class RoomRegistry:
             raise ValueError("No hay salas libres en el servidor")
         room = Room(room_id, session, owner, self.event)
         room.on_results = self.on_results
+        room.on_song_end = self.on_song_end
+        room.on_emotion = self.on_emotion
         room.on_change = self.refresh
         room.on_title_award = self.on_title_award
         room.resolve_theme = self.resolve_theme

@@ -23,7 +23,7 @@ curl http://127.0.0.1:16103/salud
 ## Lo que necesita el contenedor
 
 - **`/tablas`** (`LR_TABLAS`, solo lectura): las tablas que el lanzador genera desde una instalación del juego
-  (`levels.json`, `avatar-items.json`, `shop-items.json` y `.version`, `collections.json`, `bots.json`,
+  (`levels.json`, `avatar-items.json`, `shop-items.json` y `.version`, `collections.json`, `misiones.json`, `bots.json`,
   `music-catalog.json` y `songs.json`), todas en la misma carpeta. En una PC están en `data/` y `evidence/`. La imagen no trae nada del
   juego: sin `levels.json` y `music-catalog.json` el servidor no arranca.
 - **`/estado`** (`LR_ESTADO`, volumen): `accounts.sqlite`, `characters.sqlite` y las copias en `backups/` (al

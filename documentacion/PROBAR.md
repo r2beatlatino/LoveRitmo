@@ -80,6 +80,20 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
   faltan. A los 20 minutos, «try» sube de nivel y «present» cobra: salen sus avisos (mirar que el texto «Nivel…» se
   vea bien) y llega un correo con 100 Beat por nivel, que se recoge. El sexto regalo del día dice que el evento ya
   está completado.
+- [ ] **Misiones diarias** ([BONOS.md](BONOS.md#misiones-diarias)): el icono de misiones del lobby enseña 5 diarias,
+  con su nombre y su barra; al reconectar o cambiar de canal son las mismas. La lista normal sigue vacía y nada se queda
+  colgado.
+  - Una de «jugar N canciones» (BPM o cualquier modo): cada canción de más de 30 s sube la barra en 1, nunca 2 por
+    canción. Al llegar a la meta sale «¡Quest terminado!» y la misión queda marcada.
+  - Una de recolectar (WOW, Beats, globos o combos): sube lo que se juntó en la canción, sin pasar de la meta.
+  - Una de figuras o de jugar con alguien de cierto nivel (con dos jugadores): cuenta cuando se cumple.
+  - Cobrar: sale «Revise su recompensa en el inventario», la misión sale de la lista y el premio está en el inventario
+    sin volver a entrar: la emoción, el objeto general o la prenda de 7 días (del género del personaje y que le quede);
+    el Beat sube en el momento. Cobrar en la sala de espera sube también la EXP y el nivel; en el lobby, ver si se ven
+    al volver a entrar. El cupón (premio de las de recolectar más difíciles) aparece al volver a entrar.
+  - Renunciar a una: sale de la lista al momento (el servidor manda la lista nueva con el 297 0E: ver que la ventana la
+    redibuje) y no sale otra en su lugar.
+  - Quedarse conectado a las 05:00 (hora de Perú): llega la lista nueva y las de ayer desaparecen.
 
 ### Tienda e inventario
 - [ ] **Duración de lo comprado:** comprar una prenda, un accesorio y un conjunto por 1 día y otro indefinido.
@@ -300,4 +314,5 @@ Estos valores no salen del juego; los decidimos nosotros:
 | Comida de la mascota | 1, 7 o 30 días por 24, 48 o 96 corazones (los corazones son de la tabla) |
 | «Evolución de mascota» (8:754) | solo por Beat, 120.000 |
 | Tiempo conectado | 5 niveles de 20 min; 100 Beat por nivel al cobrar, por correo; 5 regalos al día |
+| Misiones diarias | 5 al día, cambian a las 05:00; un avance por canción; renunciar no repone; premios: 214 = 1000 EXP, 215 = 500 Beat, 216 / 217 / 218 = emoción, general o prenda de 7 días al azar |
 | Caja de la suerte | cada 4 a 10 min en la sala de espera, dura 60 s; 300 Beat, 3 corazones o 100 de EXP; la grande (10 %), 10 corazones |
