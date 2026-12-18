@@ -10,7 +10,7 @@ No se contabilizaban los WOW de la partida.
 - El servidor responde un 180 a toda la sala (receptor 0x8b8133). Cabecera: `u8 h0 | u32 puntos rojo | u32 puntos azul | u8 WOW rojo | u8 WOW azul | u8 n`, seguida de n registros de 17 bytes.
 - Los u8 de WOW se guardan con 0x901ff3 en el `+0xd` de cada equipo.
 - Ese valor lo muestra el contador `CRndTeamSurvival::TeamWow` (vtable 0xb5f6e8; 0x75f286 lee WOW con 0x8fc7f1 y puntos con 0x8fc7e9).
-- Cuando el WOW de un equipo sube, el cliente lanza el efecto (0x8b81e1–0x8b8207). El registro "레드팀 : %d, 블루팀 : %d" (0xb75a6c) imprime esos dos valores.
+- Corrección (2026-12-17): 0x8b81e1–0x8b8207 no lanza ningún efecto; solo calcula qué equipo ganó la ronda cuando llega h0 = 2. El registro "레드팀 : %d, 블루팀 : %d" (0xb75a6c) imprime esos dos valores.
 - **Ganador** (0x8b6c7f–0x8b6d1f): el equipo con más WOW; si empatan, el de más puntos.
 - `h0 == 2` lanza un evento propio (0x8b86e4); el servidor lo manda a 0, sin cambios.
 
@@ -64,3 +64,37 @@ regla original.
 
 ## Efectos secundarios
 Ninguno fuera del modo 8.
+
+## Regla de sentar (17 de diciembre de 2026)
+
+Sustituye lo anterior: el contador ya no suma cada WOW y se quita la eliminación por 10 Miss, que era regla propia.
+
+El equipo la pidió así, y resultó estar en el propio cliente, en la versión de misión del modo
+(`CMissionTeamSurvivalLogic`, 0x940310, R). En red no la decide el cliente: solo aplica el 180, así que la decide el
+servidor. No hace falta tocar el cliente.
+
+Por cada secuencia (el tercer u16 del 179, R 0x8b60e4):
+
+- Solo cuentan los WOW de los que siguen **de pie**. WOW grupal: todos los de pie de un equipo sacan WOW (R 0x940547).
+- Un WOW grupal sienta a **un** rival: el de pie con menos puntos y, si empatan, el de puesto más bajo (R 0x940850–0x9408a8, puntos de 0x929529).
+- Si los dos equipos hacen WOW grupal, se sienta uno de cada equipo, salvo que a cada uno le quede uno de pie: entonces nadie (R 0x940824–0x940833). Por eso en 1 contra 1 dos WOW no cambian nada.
+- Cuando un equipo queda entero sentado, el rival gana la ronda: el 180 va con h0 = 2, que levanta a todos (ResetSurvivor), y con +1 en el u8 del ganador (R 0x940c7b–0x940d57). Se sigue jugando.
+- El marcador rojo–azul (los u8 de la cabecera) cuenta **rondas ganadas**. Al final gana quien tiene más rondas y, si empatan, más puntos (R 0x8b6c7f).
+
+Ejemplo, 1 contra 1: rojo saca WOW y azul BIEN; azul se sienta, su equipo queda sin nadie de pie y la ronda es para rojo: 1–0.
+
+### Cómo lo hace el servidor
+
+- `survival_note`: guarda cada 179 en la secuencia que espera; la decide cuando la han mandado todos los humanos de pie, cuando llega una secuencia posterior o pasado `SURVIVAL_WAIT_S` (1 s). Quien no la manda no cuenta como WOW.
+- `survival_close`: aplica la regla y manda **un 180 por secuencia** con los juicios de todos. El cliente está hecho para eso: si en un paquete se sientan de los dos equipos, solo lanza el efecto (R 0x8b84a3).
+- Los sentados siguen mandando 179 (R 0x8b612c): suman puntos, no cuentan para el WOW grupal y van con baile -1, que el receptor se salta (R 0x8b82f3). Al que se sienta se le manda su último baile válido, porque con -1 el cliente no lo sentaría.
+- Bots: no mandan secuencias; en cada una cuentan como WOW según su precisión. Se pueden sentar.
+- Si se va el último de pie de un equipo, el rival gana la ronda en la secuencia siguiente.
+
+Pruebas: `pruebas/test_supervivencia_sentar.py` (19) y `pruebas/test_gameplay_competitivos.py`.
+
+### Pendiente
+
+- Verlo en el juego: animación de sentarse, fin de ronda, marcador y ganador.
+- Los juicios se ven al cerrarse la secuencia: si alguien va con retraso, hasta 1 s más tarde.
+- Si una secuencia sin pulsar genera un 179 con Miss está sin confirmar (I). Si no lo genera, ese jugador no cuenta como WOW pasado el segundo de espera, que es lo correcto.
