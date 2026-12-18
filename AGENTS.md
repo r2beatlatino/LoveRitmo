@@ -51,6 +51,7 @@ plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también
 | **Música**: formato, llaves, importar, recuperar, publicar | [documentacion/MUSICA.md](documentacion/MUSICA.md) → [documentacion/LLAVES_MUSICA.md](documentacion/LLAVES_MUSICA.md), [documentacion/MUSICA_SIN_LLAVES.md](documentacion/MUSICA_SIN_LLAVES.md) |
 | Cualquier resolución y proporción (parche) | [documentacion/PANTALLA_LIBRE.md](documentacion/PANTALLA_LIBRE.md) |
 | Teclas de juego elegidas, como WASD (parche) | [documentacion/TECLAS.md](documentacion/TECLAS.md) |
+| Pantallas del inicio (Ñ2Team, Crazy Diamond, Love Bit) a la medida de cada pantalla (parche + `herramientas/imagen_inicio.py`) | [documentacion/LOGO_INICIO.md](documentacion/LOGO_INICIO.md) |
 | Bonos: horario semanal, dobladores, superpoderes, topes y lo que falta | [documentacion/BONOS.md](documentacion/BONOS.md) |
 | Arreglos del cliente en memoria (`CLIENT_FIXES`) y su FF | [documentacion/ARREGLOS_CLIENTE.md](documentacion/ARREGLOS_CLIENTE.md) |
 | Panel del Coordinador, GM y `.bots` | [documentacion/PANEL.md](documentacion/PANEL.md) |

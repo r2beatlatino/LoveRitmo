@@ -20,6 +20,13 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Archivar un personaje desde el launcher: desaparece de la lista, la ranura queda vacía y el nombre se
   puede usar con otro personaje. Restaurarlo desde el panel lo devuelve con su ropa, monedas y amigos.
 
+### Pantallas del inicio ([LOGO_INICIO.md](LOGO_INICIO.md))
+- [ ] Con las imágenes instaladas (`herramientas/imagen_inicio.py instalar`), al abrir: Ñ2Team en negro con Softnyx,
+      Crazy Diamond sobre el degradé y Love Bit con el fondo nuevo, sin deformar y con el fundido. Comparar con
+      `imagen_inicio.py vista`. Probar 1024×768, 1920×1080 y una ventana de otra proporción; cambiar el tamaño mientras se ven.
+- [ ] Lo mismo con la interfaz panorámica de tamaño fijo.
+- [ ] Sin las imágenes nuevas: se ven las de fábrica.
+
 ### Arranque en ventana ([PANTALLA_LIBRE.md](PANTALLA_LIBRE.md#siempre-arranca-en-ventana))
 - [ ] Con la pantalla completa guardada en las opciones del juego, cerrar y volver a abrir: abre en ventana, sin
       «Failed creating the Direct3D device.». Lo mismo con `UISetting.dat` renombrado.
