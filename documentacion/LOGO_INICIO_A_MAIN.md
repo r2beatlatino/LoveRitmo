@@ -19,7 +19,7 @@ cualquier pantalla. Para que los jugadores lo vean hacen falta **tres cosas**, y
 | sí | no | las pantallas de fábrica (a cada pantalla que le falta una imagen, el parche la dibuja como siempre) |
 | sí | sí | **las pantallas nuevas** |
 
-Ningún orden rompe el juego, **salvo uno**: que el launcher escriba las dos ranuras sin el bloque (ver el paso 3).
+Ningún orden rompe el juego, **salvo uno**: que el launcher escriba las ranuras sin el bloque (ver el paso 3).
 
 ## Qué cambia en el cliente
 
@@ -79,7 +79,7 @@ Regenerar su base desde este repositorio, como con cualquier cambio de `apply_la
 
 - El bloque es una entrada más de la lista, con la misma forma que el de teclas: `address`, `size`, `hueco` y `bytes`.
 - **Orden**: primero `VirtualProtectEx(0xDA0100, size, PAGE_EXECUTE_READWRITE)` y escribir los `bytes`; después las
-  dos ranuras, comprobando antes que digan `722e7900`.
+  cuatro ranuras (la 2 y la 0, el destructor, de cada vtable), comprobando antes sus `before`.
 - **Importante**: los `bytes` del bloque no se pueden sacar comparando el exe parcheado con el original, porque esa zona
   no está en el archivo. Hay que tomarlos del cambio (`lanzar_firmado.parches_en_memoria` ya lo hace). Si el launcher
   escribe las ranuras sin el bloque, el juego se cierra al abrir la pantalla de logos.

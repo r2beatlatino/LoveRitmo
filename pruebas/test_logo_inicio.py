@@ -55,7 +55,8 @@ class LogoInicioTests(unittest.TestCase):
         bloque = next(c for c in self.cambios if "bytes" in c)            # lo que escribe el lanzador en la cola de .data
         uc.mem_write(bloque["hueco"][0], bytes.fromhex(bloque["bytes"]))
         uc.mem_map(0x10000000, 0x200000)
-        estado = {"libre": MONTON, "encolados": [], "original": 0, "cargas": []}
+        estado = {"libre": MONTON, "encolados": [], "original": 0, "cargas": [], "billboards": [], "liberados": [],
+                  "destruidos": []}
 
         def nuevo(tamano):
             a = estado["libre"]
@@ -101,6 +102,7 @@ class LogoInicioTests(unittest.TestCase):
 
         def billboard():
             b = nuevo(0x64)
+            estado["billboards"].append(b)
             uc.mem_write(b + 0x34, _f(1) * 4)
             uc.mem_write(b + 0x44, struct.pack("<I", blanca))
             return b
@@ -136,8 +138,25 @@ class LogoInicioTests(unittest.TestCase):
                 self.assertEqual(ecx, este)
                 estado["original"] += 1
                 return volver(0, 1)
+            if direccion == li.LIBERAR:
+                estado["liberados"].append(ecx)
+                return volver(0, 0)
+            if direccion in li.DESTRUCTORES:
+                estado["destruidos"].append((direccion, ecx, arg(0)))
+                return volver(ecx, 1)
 
         uc.hook_add(u.UC_HOOK_CODE, paso_a_paso)
+
+        def destruir(j, flags=1):
+            """El juego destruye la pantalla de logos: ranura 0 de la vtable j, thiscall(flags)."""
+            esp = 0x10010000
+            uc.mem_write(esp, struct.pack("<II", VUELTA, flags))
+            uc.reg_write(x.UC_X86_REG_ESP, esp)
+            uc.reg_write(x.UC_X86_REG_ECX, este)
+            entrada = struct.unpack("<I", leer(li.VTABLES[j]))[0]
+            uc.emu_start(entrada, VUELTA, count=20000)
+            self.assertEqual(uc.reg_read(x.UC_X86_REG_ESP), esp + 8, "ret 4")
+        estado["destruir"] = destruir
 
         def dibujar(k, L0, T0, W, H, t=0.016):
             """k: imagen de la lista que muestra el billboard del juego (None: otra cualquiera)."""
@@ -177,13 +196,13 @@ class LogoInicioTests(unittest.TestCase):
 
     # --- pruebas ---------------------------------------------------------------------------------------------------
 
-    def test_en_el_archivo_solo_cambian_dos_ranuras(self):
+    def test_en_el_archivo_solo_cambian_cuatro_ranuras(self):
         from cliente import huecos
         from cliente.logo_inicio import CODIGO
         import pefile
         pe = pefile.PE(data=self.original, fast_load=True)
         distintos = [i for i in range(len(self.original)) if self.original[i] != self.parcheado[i]]
-        self.assertEqual(len(distintos), 6)   # dos punteros de 4 bytes que difieren en 3 (comparten el byte 0x00 alto)
+        self.assertEqual(len(distintos), 12)  # cuatro punteros de 4 bytes que difieren en 3 (comparten el byte 0x00 alto)
         bloque = next(c for c in self.cambios if "bytes" in c)
         self.assertEqual(bloque["hueco"], [huecos.LOGO[0], len(bytes.fromhex(bloque["bytes"]))])
         self.assertLessEqual(huecos.LOGO[0] + bloque["hueco"][1], huecos.LOGO[1])
@@ -195,6 +214,34 @@ class LogoInicioTests(unittest.TestCase):
             o = pe.get_offset_from_rva(vtable + 8 - 0x400000)
             self.assertEqual(self.original[o:o + 4], struct.pack("<I", 0x792E72))
             self.assertEqual(self.parcheado[o:o + 4], struct.pack("<I", huecos.LOGO[0] + CODIGO))
+        for vtable, destructor in zip((0xACC3D8, 0xACC4DC), (0x40B731, 0x40BCB3)):
+            o = pe.get_offset_from_rva(vtable - 0x400000)
+            self.assertEqual(self.original[o:o + 4], struct.pack("<I", destructor))
+            nueva = struct.unpack("<I", self.parcheado[o:o + 4])[0]
+            self.assertTrue(huecos.LOGO[0] <= nueva < huecos.LOGO[0] + bloque["hueco"][1], "la ranura 0 va al bloque")
+
+    def test_al_destruirse_suelta_sus_billboards(self):
+        """18-dic: sin esto, al cerrar el juego, "The D3D device has a non-zero reference count"."""
+        from cliente.logo_inicio import DESTRUCTORES, PANTALLAS
+        for j in (0, 1):
+            dibujar, estado, _ = self.juego()
+            dibujar(0, 0, 0, 1920, 1080)
+            propios = list(estado["billboards"])
+            self.assertEqual(len(propios), sum(len(p) for p in PANTALLAS))
+            estado["destruir"](j)
+            self.assertEqual(sorted(estado["liberados"]), sorted(propios), "cada billboard propio, una vez")
+            self.assertEqual(len(estado["destruidos"]), 1)
+            destructor, this, flags = estado["destruidos"][0]
+            self.assertEqual((destructor, flags), (DESTRUCTORES[j], 1), "sigue con el destructor del juego, con sus flags")
+            # ⟲ el control al revés: otra vez no suelta nada (ya no son suyos)
+            estado["destruir"](j)
+            self.assertEqual(len(estado["liberados"]), len(propios))
+
+    def test_sin_dibujar_nunca_no_suelta_nada(self):
+        dibujar, estado, _ = self.juego()
+        estado["destruir"](1)
+        self.assertEqual(estado["liberados"], [])
+        self.assertEqual(len(estado["destruidos"]), 1)
 
     def test_convive_con_pantalla_libre_y_teclas(self):
         from cliente.logo_inicio import install

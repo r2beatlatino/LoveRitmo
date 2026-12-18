@@ -30,10 +30,12 @@ se puede cambiar son los archivos (una imagen por pantalla, que se estira).
 
 ## Qué se parchea
 
-1. **Ranura 2 de las dos vtables** (`0xacc3e0` y `0xacc4e4`, antes `0x792e72`): pasan a una función propia. Son los
-   únicos bytes del exe que cambian, además del hueco.
-2. **Bloque** en `0xda0100..0xda1000` ([`cliente/huecos.py`](../cliente/huecos.py), `LOGO`): nombres, tabla de
-   capas y código (1843 bytes). Es la cola de la última página de `.data`, después de su `VirtualSize` (`0xda00dc`):
+1. **Ranura 2 de las dos vtables** (`0xacc3e0` y `0xacc4e4`, antes `0x792e72`): pasan a una función propia.
+2. **Ranura 0 de las dos vtables**, el destructor (`0xacc3d8`, antes `0x40b731`, y `0xacc4dc`, antes `0x40bcb3`): pasan
+   a una entrada del bloque que suelta los billboards propios y sigue con el destructor del juego (ver «Al cerrar»).
+   Las cuatro ranuras son los únicos bytes del exe que cambian, además del hueco.
+3. **Bloque** en `0xda0100..0xda1000` ([`cliente/huecos.py`](../cliente/huecos.py), `LOGO`): nombres, tabla de
+   capas y código (2298 bytes). Es la cola de la última página de `.data`, después de su `VirtualSize` (`0xda00dc`):
    el cargador la deja en cero, ningún global llega ahí y ninguna instrucción del juego la nombra (las 24
    coincidencias de bytes son desplazamientos de otras instrucciones). El relleno de `.rdata` que usan teclas, el
    botón «Abrir todo» y el respaldo de mascotas ya no tiene lugar, y el de la cabecera y el de `.text` tampoco.
@@ -54,6 +56,20 @@ La función, en cada llamada:
   panorámica y la pantalla libre, que dejan cada una su proyección.
 - Encola las capas de la pantalla k en orden, con la profundidad y el alfa del billboard del juego (el fundido se
   conserva).
+
+### Al cerrar: soltar lo propio
+
+El juego, al destruir la pantalla de logos (ranura 0: `0x40b57f` / `0x40bb21`), suelta su billboard y su lista con
+`0x4011b7` (resta la referencia en `+4` y, en 0, llama al destructor del objeto). Los billboards de las capas son
+nuestros y cada uno tiene una referencia a su textura (`+0x44`, que nace con la blanca de `[0xd42d98]`, nunca en 0).
+Sin soltarlos, al cerrar el juego aparece «The D3D device has a non-zero reference count, meaning some objects were not
+released» (18-dic, launcher 3.0.51, con las imágenes nuevas; sin ellas no aparecía).
+
+Por eso la ranura 0 pasa por `liberar`: suelta cada billboard propio con `0x4011b7`, olvida las texturas (son del
+gestor de `CARGAR`: el juego tampoco las suelta) y deja el bloque como antes de la primera vez. Después sigue con el
+destructor del juego con `ecx` y sus flags intactos. Corre una vez, al cerrar: la pantalla de logos vive hasta el
+final. Probado en el juego, cerrándolo como un jugador (`WM_CLOSE`), antes, durante y después de los logos, con y sin
+las imágenes nuevas.
 
 Cada capa es un registro de datos (`PANTALLAS` en `cliente/logo_inicio.py`): ancho = mín(cW·W, cH·H) con la proporción
 de su imagen (o estirada a W×H), x = L + px·W + qx·ancho, y = T + py·H + qy·alto. Los anchos en B = mín(W, A), con
@@ -99,4 +115,4 @@ Un cliente sin el parche nuevo sigue mostrando las imágenes de fábrica: por es
 El launcher de la plataforma aplica la misma lista de cambios: hay que avisarle para que regenere su base, porque este
 parche toca `apply_lab_patch.py`, `lanzar_firmado.py` y `cliente/huecos.py`. El bloque nuevo es uno más de la lista
 (dirección `0xDA0100`, `size` y `bytes`), igual que el de teclas: permiso con `VirtualProtectEx`, escribir los `bytes`
-y después las dos ranuras, comprobando antes sus `before`.
+y después las cuatro ranuras, comprobando antes sus `before`.
