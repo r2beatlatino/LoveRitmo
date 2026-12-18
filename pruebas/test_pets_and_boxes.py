@@ -10,6 +10,7 @@ from servidor.juego.avatar_inventory import (
     ACCESSORY_ITEM,
     NO_ITEM,
     SLOT_PARTS,
+    basic_body_clothing,
     change_composition,
     complete_outfit,
     equipped_extra_uids,
@@ -59,7 +60,13 @@ def _with_synthetic_catalog():
         mock.patch("servidor.juego.pets.catalog", lambda: shop_cat),
         mock.patch("servidor.juego.shop.catalog", lambda: shop_cat),
     ):
-        yield avatar, shop_cat
+        # basic_body_clothing guarda en cache lo que lee de avatar_items: sin vaciarla, el catalogo
+        # falso se queda para las pruebas que corren despues (test_reparacion2_ropa con tablas).
+        basic_body_clothing.cache_clear()
+        try:
+            yield avatar, shop_cat
+        finally:
+            basic_body_clothing.cache_clear()
 
 
 def _make_account(store, account=1):

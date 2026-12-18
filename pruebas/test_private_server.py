@@ -4841,6 +4841,8 @@ def game_catalog():
                     wear("Form_00_Male" if gender == "Male" else "Form_01_Female", ((kind, sn),))
     for box_sn, items in boxes.ATTEND_OUTFITS.items():
         wear("Form_00_Male" if boxes.ATTEND_BOX_BODIES[box_sn] == "Male" else "Form_01_Female", items)
+    for retired_sn in (435, 460):
+        add(8, retired_sn, sell=False, condition="SoldOut", prices=[0] * 4)
     for pack_sn, (target_sn, quantity) in boxes.PACK_ITEMS.items():
         add(8, pack_sn, server_sn=target_sn, single_quantity=quantity)
     for sn, stars in ((247, 9), (248, 15), (249, 25), (250, 20)):
@@ -5534,8 +5536,8 @@ class XmasBoxTests(ServerTestCase):
             take_reply = next(body for cmd, body in take_pkts if cmd == 139)
             self.assertEqual(take_reply[0], mail.TAKEN, f"Fallo al cobrar premio de 8:{sn}")
 
-        # Cajas habilitadas en la tienda aunque la tabla base traiga SoldOut (435, 460, 762, 995..1000, 1288, 1326) y huevos (873, 976, 1054).
-        for sn in (435, 460, 762, 873, 976, 995, 996, 997, 998, 999, 1000, 1054, 1288, 1326):
+        # Cajas habilitadas en la tienda aunque la tabla base traiga SoldOut (762, 995..1000, 1288, 1326) y huevos (873, 976, 1054).
+        for sn in (762, 873, 976, 995, 996, 997, 998, 999, 1000, 1054, 1288, 1326):
             entry = cat[f"8:{sn}"]
             payment = 3 if entry["currency"] == "Cash" else 2
             await alice.send(104, shop.REQUEST.pack(payment, 8, sn, 1, 0, 0))
@@ -5555,6 +5557,14 @@ class XmasBoxTests(ServerTestCase):
                 take_egg = await drain_until(alice, lambda pkts: any(cmd == 139 for cmd, _ in pkts))
                 self.assertEqual(next(b for c, b in take_egg if c == 139)[0], mail.TAKEN)
 
+        # Cupones y cajas de cupones retirados de la venta y del catalogo de cajas.
+        for retired_sn in (435, 460):
+            self.assertFalse(random_boxes.is_shop_box(retired_sn))
+            retired_pay = 3 if cat[f"8:{retired_sn}"]["currency"] == "Cash" else 2
+            await alice.send(104, shop.REQUEST.pack(retired_pay, 8, retired_sn, 1, 0, 0))
+            buy_retired = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))
+            self.assertNotEqual(next(b for c, b in buy_retired if c == 105)[0], shop.OK)
+
         # Premios fieles a cada caja tematica.
         rng = random.Random(42)
         for _ in range(15):
@@ -5570,6 +5580,8 @@ class XmasBoxTests(ServerTestCase):
             self.assertTrue(rk == 1 and 9223 <= rsn <= 9236 and rdur == 2)
             rk, rsn, rdur = random_boxes.roll_shop_box(938, cat=cat, form="Form_01_Female", rng=rng)
             self.assertTrue(rk == 8 and 940 <= rsn <= 944)
+            rk, rsn, rdur = random_boxes.roll_shop_box(1000, cat=cat, form="Form_01_Female", rng=rng)
+            self.assertNotEqual(rk, shop.COUPON_ITEM)
             rk, rsn, rdur = random_boxes.roll_shop_box(873, cat=cat, form="Form_00_Male", rng=rng)
             self.assertIn((rk, rsn), random_boxes._PET_EGGS["unicorn_egg"]["Male"])
             self.assertEqual(rdur, 4)
@@ -5579,19 +5591,13 @@ class XmasBoxTests(ServerTestCase):
             rk, rsn, rdur = random_boxes.roll_shop_box(1054, cat=cat, form="Form_00_Male", rng=rng)
             self.assertIn((rk, rsn), random_boxes._PET_EGGS["dragon_egg"]["Male"])
             self.assertEqual(rdur, 4)
-            rk, rsn, rdur = random_boxes.roll_shop_box(460, cat=cat, form="Form_01_Female", rng=rng)
-            self.assertIn((rk, rsn), ((15, 32), (15, 36), (15, 40), (15, 46)))
-            self.assertEqual(rdur, 4)
             rk, rsn, rdur = random_boxes.roll_shop_box(494, cat=cat, form="Form_01_Female", rng=rng)
             self.assertIn((rk, rsn), ((8, 244), (8, 245), (8, 246), (8, 351), (8, 255), (8, 257), (8, 259), (8, 352)))
             self.assertEqual(rdur, 1)
 
-        # Verifica las tasas reajustadas en 460 (100% ~1%), 494 (sin 10+3), 866 (sala VIP 30d ~3%) y 1283 (alas ~5%).
+        # Verifica las tasas reajustadas en 494 (sin 10+3), 866 (sala VIP 30d ~3%) y 1283 (alas ~5%).
         stat_rng = random.Random(2026)
         n = 4000
-        rolls_460 = [random_boxes.roll_shop_box(460, cat=cat, form="Form_01_Female", rng=stat_rng)[:2] for _ in range(n)]
-        pct_100 = rolls_460.count((15, 46)) / n
-        self.assertTrue(0.004 <= pct_100 <= 0.02, pct_100)
         rolls_494 = [random_boxes.roll_shop_box(494, cat=cat, form="Form_01_Female", rng=stat_rng)[:2] for _ in range(n)]
         self.assertFalse(any(sn in (256, 258, 260, 353) for _, sn in rolls_494))
         self.assertGreaterEqual(sum(1 for _, sn in rolls_494 if sn in (244, 245, 246, 351)) / n, 0.80)

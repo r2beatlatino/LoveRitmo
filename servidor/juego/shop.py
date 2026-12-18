@@ -19,9 +19,8 @@ COUPLE_ITEM=11   # objetos de pareja (newcoupleiteminfotable)
 FAM_ITEM=12      # skins de Fam (famitemtable)
 COUPON_ITEM=15   # cupones de descuento (discountcuponiteminfo)
 DAYS={1:1,2:7,3:30,4:0}
-# Regla propia (documentacion/PROBAR.md): cajas que la tabla del juego trae con precio 0 y SoldOut y que
-# este servidor vende igual. 8:435 "Random (Cupon de DC)" a 500 Cash.
-BOX_CASH_PRICES = {435: 500}
+BOX_CASH_PRICES = {}
+RETIRED_GENERAL_SNS = frozenset((435, 460))
 # El byte de duracion que llega en la compra (104) es la opcion de la tienda (1 dia, 2 semana, 3 mes,
 # 4 indefinido: CPurchaseDayType 0x005a63cc-0x005a65d6), pero en el objeto del inventario (105, 17,
 # 18, 24, 2006 y regalos) es el tipo de periodo: 1 = sin caducidad y 2 = tiempo restante. El propio
@@ -263,7 +262,7 @@ def check(store,prices,request,account=1,now=None):
     if kind not in (1,7,8,9) or not entry:return fail('tipo_o_item_desconocido')
     from servidor.juego import random_boxes
     is_box = kind==8 and (random_boxes.is_shop_box(sn) or random_boxes.is_xmas_box(sn) or random_boxes.is_package_box(sn))
-    if not entry['sell'] or (entry['condition']=='SoldOut' and not is_box):return fail('no_en_venta')
+    if (kind == 8 and sn in RETIRED_GENERAL_SNS) or not entry['sell'] or (entry['condition']=='SoldOut' and not is_box):return fail('no_en_venta')
     if duration not in (1,2,3,4):return fail('duracion_invalida')
     # Sin fecha, las opciones 2-4 darian el mismo objeto a mayor precio (la cantidad real que
     # representan no se conoce): solo se vende la primera.
