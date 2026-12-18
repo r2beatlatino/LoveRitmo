@@ -54,7 +54,7 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - **Ficha de otro jugador** por nombre (553 → 554). Sale bien con chicas y con cualquier número de cuenta.
 - **Respuestas del lobby:**
   - ping (749 → 750);
-  - asistencia, colección y tutoriales;
+  - asistencia y tutoriales (la colección tiene su propio punto, en la sección 8);
   - lista de Fam (470/15);
   - avisos que no necesitan respuesta.
 - **Personajes:**
@@ -163,6 +163,7 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - Medidor con puntos por partida jugada en la misma sala, y premio por correo: oro en los niveles 1 a 4 y, en el 5, el accesorio FootHold elegido (chico o chica), por un mes.
 - **Extras de boda** (solo casados): historia de amor e historia de boda con sus recompensas (EXP de boda y objetos por correo), nivel de boda que mejora el anillo (1 a 12) y «Recuerdo infinito» (un objeto deja de caducar). El árbol del amor contesta, pero no se puede jugar: no hay agua del amor.
 - **Horóscopo** del diario (298 → 299) por 1 corazón y la tienda de eventos contesta sin colgarse (211 → 212).
+- **Colecciones del Diario** (2022 → 2023): los 3 álbumes de máscaras se guardan por personaje (también las que ya tenía en el inventario), con el aviso de «nueva colección» solo la primera vez y el premio de cada tema una sola vez por correo. Detalle en [BONOS.md](BONOS.md#colecciones-diario--colección).
 - **Dobladores y superpoderes**: «Dobla tu EXP» y «Dobla tus Beats» dan el doble durante 100 canciones, y los superpoderes (1504 → 1505) suben el premio de toda la sala por una canción. Detalle en [BONOS.md](BONOS.md).
 - **Horario semanal de bonos**: EXP, Beat, Golden Time y fin de semana se encienden solos, con aviso a todos, y se cambian por la puerta del panel sin reiniciar. Falta la pantalla en el repositorio del Coordinador ([PANEL.md](PANEL.md#el-horario-de-bonos)).
 - **Ranking** (231–236, 285/286): nivel, popular (por amigos), pareja y boda, con páginas y búsqueda por nombre. También Fam (por puntos) y guerra de Fam. **Semana pasada:** foto semanal de todos los tableros, que también da el puesto anterior de cada uno.
