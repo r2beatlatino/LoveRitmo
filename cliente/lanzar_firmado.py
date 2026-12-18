@@ -44,7 +44,8 @@ class PROCESS_INFORMATION(ctypes.Structure):
 
 def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz="wide", ventana=None, musica="cifrada", teclas=None, server_port=PUERTO_DE_FABRICA):
     """(tramos [(VA, bytes)], bloques [(VA, tamano, bytes)], manifiesto): la diferencia entre el original y lo que
-    produce apply_lab_patch.py. Los bloques de pantalla libre y teclas van en huecos del propio exe (cliente/huecos.py);
+    produce apply_lab_patch.py. Los bloques de pantalla libre, teclas y pantallas del inicio van en huecos del propio exe
+    (cliente/huecos.py; el del inicio, en la cola de .data que no esta en el archivo, sale de los "bytes" de su cambio);
     el HUD `.lrwide` sigue en una seccion nueva despues del exe."""
     data = original.read_bytes()
     with tempfile.TemporaryDirectory() as carpeta:
@@ -58,11 +59,23 @@ def parches_en_memoria(original, server_ip, fps, resolucion="original", interfaz
     base = pe.OPTIONAL_HEADER.ImageBase
     if pe.OPTIONAL_HEADER.DllCharacteristics & 0x40:
         raise ValueError("El exe usa ASLR: este prototipo asume base fija")
-    en_huecos = [e["hueco"] for e in [manifest["display"], *manifest["changes"]] if "hueco" in e]
+    con_hueco = [e for e in [manifest["display"], *manifest["changes"]] if "hueco" in e]
+    en_huecos = [e["hueco"] for e in con_hueco]
     nuevas = []
-    for va, tamano in en_huecos:
-        offset = pe.get_offset_from_rva(va - base)
-        nuevas.append((va, tamano, parcheado[offset:offset + tamano]))
+    for e in con_hueco:
+        va, tamano = e["hueco"]
+        rva = va - base
+        en_archivo = rva + tamano <= pe.OPTIONAL_HEADER.SizeOfHeaders or any(
+            s.VirtualAddress <= rva and rva + tamano <= s.VirtualAddress + s.SizeOfRawData for s in pe.sections)
+        if not en_archivo:
+            # Cola de la seccion que no esta en el archivo (huecos.LOGO): el cambio trae sus bytes.
+            contenido = bytes.fromhex(e["bytes"])
+            if len(contenido) != tamano:
+                raise ValueError(f"El bloque de {va:#x} no trae sus {tamano} bytes")
+        else:
+            offset = pe.get_offset_from_rva(va - base)
+            contenido = parcheado[offset:offset + tamano]
+        nuevas.append((va, tamano, contenido))
     # Secciones NUEVAS (el parche panoramico agrega .lrwide al final): se reservan en el proceso.
     if len(parcheado) != len(data):
         nombres = {s.Name for s in pe.sections}
