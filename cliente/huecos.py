@@ -1,4 +1,4 @@
-"""Huecos del propio LoveRitmo.exe para los bloques que se cargan en memoria (pantalla libre y teclas).
+"""Huecos del propio LoveRitmo.exe para los bloques que se cargan en memoria (pantalla libre, teclas y pantallas del inicio).
 
 Windows carga el exe siempre en 0x400000: no trae tabla de reubicacion, asi que su memoria es suya en cualquier PC.
 Una direccion fija FUERA del exe (0xdb0000, la de antes) puede estar ocupada: con la proteccion "ASLR ascendente"
@@ -12,6 +12,11 @@ TECLAS = (0xCAE500, 0xCAE800)     # relleno de .rdata (0xcae500..0xcae7ff); 0xca
 # Ultimos 64 bytes del relleno de .rdata: respaldo de solo lectura de pet_fix. Vacio en el exe y sin ninguna
 # referencia absoluta del juego. No usar .data: aunque el archivo traiga ceros, ahi viven globales del juego.
 RESPALDO_MASCOTAS = (0xCAEFC0, 0xCAF000)
+# Cola de .data despues de su VirtualSize (termina en 0xda00dc): el cargador la deja en cero, ningun global llega ahi y
+# el juego no la nombra (las 24 coincidencias de bytes son desplazamientos de otras instrucciones). No esta en el
+# archivo: el bloque viaja con sus bytes en el cambio ("bytes") y solo existe en memoria. Pantallas del inicio
+# (cliente/logo_inicio.py).
+LOGO = (0xDA0100, 0xDA1000)
 
 
 def colocar(output, image, hueco, payload):
