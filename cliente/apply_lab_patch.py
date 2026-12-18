@@ -106,6 +106,10 @@ CLIENT_FIXES = (
     # que comprueba tiempo restante y envia 2034 sub 8 (complete_now).
     (0x0067bc76, "c745ec07a06700", "c745ecf89e6700",
      "Jardin Proceso: enlazar 0x00679ef8 (2034 sub 8) en lugar de 0x0067a007 (No se puede terminar)"),
+    # Cajas aleatorias (CUIPopup_RandBox): cuando el jugador tiene >= 2 cajas en [0xd5d968], mueve Abrir a x=402
+    # y crea el boton amarillo 130x38 "ABRIR TODO" a x=535 (PNG integrado en memoria, sin nodo de texto encima).
+    # Al pulsarlo envia 184 <IB sn, min(qty,10)> y cierra la ventana; al llegar 185 con res=2 muestra confirmacion.
+    *__import__("cliente.randbox_assets", fromlist=["randbox_patch_entries"]).randbox_patch_entries(),
 )
 
 

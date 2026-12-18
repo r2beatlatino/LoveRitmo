@@ -131,6 +131,36 @@ class IpEnReservaTests(unittest.TestCase):
         self.assertIn(bytes.fromhex("c745ec07a06700"), original)
         self.assertIn(bytes.fromhex("c745ecf89e6700"), parcheado)
 
+    def test_cajas_boton_abrir_todo_parcheado(self):
+        import struct
+        import zlib
+        from cliente.randbox_assets import ABRIR_TODO_PNG
+        pos = 8
+        idat = b""
+        while pos < len(ABRIR_TODO_PNG):
+            clen, ctype = struct.unpack_from(">I4s", ABRIR_TODO_PNG, pos)
+            cdata = ABRIR_TODO_PNG[pos + 8:pos + 8 + clen]
+            ccrc = struct.unpack_from(">I", ABRIR_TODO_PNG, pos + 8 + clen)[0]
+            self.assertEqual(ccrc, zlib.crc32(ctype + cdata) & 0xFFFFFFFF, ctype)
+            if ctype == b"IDAT":
+                idat += cdata
+            pos += 12 + clen
+        self.assertEqual(len(zlib.decompress(idat)), 38 * (1 + 130 * 4))
+        original, parcheado, _ = self.parchear("127.0.0.1")
+        self.assertIn(bytes.fromhex("e85c23efff"), original)
+        self.assertIn(bytes.fromhex("e84eb60200"), original)
+        self.assertIn(bytes.fromhex("e8c65a4200"), parcheado)
+        self.assertIn(bytes.fromhex("e8bf9d1300"), parcheado)
+        self.assertIn(b"boxopen_all_bt_normal.png\x00", parcheado)
+        self.assertIn(ABRIR_TODO_PNG, parcheado)
+        self.assertIn("Se abrieron %d cajas.".encode("utf-16le"), parcheado)
+        # Con 1 sola caja, hook_ctor_tex debe saltar directo a ctor_tex_done (rel32), nunca con 7c 15.
+        self.assertIn(bytes.fromhex("83f8020f8c"), parcheado)
+        self.assertNotIn(bytes.fromhex("83f8027c15"), parcheado)
+        # 0x006a2204 (push 7; push 7 -> 0x98d6d0) no es el tamano de una tabla: es el tamano de pagina de
+        # texturas, y sus 1061 llamadas pasan 7. La textura nueva entra en el mapa del popup (0x59466a).
+        self.assertEqual(original[0x2a2204:0x2a2208], parcheado[0x2a2204:0x2a2208])
+
     def test_intro_estira_en_todas_las_resoluciones_panoramicas(self):
         import struct
         from cliente.display_adapter import SIZES, WIDE
