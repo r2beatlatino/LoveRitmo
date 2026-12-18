@@ -50,6 +50,7 @@ from servidor.juego import ranking
 from servidor.juego import shout
 from servidor.juego import wedding
 from servidor.juego import tiempo_conectado
+from servidor.juego import misiones_diarias
 from servidor.comun.voice_protocol import DEFAULT_VOICE_PORT
 from servidor.juego.voice_chat import VoiceRelayServer, open_voice_endpoint
 from servidor.juego import fam
@@ -197,6 +198,12 @@ class LabServer:
         self.attendance = attendance.AttendanceStore(self.characters.connection, self.characters, mail=self.mail)
         # Tiempo conectado: la barra de tiempo del lobby (774/775, 2018/2019) con premio por correo.
         self.timegauge = tiempo_conectado.ConnectedTime.from_config(self.characters.connection, self.config, mail=self.mail)
+        # Misiones diarias (294/295/297): las 5 del dia, sus avances y el premio al inventario.
+        self.quests = misiones_diarias.DailyQuests.from_config(
+            self.characters.connection, self.config, characters=self.characters, prices=lambda: self.item_prices,
+            has_song=self.has_song, gender=self.gender_name)
+        self.rooms.on_song_end = self.quest_song_end
+        self.rooms.on_emotion = self.quests.emotion_used
         self.invites = invites.Invites()
         self.rooms.on_results = self.room_results
         self.rooms.on_title_award = self.award_title
@@ -356,6 +363,35 @@ class LabServer:
                 await self.announce_bonus()
             except Exception as error:  # noqa: BLE001 - un aviso que falla no para el horario
                 self.event("bonus_schedule_failed", detail=type(error).__name__)
+            try:
+                await self.quest_rollover()
+            except Exception as error:  # noqa: BLE001 - igual: el cambio de dia de las misiones no para el horario
+                self.event("quest_rollover_failed", detail=type(error).__name__)
+
+    def has_song(self, song):
+        """Si el servidor tiene esa cancion (con llave o plana): las misiones de una cancion solo salen si se puede tocar."""
+        return f"0:{song}" in (getattr(self.music_catalog, "entries", None) or {})
+
+    def quest_song_end(self, room):
+        """Cancion terminada con premio (antes del 81): habilita un avance de cada mision de quienes la jugaron."""
+        if room.session.played_s >= rooms.MIN_REWARD_S:
+            # Solo quien tuvo premio en el 81 (quien se quedo quieto con 0 puntos no avanza misiones).
+            rewarded = {room.session.reward_accounts[slot] for slot, prize in room.session.rewards.items()
+                        if slot in room.session.reward_accounts and any(prize)}
+            self.quests.song_finished(rewarded)
+
+    async def quest_rollover(self):
+        """A las 05:00 (zona del horario de bonos) cambian las misiones diarias: a cada conectado, las nuevas (297 03).
+        El receptor siempre escucha y no cierra el juego (0x5da0a2): se manda en cualquier pantalla."""
+        if not self.quests.rollover():
+            return
+        for account in list(self.lobby.members):
+            if self.characters.get(account) is None:
+                continue
+            packet = self.quests.new_day(account)
+            self.event("quest_new_day", account_id=account, sent=packet is not None)
+            if packet is not None:
+                await self.push(account, *packet)
 
     async def welcome_bonus(self, account):
         """A quien entra con un bono en marcha, el mismo aviso, una vez por bono."""
@@ -1807,8 +1843,17 @@ class LabServer:
                         await room.deliver(room.members(), [(284, reply)])
                     else:
                         await send(284, reply)
-                elif identifier == 294 and logged_in and body in (b"\0", b"\1"):
-                    await send(295, body + b"\0\0")
+                elif identifier == misiones_diarias.CS_REQ_QUEST and logged_in and (answer := self.quests.request(account, body)) is not None:
+                    # Misiones (servidor/juego/misiones_diarias.py): 01, 0C, 05 y 06 se contestan siempre (sin el 295 ese
+                    # componente del cliente queda esperando toda la sesion); la lista normal (00) sigue vacia.
+                    packets, detail = answer
+                    for packet in packets:
+                        await send(*packet)
+                    if detail.get("exp") and room is not None and seat is not None and seat.group == 0 and not room.session.started:
+                        # En la sala de espera el 254 sub 5 suma la EXP y recalcula el nivel (0x00533c02), como el panel;
+                        # en el lobby queda guardada y se ve al volver a entrar.
+                        await send(254, struct.pack("<HII", 5, account, detail["exp"]))
+                    event("quest", account_id=account, **detail)
                 elif identifier == CS_REQ_ECONOMIC and logged_in:
                     await send(SC_SEND_ECONOMIC, self.characters.economic(account))
                 elif identifier == CS_CHANGE_EQUIPCOMPOSITION and logged_in:
@@ -2211,6 +2256,11 @@ async def run(args, stop=None):
         if catalog() and not any("bonuses" in item for item in catalog().values()):
             # Tablas de antes de la version 7 del catalogo: los accesorios no dan bono hasta volver a generarlas.
             implementation.event("catalogo_sin_bonos", version=VERSION)
+        if implementation.quests.tables:
+            # Cuantas misiones diarias entran en el sorteo y por que quedan fuera las demas (documentacion/BONOS.md).
+            prices, has_song = implementation.item_prices, implementation.has_song
+            implementation.event("misiones_diarias", sorteo=len(implementation.quests.tables.pool(prices, has_song)),
+                                 fuera={reason: len(found) for reason, found in implementation.quests.tables.excluded(prices, has_song).items()})
         voice_port = config["voice_port"] if config is not None else getattr(args, "voice_port", DEFAULT_VOICE_PORT)
         if args.role != "login" and voice_port:
             try:

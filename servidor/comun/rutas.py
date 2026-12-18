@@ -2,7 +2,7 @@
 
 Sin variables todo queda como siempre (las tablas las genera el lanzador al preparar el juego):
     tablas  data/levels.json, data/avatar-items.json, data/shop-items.json (y .version),
-            data/bots.json, data/music-catalog.json y evidence/songs.json
+            data/misiones.json, data/bots.json, data/music-catalog.json y evidence/songs.json
     estado  data/ (bases SQLite y sus copias en data/backups/) y evidence/login-layout.ndjson
 
 En un contenedor (despliegue/LEEME.md):
@@ -20,6 +20,7 @@ ORIGEN = {
     "avatar-items.json": "data",
     "shop-items.json": "data",
     "shop-items.version": "data",
+    "misiones.json": "data",
     "bots.json": "data",
     "music-catalog.json": "data",
     "songs.json": "evidence",

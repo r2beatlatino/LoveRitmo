@@ -2,8 +2,8 @@
 
 Qué bonos aplica el servidor al premio de cada canción, cómo se acumulan y qué falta. Código: `servidor/juego/bonuses.py`,
 `servidor/juego/bonus_schedule.py` y `RoomSession.team_bonuses` en `servidor/juego/room_runtime.py`; pruebas:
-`pruebas/test_bonos.py`, `pruebas/test_horario_bonos.py` y `pruebas/test_bonos_equipo.py`. Las mascotas evolutivas y el
-tiempo conectado tienen su sección más abajo. **R** = leído en el ejecutable o en una tabla; **I** = inferido; **propia** = regla del servidor.
+`pruebas/test_bonos.py`, `pruebas/test_horario_bonos.py` y `pruebas/test_bonos_equipo.py`. Las mascotas evolutivas, el
+tiempo conectado y las misiones diarias tienen su sección más abajo. **R** = leído en el ejecutable o en una tabla; **I** = inferido; **propia** = regla del servidor.
 
 ## Cómo se acumulan (propia)
 
@@ -320,13 +320,126 @@ los reales, así que conviene dejarlo en 1200.
 Es otro sistema (1502 → 1503) y el servidor no lo usa. Contestaba nivel 0 y ahora contesta **nivel 1**, porque la
 ventana lee la fila del nivel − 1 sin tope (R 0x65615e).
 
+## Misiones diarias
+
+Es el icono de misiones (quests) del lobby, pestaña de las diarias. Código: `servidor/juego/misiones_diarias.py` y
+`servidor/main.py`; pruebas: `pruebas/test_misiones_diarias.py`. Las misiones y sus premios están en las tablas del
+cliente (`dailyquest_info`, `quest_reward`, R 0x83b33c y 0x83c3a5) y **el cliente decide solo si se cumplió la
+condición** (canción, BPM, cuerpos de la sala, nivel de los demás, recolectar…; R 0x860f2e–0x861087): el servidor elige
+las del día, cuenta, avisa al completar y entrega el premio. No es el modo Misión (`missionlist.slk`), que es otro sistema.
+
+### Reglas (decididas por el dueño del proyecto)
+
+- **5 al día**, sorteadas entre las de `dailyquest_info` con una semilla de personaje y día: reconectar o cambiar de
+  canal da las mismas, y quedan guardadas. **Cambian a las 05:00** en la zona del horario de bonos (UTC-5), como dice el
+  propio cliente (`QUEST_RESET_INFO`: «Si no terminas las misiones, desaparecerán»): las no terminadas y las no
+  cobradas se pierden. A quien está conectado a esa hora le llega la lista nueva (297 03) en cualquier pantalla.
+- **Fuera del sorteo** (con las tablas de hoy, 20 de 159; quedan 139):
+
+  | Motivo | Cuántas | Por qué |
+  |---|---|---|
+  | `emocion_que_no_se_vende` | 0 hoy (patrón 1) | La emoción que piden no se vende en ninguna forma. Las 42 de emoción entran: la emoción de a dos (besito, vasos, abrazo…) se vende en paquetes «(5)» de Cash, que con el parche [Sin Cash](SIN_CASH.md) se compran en Beat (decidido el 2026-12-18) |
+  | `figura_8_cuerpos` | 10 (patrón 3 con t1 + t3 = 8) | Piden la sala llena con 8 cuerpos concretos |
+  | `cancion_que_no_esta` | 9 (patrón 0 con t0 = 0) | Piden una canción original (425, 635, 856, 906, 919, 920, 1416) que el servidor no tiene: no hay sus llaves. Si algún día se recuperan, entran solas |
+  | `pareja` | 1 (la 59, patrón 2) | Su único disparador en este servidor es el aviso de ruptura (273 sub 0A, R 0x5d9bbb): premiaría romper la pareja |
+
+  También quedarían fuera las filas apagadas, sin meta o con un premio que no esté en `quest_reward` (hoy ninguna). Al
+  arrancar, el registro dice `misiones_diarias` con cuántas entran y cuántas quedan fuera por cada motivo. Las de
+  emoción se comprueban con el catálogo (entra si la emoción o un paquete suyo está a la venta, en Beat o en Cash), y las de canción con el catálogo de
+  música del servidor. Las 3 de «jugar con alguien de nivel 7 / 23» (patrón 4) son difíciles pero posibles: entran.
+- **Antitrampas** (propia): el servidor solo cuenta. **Un avance por misión y por canción terminada** que el servidor vio
+  terminar con premio en el 81 (más de `rooms.MIN_REWARD_S` y con puntos: quien se queda quieto no avanza; se apunta
+  antes de mandar el 81, porque el cliente manda los avances al recibirlo). Las de **emoción** avanzan una vez por
+  emoción de dos o de grupo que el servidor reenvía en la sala (a quien la manda y a quien la recibe): el cliente las
+  comprueba al mandarlas o recibirlas (R 0x539806, llamada desde 0x53a6a5 y 0x53adbc; I que sean esos manejadores), no
+  al terminar la canción. Las marcas de canción y de emoción se borran a las 05:00. En recolectar cuenta la cantidad que mande, con tope de lo que falta para la meta y de 5000 por canción
+  (`COLLECT_MAX`). Además tiene que ser una misión de hoy, sin renunciar, sin terminar y con el patrón de la tabla. Lo
+  que no vale se contesta igual con resultado 1.
+- **Renunciar** (propia): la misión sale de la lista y **no se repone** ese día (así no se puede «buscar» una fácil).
+  Con eso se pierde su premio aunque ya estuviera terminada.
+- **Cobrar**: una sola vez, en una transacción (cobrada + premio). La cobrada **sale de la lista** (el cliente la pide
+  otra vez al cobrar). Con el inventario lleno no se cobra y se puede intentar después.
+- **Premio al inventario** (no por correo), según el sexo del personaje (la tabla tiene una lista por sexo). Sin bonos
+  ni el ×10 de Sin Cash.
+
+| `server.json` | Entorno | Por defecto |
+|---|---|---|
+| `daily_quests` | `LR_MISIONES` | 1 (con 0 las listas van vacías y todo se contesta con resultado 1) |
+| `daily_quests_count` | `LR_MISIONES_CANTIDAD` | 5 misiones al día (de 1 a 50) |
+| `daily_quests_exp` | `LR_MISIONES_EXP` | 1000 EXP de la «Sorpresa EXP» (214) |
+| `daily_quests_beat` | `LR_MISIONES_BEAT` | 500 Beat de la «Sorpresa Beats» (215) |
+
+### Premios
+
+Los premios de las diarias (`quest_reward`, R) usan siete filas. Las cajas 214–218 («DQ reward», `RandBox`) no tienen
+contenido en ninguna tabla (lo decidía el servidor original): aquí se dan así.
+
+| Fila | Premio en la tabla | Cuántas diarias | Lo que da el servidor |
+|---|---|---|---|
+| 1 | 216 + 1000 EXP | 1 | una emoción + 1000 EXP |
+| 2 | 217 | 4 | un objeto general |
+| 3 | 215 + 500 EXP | 1 | 500 Beat + 500 EXP |
+| 5 | 214 + 216 | 77 | 1000 EXP + una emoción |
+| 6 | 214 + 215 | 47 | 1000 EXP + 500 Beat |
+| 7 | 218 + 2000 EXP | 25 | una prenda de 7 días + 2000 EXP |
+| 195 | cupón (tipo 15, SN 2) | 4 | el cupón del 30 % en todo, 7 días |
+
+| Caja / tipo | Qué es |
+|---|---|
+| 214 «Sorpresa EXP» | 1000 EXP (`daily_quests_exp`) |
+| 215 «Sorpresa Beats» | 500 Beat (`daily_quests_beat`) |
+| 216 «Emoción Sorpresa» | una emoción al azar de las que vende la tienda (hoy las 23 de uno, en Beat; las de a dos solo se venden en paquetes), por 7 días |
+| 217 «General Sorpresa» | un objeto general de ver al azar: fondo, skin o pose del perfil, imagen de mensaje o sala VIP (hoy hasta 80, según el nivel), por 7 días |
+| 218 «Item Sorpresa» | una prenda (pelo, cara, torso, pantalón o calzado) al azar, de 7 días, del género del personaje y de un cuerpo que tiene |
+| 101 EXP / 0 Beat | se suman directos |
+| 15 cupón | al inventario; `itemowner` 2 se toma como la opción «semana» (I) |
+
+- «Al azar» es entre lo que **la tienda vende de verdad**: a la venta, no agotado ni retirado, con precio, sin cajas ni
+  paquetes, y de nivel ≤ el del jugador. Las listas están en `EMOTION_TYPES`, `GENERAL_TYPES` y `CLOTHES_PARTS`; el tipo
+  de cada general (`eRelavieType`) sale de `generalitemtable`. Los de Cash entran (con Sin Cash se venden en Beat). La
+  duración es la de 7 días si la tienda la ofrece; si no, la primera que vende.
+- Si una sorpresa no tiene nada que dar (catálogo viejo, ninguna prenda para ese cuerpo), da los 500 Beat de la 215.
+- La **EXP** sube el nivel igual que el resto del servidor (`rewards.grant_experience`). En la sala de espera llega
+  también el 254 sub 5, que el cliente suma y con el que recalcula el nivel (como el panel); en el lobby queda guardada
+  y se ve al volver a entrar. El **Beat** llega con el 136 (saldo nuevo).
+- Los **objetos** entran al inventario vivo con el 2006 (receptor 0x5d72a6; los generales los busca por uid, R
+  0x5d74e0). El 2006 no trata los cupones (tipo 15, R 0x5d7933): el cupón se ve al volver a entrar.
+- El cliente no suma nada solo: el 295 06 no lleva objetos (R) y el aviso dice «Revise su recompensa en el inventario».
+
+### El catálogo pasa a la versión 10
+
+`data/misiones.json` (o `/tablas/misiones.json` con `LR_TABLAS`) se genera con el catálogo (`shop_catalog.build`), en
+cada PC, y no va en git: misiones, premios de las filas que usan y el tipo de las emociones y generales. La versión 9
+es la de las colecciones (PR 29) y la 10 la de las misiones: el lanzador lo rehace solo; en el servidor de la
+plataforma hay que volver a generar `/tablas`. Sin el archivo, las listas van vacías.
+
+### Paquetes (R)
+
+| Paquete | Forma | Qué hace |
+|---|---|---|
+| 294 C→S `00` / `01` | 1 B | Pide la lista normal / diaria (al entrar al lobby, en la sala y tras cobrar) |
+| 294 C→S `0C` | `u32 patrón \| u8 diaria \| u32 id` (+ `u32 x \| u32 cantidad` en recolectar) | «Avanzó una vez» (0x5e3070…; x no se usa) |
+| 294 C→S `05` / `06` | `u8 diaria \| u32 id` | Renunciar (0x5f3a10) / cobrar (0x5f5118) |
+| 295 S→C `00` | `u16 0` | Lista normal: sigue vacía |
+| 295 S→C `01` | `u16 n \| n × (u32 id \| u32 c0..c3 \| u8 a \| u8 hecha \| u16 b)` | Lista diaria, sin renunciadas ni cobradas (0x5e4096). a y b sin lector conocido: 0 |
+| 295 S→C `0C` | `u32 patrón \| u8 diaria \| u8 res \| u32 id \| u32 c0..c3` | Con res 0 pone el contador (0x5e332b); 1 = no contó |
+| 295 S→C `05` / `06` | `u8 res \| u8 diaria \| u32 id` | Cierra la espera; con 06 y res 0 el cliente vuelve a pedir la lista (0x5f4f67) |
+| 297 S→C `03` | `u16 n \| n × u32 id` | Lista nueva con todo a 0: el cambio de las 05:00 (0x5da0d9) |
+| 297 S→C `04` | `u8 diaria \| u32 id` | Completada: hecha = 1 y «¡Quest terminado!» (0x5da592) |
+| 297 S→C `0E` | como el 295 01 | Lista con progreso: va tras renunciar, porque el 295 05 solo cierra la espera (I: que la ventana la redibuje) |
+
+- Cada componente del cliente espera su 295 con una bandera y, mientras, **descarta los avances nuevos** de su tipo
+  (0x5e3060): el servidor contesta siempre los `01`, `0C`, `05` y `06`, también con todo apagado o sin tablas.
+- Ningún 297 cierra el juego (los subs desconocidos se ignoran, 0x5da665) y su receptor siempre escucha (0x5da705).
+- En el registro: `quest` por cada 294 (con el motivo si no cuenta) y `quest_new_day` a las 05:00.
+
 ## Por hacer
 
 | Dificultad | Bono | Por qué |
 |---|---|---|
 | Media-alta | Cupones y estrellas | Hace falta un inventario o un saldo nuevo |
 | Alta | Colecciones | Seguir el progreso de cada jugador |
-| Alta | Misiones | Cientos de misiones con condiciones distintas |
+| Alta | Misiones normales | Las 187 de `quest_info`, de una sola vez y encadenadas con `precede` (hoy la lista normal va vacía). Las diarias ya están |
 
 ## Falta probar en el juego
 
@@ -351,3 +464,7 @@ ventana lee la fila del nivel − 1 sin tope (R 0x65615e).
   la ventana enseña el nivel y los minutos; subir de nivel («try») y cobrar («present») enseñan sus avisos (sus textos
   llevan un formato raro, «Nivel%», R 0x408065, que podría verse mal), y llega el correo con el Beat y se recoge. El sexto regalo del día dice que el evento ya está completado.
 - Diario: el «Tiempo de conexión» abre con el nivel 1, sin cierres.
+- Misiones diarias: la lista de 5 con nombre y barra; avanzar una por canción; «¡Quest terminado!» al completar; cobrar
+  cada tipo de premio y verlo en el inventario sin volver a entrar (el cupón, al volver a entrar); la EXP y el nivel al
+  cobrar en el lobby y en la sala de espera; renunciar (que la ventana quite la misión con el 297 0E); y el cambio de
+  las 05:00 con el jugador conectado (297 03).

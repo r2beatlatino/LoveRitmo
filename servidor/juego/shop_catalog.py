@@ -20,8 +20,11 @@ TABLES = {1: 'itemtable', 7: 'itemtable_acc', 8: 'generalitemtable', 9: 'itemtab
 # 3: objetos de pareja; 4: precios en Stars (starpointpricetable); 5: skins de Fam (famitemtable);
 # 6: cupones de descuento (discountcuponiteminfo + discountcuponinfo); 7: 'bonus' de los accesorios con
 # Bonus_Exp/Beat/Love/Fam/VIP/Super, que se cobran a shop.CON_BONO con el parche sin Cash; 8: los % de esas columnas
-# ('bonuses', servidor/juego/bonuses.py) y las mascotas evolutivas (pet_evolution_info: 'evolution' y 'hearts')).
-VERSION = 8
+# ('bonuses', servidor/juego/bonuses.py) y las mascotas evolutivas (pet_evolution_info: 'evolution' y 'hearts');
+# 9: colecciones del Diario (rama de colecciones, PR 29: data/collections.json); 10: misiones diarias (dailyquest_info,
+# quest_reward y el tipo de las emociones y generales que pueden salir de premio -> data/misiones.json, ver
+# servidor/juego/misiones_diarias.py)).
+VERSION = 10
 # Columnas de bono de itemtable_acc, en %: EXP, Beat, Amor, Fam, sala VIP y superpoder (servidor/juego/bonuses.py).
 BONUS_COLUMNS = ('Bonus_Exp', 'Bonus_Beat', 'Bonus_Love', 'Bonus_Fam', 'Bonus_VIP', 'Bonus_Super')
 # Columnas de pet_evolution_info: % de EXP, Beat, Amor y Fam de cada paso, y corazones de 1, 7 y 30 dias de comida.
@@ -173,6 +176,14 @@ def build(game):
             result[key(7, sn)].update(pet)
     (BASE/'data/shop-items.json').write_text(json.dumps(result,ensure_ascii=True,separators=(',',':')),encoding='utf-8')
     (BASE/'data/avatar-items.json').write_text(json.dumps(avatar,ensure_ascii=True,separators=(',',':')),encoding='utf-8')
+    from servidor.juego import misiones_diarias
+    # Tablas opcionales: si no se pueden leer, misiones vacias, pero el catalogo y el lanzador siguen.
+    try:
+        misiones = misiones_diarias.build(game, decode_table)
+    except Exception:
+        misiones = {'diarias': {}}
+    (BASE/'data'/misiones_diarias.DATA_FILE).write_text(json.dumps(misiones,ensure_ascii=True,separators=(',',':')),encoding='utf-8')
+    misiones_diarias.load.cache_clear()
     VERSION_FILE.write_text(str(VERSION), encoding='ascii')
     report = {'client_sha256':hashlib.sha256((game/'LoveRitmo.exe').read_bytes()).hexdigest(),
               'tables_sha256':provenance,'counts':dict(Counter(str(v['kind']) for v in result.values())),

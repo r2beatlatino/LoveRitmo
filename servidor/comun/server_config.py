@@ -100,6 +100,12 @@ DEFAULTS = {
     "connected_time_level_s": 1200,
     "connected_time_beat": 100,
     "connected_time_gifts": 5,
+    # Misiones diarias (servidor/juego/misiones_diarias.py): 1 = encendidas, cuantas al dia (cambian a las 05:00 del
+    # horario de bonos) y lo que dan las cajas de premio «Sorpresa EXP» (214) y «Sorpresa Beats» (215).
+    "daily_quests": 1,
+    "daily_quests_count": 5,
+    "daily_quests_exp": 1000,
+    "daily_quests_beat": 500,
 }
 
 # Variable de entorno -> (opcion, tipo). LR_CLAVE_PUBLICA gana a R2_CUENTAS_CLAVE_PUBLICA (el
@@ -145,6 +151,10 @@ ENVIRONMENT = (
     ("LR_TIEMPO_NIVEL_S", "connected_time_level_s", int),
     ("LR_TIEMPO_BEAT", "connected_time_beat", int),
     ("LR_TIEMPO_REGALOS", "connected_time_gifts", int),
+    ("LR_MISIONES", "daily_quests", int),
+    ("LR_MISIONES_CANTIDAD", "daily_quests_count", int),
+    ("LR_MISIONES_EXP", "daily_quests_exp", int),
+    ("LR_MISIONES_BEAT", "daily_quests_beat", int),
 )
 ENVIRONMENTS = ("", "prod", "prueba")
 # Audiencia del pase (aud) cuando no se elige con LR_PASE_JUEGO o enenos_game.
@@ -308,6 +318,10 @@ def validate(raw, environ=None):
     _integer(config["connected_time_level_s"], "connected_time_level_s (LR_TIEMPO_NIVEL_S)", 60, 86400)
     _integer(config["connected_time_beat"], "connected_time_beat (LR_TIEMPO_BEAT)", 0, 100000)
     _integer(config["connected_time_gifts"], "connected_time_gifts (LR_TIEMPO_REGALOS)", 1, 100)
+    _integer(config["daily_quests"], "daily_quests (LR_MISIONES)", 0, 1)
+    _integer(config["daily_quests_count"], "daily_quests_count (LR_MISIONES_CANTIDAD)", 1, 50)
+    _integer(config["daily_quests_exp"], "daily_quests_exp (LR_MISIONES_EXP)", 0, 1000000)
+    _integer(config["daily_quests_beat"], "daily_quests_beat (LR_MISIONES_BEAT)", 0, 1000000)
     from servidor.juego import scoring
     points = scoring.from_config(config)
     config["score_mode_percent"], config["score_judge_points"] = points.mode_percent, points.judge_points
