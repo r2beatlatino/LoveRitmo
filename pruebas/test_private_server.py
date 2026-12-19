@@ -1709,13 +1709,13 @@ class RoomTests(LobbyTests):
         self.assertEqual(packets[2], (2035, bytes((1, 11))))
         opened = (await ask(struct.pack("<BI", 1, self.alice)))[0][1]
         self.assertEqual(struct.unpack_from("<IIII", opened, 17 + 3), (6, pot, 0, 0))
-        # Vender: no lo que esta en uso; la maceta guardada devuelve la mitad.
+        # Vender: no lo que esta en uso; la maceta guardada devuelve lo que dice el cartel (un cuarto: 1300 -> 325).
         await alice.send(198, struct.pack("<BI", 0x11, pot))
         self.assertEqual((await drain(alice))[0][1][0], 0)
         self.assertEqual(await ask(bytes((3, 0))), [(2035, bytes((1, 3, 0)))])
         await alice.send(198, struct.pack("<BI", 0x11, pot))
         packets = await drain(alice)
-        self.assertEqual(packets[0], (199, struct.pack("<BBII", 1, 0x11, pot, 100000 - 1300 - 5000 + 4 + 650)))
+        self.assertEqual(packets[0], (199, struct.pack("<BBII", 1, 0x11, pot, 100000 - 1300 - 5000 + 4 + 325)))
         self.assertEqual(await ask(struct.pack("<BI", 10, basic)), [(2035, bytes((1, 10)) + struct.pack("<I", basic))])
         self.assertEqual(await ask(bytes((8, 0)) + bytes(5)), [(2035, b"\x00")])  # ayudantes: sin hacer
         alice.close()

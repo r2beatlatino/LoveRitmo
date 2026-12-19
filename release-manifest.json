@@ -207,7 +207,7 @@
     "pruebas/test_panel_gestion.py": "a956a4de61c1f88cfc6b167f57878dac06d2621a2fa9f11e7860c6f65675a758",
     "pruebas/test_pantalla_libre.py": "534b606e1df9104a8345667b3a2f5830879143a43a9069558824ae00d10bb54b",
     "pruebas/test_pets_and_boxes.py": "7774927550dcf30bc7ce9e3011befc3b11a156a79c03c4122c82d5adb8ae508d",
-    "pruebas/test_private_server.py": "d351c1a182623ec288c2ebcac7b576ace234ea9b4782015112ecd9e56ffebc9c",
+    "pruebas/test_private_server.py": "4f3c1997762ca9e24f01798357eab96429384839709117635c014f711312eaed",
     "pruebas/test_ranuras.py": "bf46fea5347e4e62e497dca4448e1c4cf23654dada6fb7329ce76004ddc9a66e",
     "pruebas/test_reparacion2_bomba.py": "5e45bed8a35cd58acec912d0b9dca2dc15826746985b73215fe338fc24c6fe65",
     "pruebas/test_reparacion2_escalera.py": "2d0d8cc7a0954f1f4fc3263d24c76c10fa990d1622151c0ce65f39db6f0b60f4",
