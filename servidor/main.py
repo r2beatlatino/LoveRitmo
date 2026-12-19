@@ -618,10 +618,11 @@ class LabServer:
             return fail("cupon_pendiente")
         if duration not in shop.buy_durations(entry["dates"]):
             return fail("duracion_invalida")
-        field = {2: "beat", 3: "cash"}.get(request["payment"])
-        if field is None or {"GMoney": "beat", "Cash": "cash"}.get(entry["currency"]) != field:
+        # Sin Cash: lo de Cash se paga en Beat (pago 2) al precio que muestra el parche (shop.currency_and_price).
+        paid = shop.currency_and_price(entry, request["payment"], duration)
+        if paid is None:
             return fail("moneda_incompatible")
-        price = entry["prices"][duration - 1]
+        field, price = paid
         if price <= 0:
             return fail("precio_no_disponible")
         days = shop.DAYS[duration]

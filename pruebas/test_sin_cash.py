@@ -31,7 +31,7 @@ class SinCashTests(unittest.TestCase):
         cls.original = EXE.read_bytes()
         cls.parcheado, cls.cambios = install(cls.original)
 
-    def emular(self, exe, inicio, fin, fila, registro_fila="edi", registro_objeto="esi"):
+    def emular(self, exe, inicio, fin, fila, registro_fila="edi", registro_objeto="esi", conserva=("ecx", "edx")):
         """Corre de `inicio` a `fin` con la fila y el objeto dados. Devuelve (eax, fila, objeto)."""
         try:
             import unicorn as u
@@ -46,17 +46,27 @@ class SinCashTests(unittest.TestCase):
             uc.mem_write(0x400000 + s.VirtualAddress, exe[s.PointerToRawData:s.PointerToRawData + s.SizeOfRawData])
         uc.mem_map(0x10000000, 0x10000)
         uc.mem_write(FILA, bytes(fila))
-        registros = {"edi": x.UC_X86_REG_EDI, "esi": x.UC_X86_REG_ESI, "ebx": x.UC_X86_REG_EBX}
+        registros = {"edi": x.UC_X86_REG_EDI, "esi": x.UC_X86_REG_ESI, "ebx": x.UC_X86_REG_EBX, "eax": x.UC_X86_REG_EAX}
         uc.reg_write(registros[registro_fila], FILA)
         uc.reg_write(registros[registro_objeto], OBJETO)
         uc.reg_write(x.UC_X86_REG_ECX, 0x12345678)
         uc.reg_write(x.UC_X86_REG_EDX, 0x9ABCDEF0)
         uc.reg_write(x.UC_X86_REG_ESP, PILA)
+        self.iniciales = {}
+        for nombre, valor in (("ebx", 1), ("esi", 0x5E5E5E5E), ("edi", 0x7D7D7D7D), ("ebp", 0x0BBB0000)):
+            if nombre not in (registro_fila, registro_objeto) and nombre in conserva:
+                uc.reg_write(getattr(x, "UC_X86_REG_" + nombre.upper()), valor)
+                self.iniciales[nombre] = valor
         uc.emu_start(inicio, fin, count=3000)
         self.assertEqual(uc.reg_read(x.UC_X86_REG_EIP), fin)
         self.assertEqual(uc.reg_read(x.UC_X86_REG_ESP), PILA)
-        self.assertEqual(uc.reg_read(x.UC_X86_REG_ECX), 0x12345678)   # se conservan
-        self.assertEqual(uc.reg_read(x.UC_X86_REG_EDX), 0x9ABCDEF0)
+        if "ecx" in conserva:
+            self.assertEqual(uc.reg_read(x.UC_X86_REG_ECX), 0x12345678)   # se conservan
+        if "edx" in conserva:
+            self.assertEqual(uc.reg_read(x.UC_X86_REG_EDX), 0x9ABCDEF0)
+        for nombre in ("ebx", "esi", "edi", "ebp"):
+            if nombre in conserva:
+                self.assertEqual(uc.reg_read(getattr(x, "UC_X86_REG_" + nombre.upper())), self.iniciales[nombre], nombre)
         return uc.reg_read(x.UC_X86_REG_EAX), bytes(uc.mem_read(FILA, len(fila))), bytes(uc.mem_read(OBJETO, 0x100))
 
     def fila(self, tipo, precios, en_tipo, en_precios, tipo_u32=False):
@@ -145,6 +155,81 @@ class SinCashTests(unittest.TestCase):
         _, _, objeto = self.emular(self.original, 0x81C2E5, 0x81C31B, fila, registro_objeto="ebx")
         self.assertEqual(struct.unpack_from("<II4i", objeto, 0x9E), (2, 0x7FFFFFFF, 880, 1760, 2640, 3520))
 
+    def test_pareja_fam_y_jardin(self):
+        # Las tres filas: SN en +0, tipo u32 en +0x1a, cuatro precios en +0x22 (se copian al objeto despues del sitio).
+        from cliente.sin_cash import JOYAS_CON_BONO
+        casos = ((0x8308B9, "eax", "edi", 0x8D, ("edx", "ebx", "esi"), 7, 10),     # pareja: el original usa ecx
+                 (0x8308B9, "eax", "edi", 0x8D, ("edx", "ebx", "esi"), 80, 20),    # joya con bono de EXP
+                 (0x83A430, "edi", "esi", 0x91, ("ecx", "edx", "ebx"), 7, 10),     # Fam: el original usa eax
+                 (0x854BF1, "esi", "edi", 0x8E, ("ecx", "edx", "ebx"), 102, 10))   # jardin
+        for sitio, en_fila, en_objeto, copia, conserva, sn, factor in casos:
+            with self.subTest(sitio=hex(sitio), sn=sn):
+                if sitio == 0x8308B9:
+                    self.assertEqual(sn in JOYAS_CON_BONO, factor == 20)
+                fila = self.fila(2, (1080, 3240, 5400, 0x7FFFFFF0), 0x1A, 0x22, tipo_u32=True)
+                struct.pack_into("<I", fila, 0, sn)
+                _, nueva, objeto = self.emular(self.parcheado, sitio, sitio + 9, fila, en_fila, en_objeto, conserva)
+                self.assertEqual(struct.unpack_from("<I", nueva, 0x1A)[0], 1)
+                self.assertEqual(struct.unpack_from("<I", objeto, copia)[0], 1)
+                self.assertEqual(struct.unpack_from("<4i", nueva, 0x22),
+                                 (1080 * factor, 3240 * factor, 5400 * factor, 0x7FFFFFFF))
+                self.assertEqual(struct.unpack_from("<I", nueva, 0)[0], sn)
+                # Lo que ya es Beat queda igual, y el original copia el 2 tal cual.
+                _, otra_vez, _ = self.emular(self.parcheado, sitio, sitio + 9, nueva, en_fila, en_objeto, conserva)
+                self.assertEqual(otra_vez, nueva)
+                _, igual, objeto = self.emular(self.original, sitio, sitio + 9, fila, en_fila, en_objeto, conserva)
+                self.assertEqual((igual, struct.unpack_from("<I", objeto, copia)[0]), (bytes(fila), 2))
+
+    def test_corazones_de_los_generales_como_en_el_original(self):
+        # Ranura 0x44 de CGeneralItemData: vfn+0x30 (precio, objeto+0xa6) / 80; con el parche, / 800 si ya es de Beat.
+        try:
+            import unicorn as u
+            from unicorn import x86_const as x
+        except ImportError:
+            self.skipTest("sin unicorn")
+        import pefile
+        def corazones(exe, tipo, precio):
+            pe = pefile.PE(data=exe, fast_load=True)
+            uc = u.Uc(u.UC_ARCH_X86, u.UC_MODE_32)
+            uc.mem_map(0x400000, (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFFF) & ~0xFFFF)
+            for s in pe.sections:
+                uc.mem_write(0x400000 + s.VirtualAddress, exe[s.PointerToRawData:s.PointerToRawData + s.SizeOfRawData])
+            uc.mem_map(0x10000000, 0x10000)
+            objeto = bytearray(0x100)
+            struct.pack_into("<I", objeto, 0, 0xB6B3CC)          # vtable de CGeneralItemData
+            struct.pack_into("<I", objeto, 0x9E, tipo)
+            struct.pack_into("<i", objeto, 0xA6, precio)
+            uc.mem_write(OBJETO, bytes(objeto))
+            uc.mem_write(PILA, struct.pack("<I", 0x10000F00))     # direccion de vuelta
+            uc.reg_write(x.UC_X86_REG_ESP, PILA)
+            uc.reg_write(x.UC_X86_REG_ECX, OBJETO)
+            uc.emu_start(struct.unpack_from("<I", bytes(uc.mem_read(0xB6B410, 4)))[0], 0x10000F00, count=200)
+            self.assertEqual(uc.reg_read(x.UC_X86_REG_ESP), PILA + 4)
+            return uc.reg_read(x.UC_X86_REG_EAX)
+        self.assertEqual(corazones(self.original, 2, 880), 11)       # altavoz en el juego original
+        self.assertEqual(corazones(self.parcheado, 1, 8800), 11)     # con el parche: el mismo numero
+        self.assertEqual(corazones(self.parcheado, 1, 2400), 3)
+        self.assertEqual(corazones(self.parcheado, 2, 880), 11)      # una fila que siguiera en Cash
+        # De punta a punta: la fila del altavoz (880 Cash) pasa por el cargador parcheado y se pide su precio en corazones.
+        _, _, objeto = self.emular(self.parcheado, 0x81C2E5, 0x81C31B,
+                                   self.fila(2, (880, 0, 0, 0), 0x1B, 0x23, tipo_u32=True), registro_objeto="ebx")
+        tipo, precio = struct.unpack_from("<I", objeto, 0x9E)[0], struct.unpack_from("<i", objeto, 0xA6)[0]
+        self.assertEqual((tipo, precio, corazones(self.parcheado, tipo, precio)), (1, 8800, 11))
+
+    def test_altavoz_revisa_el_beat_y_no_fuerza_cash(self):
+        import pefile
+        from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        leer = lambda va, n: self.parcheado[pe.get_offset_from_rva(va - 0x400000):][:n]
+        dis = Cs(CS_ARCH_X86, CS_MODE_32)
+        for sitio in (0x41B4B5, 0x41DCFE):   # mov reg, [eax+0x95]: Beat, no Cash (+0x9d)
+            instruccion = next(dis.disasm(leer(sitio, 6), sitio))
+            self.assertIn("+ 0x95]", instruccion.op_str)
+        # Compra rapida: opcion 0 y salto a 0x41f031, sin la escritura que forzaba Cash ([ebx+0x9e] = 2).
+        primera, segunda = list(dis.disasm(leer(0x41F020, 6), 0x41F020))
+        self.assertEqual((primera.mnemonic, primera.op_str), ("and", "dword ptr [ebp - 0x1c], 0"))
+        self.assertEqual((segunda.mnemonic, segunda.op_str), ("jmp", "0x41f031"))
+
     def test_los_botones_de_cargar_cash_vuelven_enseguida(self):
         import pefile
         pe = pefile.PE(data=self.parcheado, fast_load=True)
@@ -188,6 +273,47 @@ class ServidorSinCashTests(unittest.TestCase):
         self.assertEqual(list(GENERALES_CON_BONO), sorted(set(GENERALES_CON_BONO)))
         self.assertEqual(CON_BONO, shop.CON_BONO)
 
+    def test_las_joyas_con_bono_son_las_de_bonuses(self):
+        from cliente.sin_cash import JOYAS_CON_BONO
+        from servidor.juego import bonuses, shop
+        self.assertEqual(set(JOYAS_CON_BONO), shop.JOYAS_CON_BONO)
+        self.assertEqual(shop.JOYAS_CON_BONO, set(bonuses.COUPLE_JEWELS))
+        self.assertEqual(list(JOYAS_CON_BONO), sorted(set(JOYAS_CON_BONO)))
+
+    def test_altavoz_en_beat(self):
+        from servidor.juego import shout
+        precios = shout.Shouts(None, {"8:14": self.item(8, 14, "Cash", (880, 880, 880, 880))})
+        self.assertEqual(precios.price(shout.SCOPE_SERVER, shout.PAY_CASH), 8800)   # pago 3: Beat x10
+        self.assertEqual(precios.price(shout.SCOPE_CHANNEL, shout.PAY_CASH), 2400)  # sin catalogo: 240 x10
+        self.assertEqual(precios.price(shout.SCOPE_SERVER, shout.PAY_HEARTS), 11)
+
+    def test_jardin_en_beat(self):
+        from unittest import mock
+        from servidor.juego import garden
+        from servidor.juego.characters import CharacterStore
+        store = CharacterStore(":memory:")
+        self.addCleanup(store.close)
+        store.create(b"Alicia".ljust(20, b"\0") + struct.pack("<5I", 1, 2, 3, 4, 5), 1)
+        jardin = garden.GardenStore(store)
+        de_cash = next(sn for sn, item in sorted(garden.ITEMS.items())
+                       if item["currency"] == "Cash" and item["sell"] and item["level"] <= 1 and item["condition"] != "Basic")
+        item = garden.ITEMS[de_cash]
+        profile = store.profile(1)
+        profile["beat"] = item["prices"][3] * 10
+        store.update_profile(profile, 1)
+        _reply, detail = jardin.buy(1, struct.pack("<BBIBBI", 2, 0x11, de_cash, 4, 0, 0))
+        self.assertEqual((detail["result"], detail["currency"], detail["price"]), ("comprado", "beat", item["prices"][3] * 10))
+        self.assertEqual(store.profile(1)["beat"], 0)
+        # Sin el parche llega pago 3: Cash, que el servidor ya no da.
+        self.assertEqual(jardin.buy(1, struct.pack("<BBIBBI", 3, 0x11, de_cash, 4, 0, 0))[1]["result"], "saldo_insuficiente")
+        # La venta da lo que muestra el cliente: un cuarto del permanente en Beat.
+        self.assertEqual(garden.sell_price(item), item["prices"][3] * 10 // 4)
+        de_beat = next(i for i in garden.ITEMS.values() if i["currency"] == "GMoney")
+        self.assertEqual(garden.sell_price(de_beat), de_beat["prices"][3] // 4)
+        with mock.patch.object(jardin, "in_use", lambda _account: set()):
+            jardin.sell(1, struct.pack("<BI", 0x11, detail["uid"]))
+        self.assertEqual(store.profile(1)["beat"], item["prices"][3] * 10 // 4)
+
     def test_lo_que_da_bonos_va_a_x20(self):
         from servidor.juego import shop
         doblador = self.item(8, 9, "Cash", (1200, 2400, 4800, 14400))
@@ -217,8 +343,10 @@ class ServidorSinCashTests(unittest.TestCase):
         self.assertEqual(shop.currency_and_price(cash, 3, 1), ("cash", 1080))       # cliente sin el parche
         self.assertEqual(shop.currency_and_price(beat, 2, 4), ("beat", 10800))
         self.assertIsNone(shop.currency_and_price(beat, 3, 4))
-        for kind in (11, 12, 15):   # pareja, Fam y cupones: el parche no los convierte
-            self.assertIsNone(shop.currency_and_price(self.item(kind, 5, "Cash"), 2, 4))
+        self.assertIsNone(shop.currency_and_price(self.item(15, 5, "Cash"), 2, 4))   # cupones: no se venden
+        self.assertEqual(shop.currency_and_price(self.item(12, 5, "Cash"), 2, 4), ("beat", 108000))   # Fam
+        self.assertEqual(shop.currency_and_price(self.item(11, 22, "Cash"), 2, 4), ("beat", 108000))  # pose de pareja
+        self.assertEqual(shop.currency_and_price(self.item(11, 5, "Cash"), 2, 4), ("beat", 216000))   # joya con EXP
         self.assertEqual(shop.currency_and_price(self.item(8, 6, "Cash", [99999999] * 4), 2, 4), ("beat", 999999990))
         self.assertEqual(shop.currency_and_price(self.item(8, 166, "Cash", [99999999] * 4), 2, 4), ("beat", 1999999980))
         self.assertEqual(shop.beat_price(300000000), 0x7FFFFFFF)

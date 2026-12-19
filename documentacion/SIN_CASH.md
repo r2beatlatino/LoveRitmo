@@ -13,7 +13,9 @@ cada Cash**, para que el Beat que se gana jugando no compre bonos demasiado bara
   dobladores (9, 10) y sus paquetes (166, 167, 203-210); superpoderes (244, 245, 246, 261, 351) y sus paquetes
   (255-260, 352, 353, 363-365, 380); cajas sorpresa de x2 y de poderes (211, 212, 459, 494); cajas de sala VIP
   (402-410) y las salas VIP con bono de `waitingroomthemetable`.
-- La ropa y los conjuntos no tienen columnas de bono: quedan en ×10.
+- **Joyas de pareja** que dan % de EXP (`JOYAS_CON_BONO`, las 16 de `bonuses.COUPLE_JEWELS`: 5, 32-34, 37, 50, 63, 64,
+  67, 68, 71, 74, 78-81).
+- La ropa, los conjuntos, lo demás de pareja, las skins de Fam y el jardín no dan bonos de jugador: quedan en ×10.
 
 Ejemplos: «Dobla tu EXP» permanente, 14 400 Cash → 288 000 Beat; «Super poder beat» de un día, 40 Cash → 800 Beat;
 la mascota «Michi Blanco» permanente, 14 400 Cash → 288 000 Beat. Un chicle sin bono, 720 Cash → 7200 Beat.
@@ -42,13 +44,23 @@ originales.
 | C2 conjuntos | `0x7fbd63` (`CAvaSetItemData`) | fila +0x1c tipo, +0x21 precios |
 | C3 generales | `0x81c2e5` (cargador de `CGeneralItemData`) | fila +0 SN, +0x1b tipo (u32), +0x23 precios; se copian a +0x9e y +0xa6 |
 | C4 cargar Cash | `0x46d6fa` (`CGameStage_Market::OnChargeCash`) y `0x5c2f47` (jardín) | `ret` al entrar |
+| C5 pareja | `0x8308b9` (`CNewCoupleItemData`) | fila +0 SN, +0x1a tipo (u32), +0x22 precios |
+| C6 Fam | `0x83a430` (`CNewFamItemData`) | igual |
+| C7 jardín | `0x854bf1` (`CFlowerGardenItemData`) | igual |
+| C8 altavoz | `0x41b4b5` y `0x41dcfe` (`mov reg, [eax+0x9d]` → `+0x95`); `0x41f020` | el pago «Cash» y la compra rápida revisan el Beat; la compra rápida ya no fuerza Cash (opción 0 y salta a `0x41f031`) |
+| C9 corazones | ranura 0x44 de la vtable de `CGeneralItemData` (`0xb6b410` → `0x7fbcdd`) | el precio en corazones vuelve al del juego original: ÷800 si el objeto ya es de Beat (8800 / 800 = 11) |
 
-En C1–C3 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 565 de 672 bytes, con la lista de SN
-al final; el relleno de `.text` ya lo usan `CLIENT_FIXES` y el botón «Abrir todo»). En memoria el lanzador le da
+En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 626 de 672 bytes, con las listas de SN
+al final; los saltos internos son cortos para que entre; el relleno de `.text` ya lo usan `CLIENT_FIXES` y el botón «Abrir todo»). En memoria el lanzador le da
 ejecución, como a los huecos de teclas y pantalla libre; en una copia en el disco, `.rsrc` se marca ejecutable. Si la fila dice Cash, la pasa a GMoney y multiplica los cuatro precios (día, semana, mes,
 permanente) por 10, o por 20 si da bonos (accesorio con algún bono, o general de la lista), con tope en `0x7fffffff`
 (si la multiplicación se pasa de 32 bits); 0 y negativos quedan igual. Después hace la copia original del tipo. Como cambia la fila misma, es
 idempotente: si el objeto se vuelve a construir, la fila ya dice GMoney y no se multiplica otra vez.
+
+En C5–C7 (pareja, Fam y jardín) las tres clases leen la fila igual: tipo u32 en +0x1a y los cuatro precios en +0x22,
+que se copian al objeto **después** del sitio, así que alcanza con cambiar la fila. Cada sitio empuja la fila y una
+lista (las joyas en pareja, vacía en Fam y jardín), llama a la rutina común y hace sus 9 bytes originales. Ninguna fila
+de esas tablas tiene `Discount`: la condición no se toca.
 
 **Un solo precio.** En esas mismas filas de Cash, la condición `Discount` (7) o `Discount2` (9) pasa a `Default` (0),
 en la fila y en la copia que el cargador ya hizo en el objeto (+0x18; +0x9a en generales). La tienda dibuja la banda
@@ -78,7 +90,9 @@ Efectos en el cliente (todo sale de `vfn+0x28` y de los precios):
 - la tienda, el carrito y la información del objeto muestran Beat;
 - la ventana de compra revisa el Beat (0x5a3c76; I: es la rama del tipo GMoney) y manda pago 2 (R 0x41def7);
 - regalar (527, mismo cálculo que el 104: R 0x45b58a) y los anillos (239, R 0x46fae2) también mandan pago 2;
-- vender (0x487bbe) da el 25 % del precio permanente ya convertido.
+- vender (0x487bbe) da el 25 % del precio permanente ya convertido; en el jardín también;
+- «completar ya» en el jardín muestra 1 corazón cada 90 minutos con semilla de Beat y cada 60 con semilla de Cash
+  (R 0x67bb95..0x67bbf6, `fdiv 90.0` / `fdiv 60.0`): con el parche, todas a 90.
 
 Probado con el emulador sobre el exe original: [pruebas/test_sin_cash.py](../pruebas/test_sin_cash.py).
 **Si cambia, avisar al launcher de la plataforma para que regenere su base.**
@@ -93,13 +107,26 @@ Probado con el emulador sobre el exe original: [pruebas/test_sin_cash.py](../pru
 - `shop.sell_price`: un objeto de Cash se vende por `beat_price(permanente, entry) // 4`, lo mismo que muestra el cliente
   con el parche. Antes era ×8 en Cash; un cliente sin el parche mostraría ese número viejo.
 - Comprar y vender no da Beat: se recupera un cuarto de lo pagado.
+- Pareja (11) y Fam (12): `main._buy_special_item` usa `shop.currency_and_price`; las joyas de `JOYAS_CON_BONO` a ×20.
+- Jardín (`garden.buy`): con pago 2, lo de Cash se cobra `beat_price(precio)` (×10). `garden.sell_price`: un cuarto del
+  permanente en Beat, lo que muestra el cliente (antes devolvía la mitad de lo pagado y no coincidía). «Completar ya»
+  cobra `max(1, ceil(segundos / 5400))` corazones, lo que muestra el cliente.
+- Altavoz (`shout.py`): el pago 3 del 560 se cobra en Beat, `beat_price(880)` = 8800 (canal: 2400). Con corazones,
+  como en el juego original: 11 (canal: 3).
+
+**Corazones (C9).** Solo los generales tienen columna de corazones (`Heart`), y los 147 que la tienen en «Yes» eran de
+Cash, sin bono: con el C3 su precio en corazones (`vfn+0x30` / 80, R 0x7fbcdd) salía ×10 (altavoz 11 → 110). Decidido
+el 2026-12-18: quedan como en el original. La ranura apunta a una rutina del hueco que divide por 800 cuando el objeto
+ya es de Beat, así que el número es exactamente el de antes (`floor(10p / 800) = floor(p / 80)`).
 
 ## Lo que no cubre todavía
-- Siguen en Cash: objetos de pareja (tipo 11, 48 a la venta), skins de Fam (12), jardín (64), cupones
-  (`CDiscountItemData`) y agua del árbol (`CLoveWaterItemData`). Cada uno tiene su propia clase de datos.
-- Compras con Cash que no son objetos: altavoz (se puede pagar con corazones), ampliar la lista de amigos,
-  emociones de Cash y sellos.
-- La compra rápida de altavoces desde el chat (0x41f02b) fuerza el objeto a Cash: sigue pidiendo Cash.
+- No se venden y no hay nada que convertir: cupones (`CDiscountItemData`, tipo 15) y agua del árbol
+  (`CLoveWaterItemData`, GMoney y `SoldOut`; el minijuego del árbol cuesta 2 corazones o 10 000 Beat, fijo en el exe).
+- Ampliar la lista de amigos (general 73) y las emociones ya se compran en Beat por el C3; usar la ampliación
+  (+10 amigos) y los paquetes de emociones están pendientes en el servidor, aparte de esto.
+- Regalar objetos del jardín (527 de tipo 0x11) todavía no se acepta en el servidor.
 - Los cupones de «solo Cash» ya no sirven para estos objetos; los de «solo Beat» sí, sobre el precio ×10 o ×20.
 - El contador de Cash en pantalla sigue visible (en 0).
 - Las cajas con precio 0 en la tabla (8:435) se ven a 0 Beat y el servidor cobra 5000 (500 Cash ×10).
+- **El launcher de la plataforma** tiene que aplicar esta lista (y los demás `CLIENT_FIXES`) para que llegue a los
+  jugadores: hoy el que abre el juego no aplica ninguno de los parches recientes.
