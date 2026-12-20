@@ -169,12 +169,20 @@ class IpEnReservaTests(unittest.TestCase):
         for (uno, fin), (otro, _) in zip(tramos, tramos[1:]):
             self.assertLessEqual(fin, otro, (hex(uno), hex(otro)))
 
-    def test_cupones_en_beats_y_jardin_completar_parcheados(self):
+    def test_descuento_de_fam_y_jardin_quedan_de_fabrica(self):
+        """El PR 15 quitaba el `cmp eax, 2` que sigue a 0x81d63b en tienda, carrito y minitienda creyendo que era el cupon.
+        0x81d63b busca por rango un dato de Fam del personaje ([0xd5c640]+0xf9) y devuelve un DESCUENTO que se suma al
+        precio: es el de la guerra de Fam (FamBattleReward.slk), que solo vale en Cash. Los cupones estan retirados (#19)
+        y el boton Proceso del jardin (0x67bc76) no esta comprobado. Los ocho sitios quedan como de fabrica."""
+        import pefile
         original, parcheado, _ = self.parchear("127.0.0.1")
-        self.assertIn(bytes.fromhex("088b01ff502883f8020f8563010000"), original)
-        self.assertIn(bytes.fromhex("088b01ff5028" + "90" * 9), parcheado)
-        self.assertIn(bytes.fromhex("c745ec07a06700"), original)
-        self.assertIn(bytes.fromhex("c745ecf89e6700"), parcheado)
+        pe = pefile.PE(data=original, fast_load=True)
+        for va, antes in ((0x004ddf74, "83f8020f8563010000"), (0x004e41f5, "83f8020f8563010000"),
+                          (0x004da5ec, "83f8027564"), (0x004da87b, "83f8027564"), (0x004e16f4, "83f8027564"),
+                          (0x005a5dae, "83f8027524"), (0x005a826a, "83f8020f851a010000"), (0x0067bc76, "c745ec07a06700")):
+            o = pe.get_offset_from_rva(va - 0x400000)
+            self.assertEqual(original[o:o + len(antes) // 2].hex(), antes, hex(va))
+            self.assertEqual(parcheado[o:o + len(antes) // 2].hex(), antes, f"{va:#x} tiene que quedar de fabrica")
 
     def test_respaldo_de_mascotas_en_memoria_libre(self):
         """El respaldo de pet_fix va en relleno vacio de .rdata, sin referencias del juego y sin pisar otros bloques;
