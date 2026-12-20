@@ -216,6 +216,7 @@ class RoomSession:
         self.scores = {0: 0}
         self.human_combos = {0: 0}
         self.judgement_counts = {0: 0}
+        self.judge_tally = {}   # {slot: {juicio: cantidad}}: el desempeño que paga el Beat (rewards.performance)
         self.reset_scoring()
         if mode in PAIR_MODES:
             self.teams[0] = 1
@@ -301,6 +302,7 @@ class RoomSession:
         self.forget_scoring(slot)
         self.human_combos[slot] = 0
         self.judgement_counts[slot] = 0
+        self.judge_tally[slot] = {}
         # En los modos por equipos quien entra va al equipo con menos gente.
         members = [team for team in self.teams.values() if team]
         if self.mode in PAIR_MODES:
@@ -343,6 +345,7 @@ class RoomSession:
         self.forget_scoring(slot)
         self.human_combos.pop(slot, None)
         self.judgement_counts.pop(slot, None)
+        self.judge_tally.pop(slot, None)
         self.teams.pop(slot, None)
 
     def slot_score(self, slot):
@@ -473,6 +476,7 @@ class RoomSession:
         self.reset_scoring()
         self.human_combos = dict.fromkeys(self.humans, 0)
         self.judgement_counts = dict.fromkeys(self.humans, 0)
+        self.judge_tally = {slot: {} for slot in self.humans}
         self.match_id = uuid.uuid4().hex
         self.final_result = None
         self.power_spent = False
@@ -492,6 +496,9 @@ class RoomSession:
         scoring.py: los modos no multiplican por su cuenta. judged=False son los puntos sin juicio (74)."""
         judge, fever = self.note[1:] if self.note is not None and self.note[0] == slot else (None, False)
         self.judgement_counts[slot] += int(judged)
+        if judged and judge is not None and 0 <= judge <= 4:
+            tally = self.judge_tally.setdefault(slot, {})
+            tally[judge] = tally.get(judge, 0) + 1
         return self.count_points(self.scores, slot, delta, judge, fever, bonus=not judged)
 
     def add_bot_score(self, slot, delta, judge):
@@ -560,7 +567,8 @@ class RoomSession:
         base = {}
         if self.played_s >= MIN_REWARD_S:
             # Los premios salen de los puntos sin aumentar; el puesto, del marcador que ven todos.
-            base = {slot: song_rewards(self.base_score(slot), 1 + sum(score > self.scores[slot] for score in everyone), len(self.humans), self.mode)
+            base = {slot: song_rewards(self.base_score(slot), 1 + sum(score > self.scores[slot] for score in everyone), len(self.humans), self.mode,
+                                       self.judge_tally.get(slot))
                     for slot in self.humans}
         self.base_exp = {slot: exp for slot, (exp, _) in base.items()}
         power = self.song_power(header)
