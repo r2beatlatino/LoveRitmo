@@ -5359,7 +5359,7 @@ class XmasBoxTests(ServerTestCase):
         for ev_type, stack_lsb, expected_sns in (
             (attendance.EVT_NEW_USER, 0x48, [621, 258, 639, 751, 2864, 265, 124]),
             (attendance.EVT_COMEBACK, 0xDC, [621, 243]),
-            (attendance.EVT_EVERYDAY, 0x04, [15, 246, 489, 389, 245, 1406, 1425]),
+            (attendance.EVT_EVERYDAY, 0x04, [15, 246, 489, 336, 245, 1406, 1425]),
         ):
             claim_pkts = att.handle_event(1, bytes((attendance.EVT_SEL_CLAIM, ev_type, stack_lsb)))
             self.assertEqual(claim_pkts[-1], (2032, bytes((attendance.EVT_SEL_CLAIM, ev_type, 1))))
@@ -5391,7 +5391,7 @@ class XmasBoxTests(ServerTestCase):
         )
         self.assertEqual(
             [att._resolve_event_reward(2, attendance.EVT_EVERYDAY, s) for s in range(1, 8)],
-            [(8, 15, 1), (8, 246, 1), (8, 489, 1), (8, 389, 1), (8, 245, 1), (8, 1406, 1), (8, 1422, 1)],
+            [(8, 15, 1), (8, 246, 1), (8, 489, 1), (8, 336, 1), (8, 245, 1), (8, 1406, 1), (8, 1422, 1)],
         )
         for acc in (1, 2):
             for ev_type, steps in attendance.EVENT_REWARDS.items():
@@ -5489,8 +5489,11 @@ class XmasBoxTests(ServerTestCase):
                 self.assertEqual(next(b for c, b in take_egg if c == 139)[0], mail.TAKEN)
 
         # Cupones y cajas de cupones retirados de la venta y del catalogo de cajas.
-        for retired_sn in (435, 460):
-            self.assertFalse(random_boxes.is_shop_box(retired_sn))
+        # (20-dic) Tambien los paquetes SP_ de descuento 389, 390, 491 y 492: se abren en un cupon y no se venden mas.
+        self.assertTrue({435, 460, 389, 390, 491, 492} <= shop.RETIRED_GENERAL_SNS)
+        for retired_sn in sorted(shop.RETIRED_GENERAL_SNS):
+            if retired_sn in (435, 460):
+                self.assertFalse(random_boxes.is_shop_box(retired_sn))
             retired_pay = 3 if cat[f"8:{retired_sn}"]["currency"] == "Cash" else 2
             await alice.send(104, shop.REQUEST.pack(retired_pay, 8, retired_sn, 1, 0, 0))
             buy_retired = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))

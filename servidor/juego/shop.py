@@ -20,7 +20,9 @@ FAM_ITEM=12      # skins de Fam (famitemtable)
 COUPON_ITEM=15   # cupones de descuento (discountcuponiteminfo)
 DAYS={1:1,2:7,3:30,4:0}
 BOX_CASH_PRICES = {}
-RETIRED_GENERAL_SNS = frozenset((435, 460))
+# Cupones retirados (#19 y 20-dic): las cajas de cupones 435 y 460, y los paquetes SP_ de descuento 389, 390, 491 y 492
+# (Starbox ocultas que se abren en un cupon, tipo 15). Los cupones que ya tiene un jugador se siguen pudiendo usar.
+RETIRED_GENERAL_SNS = frozenset((435, 460, 389, 390, 491, 492))
 # «Evolucion de mascota» (general, eRelavieType PetEvolution 0x12, 0x0069dc92): la ventana de evolucion la exige y el
 # servidor gasta una al evolucionar (servidor/juego/pets.py). En la tabla es Cash y SoldOut: aqui se vende solo por Beat,
 # a este precio (regla propia; check(..., evolution_price=) o cambiando la constante).
