@@ -2064,11 +2064,14 @@ class RoomSession:
             state["tails"][slot] = tail
         packets = []
         pending = self.pending.get(0)
-        if pending is not None and sequence > pending["key"]:
+        seated = slot in state["seated"]
+        if pending is not None and sequence > pending["key"] and not seated:
             packets += self.survival_close()      # alguien no mando la anterior: se decide sin el
             pending = None
-        if sequence <= state["closed"]:
-            # Llega tarde (o es de un sentado tras decidirla): se ve, pero ya no decide nada.
+        expected = pending["key"] if pending is not None else state["closed"] + 1
+        if sequence <= state["closed"] or (seated and sequence != expected):
+            # Llega tarde, o es de un sentado adelantado: se ve, pero no decide nada. Un sentado no cierra ni abre otra
+            # secuencia que la que esperan los de pie (les faltaria su juicio y el WOW grupal).
             return packets + [(180, self.survival_packet([(slot, total, tail, SURVIVAL_ALIVE)]))]
         if pending is None:
             pending = self.pending[0] = {"key": sequence, "records": {}, "judges": {}, "since": time.monotonic(),

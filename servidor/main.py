@@ -2269,7 +2269,7 @@ async def run(args, stop=None):
             implementation.event("listening", address=bind, port=port, scope=scope, build=BUILD, clothes=len(avatar_items()), log_bodies=os.environ.get("LOVERITMO_LOG_BODIES") == "1")
         from servidor.juego.shop_catalog import VERSION, catalog
         if catalog() and not any("bonuses" in item for item in catalog().values()):
-            # Tablas de antes de la version 7 del catalogo: los accesorios no dan bono hasta volver a generarlas.
+            # Tablas de antes de la version 8 del catalogo (sin 'bonuses'): los accesorios no dan bono hasta volver a generarlas.
             implementation.event("catalogo_sin_bonos", version=VERSION)
         if implementation.quests.tables:
             # Cuantas misiones diarias entran en el sorteo y por que quedan fuera las demas (documentacion/BONOS.md).

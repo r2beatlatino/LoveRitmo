@@ -110,7 +110,8 @@ memoria.
   En las imágenes en español, `netlow` dice «La conexión al internet es lenta.» y `nethigh` «… es veloz.»: con la mejor
   señal salía «lenta».
 - FF: el 749 → 750 (`NetComponent_CheckPing`, receptor 0x005ce542) fija el nivel. El servidor contesta referencia 0,
-  que da el nivel 5 (R 0x005ce460); con otra referencia la fórmula de 0x005ce436 solo da 1, 2 o 3, que son menos barras.
+  que da el nivel 5 (R 0x005ce460); con otra referencia la fórmula de 0x005ce436 da 3 o deja el nivel como estaba (los
+  umbrales de 3 y 4 dan negativo y la comparación es sin signo): menos barras.
   Ningún valor del 750 da cinco barras con «veloz»: el cruce está en el cliente.
 - Parche: se cruzan los dos punteros (`mov eax, [esi+0x52]` ↔ `[esi+0x56]`). Las imágenes no se tocan.
 - Estado: probado con el emulador para los cinco niveles (`pruebas/test_lab_patch_ip.py`) y visto en el juego el

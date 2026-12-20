@@ -3783,7 +3783,10 @@ class RankingTests(unittest.TestCase):
         self.assertEqual((first_id, second_id, first[0], second[0]), (232, 232, 0, 1))
         self.assertEqual(first[1:3], bytes((1, 5)))                    # una pagina, 5 jugadores
         rank, account, name, sex, level, value, before = struct.unpack_from("<II20sBBII", first, 3)
-        self.assertEqual((rank, account, name.rstrip(b"\0"), level, value), (1, 2, b"Roberto", 9, 900))
+        # La EXP guardada depende de la tabla de niveles cargada (la de prueba de este archivo o la real, si otra prueba
+        # la importo antes): se compara con la que quedo, no con un numero fijo.
+        self.assertEqual((rank, account, name.rstrip(b"\0"), level, value),
+                         (1, 2, b"Roberto", 9, self.store.profile(2)["experience"]))
         users = 3 + 3 * 5 * 38
         self.assertEqual(first[users:users + 2], bytes((1, 0)))        # Fam vacio
         self.assertEqual(first[users + 2:users + 4], bytes((1, 1)))    # una pareja

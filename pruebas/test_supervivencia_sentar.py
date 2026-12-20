@@ -148,6 +148,21 @@ class Sentar(comp.SalaSinRed):
         self.assertEqual((client.rounds, client.alive), ({1: 0, 2: 1}, set(range(8))))
 
     # --- tiempos, bots y salidas ----------------------------------------------------------------------------------
+    def test_un_sentado_adelantado_no_cierra_la_de_los_de_pie(self):
+        session = self.empezar(self.sala(8, 4))       # rojos 0 y 2, azules 1 y 3
+        self.jugar(session, {0: BIEN, 2: BIEN, 1: WOW, 3: WOW})
+        self.assertEqual(self.sentados(session), [0])
+        self.sequence += 1
+        note = lambda slot, judge, seq: session.handle(179, struct.pack("<IHhHBf", 100, 0, 3, seq, judge, 1.5), slot=slot)
+        self.assertEqual(note(2, WOW, self.sequence) + note(1, MAL, self.sequence), [])
+        # El rojo 0, sentado, ya va por la siguiente: se ve solo, sin decidir la que esperan los de pie.
+        (_, body), = note(0, WOW, self.sequence + 1)
+        self.assertEqual(cabecera(body)[3], [(0, 1)])
+        self.assertEqual(session.pending[0]["key"], self.sequence)
+        # Llega el azul 3 y se decide con los juicios de los tres de pie: el rojo 2, solo, es WOW grupal.
+        (_, body), = note(3, BIEN, self.sequence)
+        self.assertEqual([slot for slot, state in cabecera(body)[3] if state == 2], [1])
+
     def test_quien_no_manda_la_secuencia_no_suma_al_wow_grupal(self):
         session = self.empezar(self.sala(8, 4))
         self.sequence += 1

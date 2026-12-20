@@ -24,7 +24,8 @@ pestana VIP > Sala de espera solo lista las salas con Discount o New: con Defaul
 
 Dan bonos (x20, CON_BONO):
   - accesorios con algun Bonus_Exp/Beat/Love/Fam/VIP/Super distinto de 0: fila +0x54..+0x68 (R: lista de columnas de
-    ItemTable_Acc.slk que arma 0x7fd6f6-0x7fd769, 36 columnas; los getters 0x7fbd04-0x7fbd20 leen +0x5c..+0x6c);
+    ItemTable_Acc.slk que arma 0x7fd6f6-0x7fd769, 36 columnas). Bonus_Exp y Bonus_Beat (+0x54/+0x58) no tienen getter
+    en la vtable; los getters 0x7fbd04-0x7fbd20 leen +0x5c..+0x6c, y +0x6c ya es Attribute, no un bono;
   - los generales de GENERALES_CON_BONO: dobladores, superpoderes, sus paquetes, cajas sorpresa de x2 y de poderes,
     y salas VIP con bono (waitingroomthemetable). La ropa y los conjuntos no tienen columnas de bono.
 
