@@ -499,11 +499,13 @@ def buy(store,prices,body,account=1,now=None,evolution_price=None):
 
 CS_ITEM_SELL, SC_ITEM_SELL = 198, 199
 
-def sell_price(entry):
+def sell_price(entry,duration=4):
     """Lo que muestra el dialogo de venta (texto 332, 0x00487bbe): sobre el precio permanente de la tabla,
     un cuarto si es en Beat y x8 si es en Cash. Con el parche sin Cash, los de Cash ya se ven en Beat
-    (x CASH_A_BEAT, o x CON_BONO si da bonos): un cuarto de ese precio."""
-    price=entry['prices'][3]
+    (x CASH_A_BEAT, o x CON_BONO si da bonos): un cuarto de ese precio.
+    duration (1 dia, 2 semana, 3 mes, 4 indefinido): la misma cuenta sobre el precio de ESA duracion. El dialogo usa
+    siempre el permanente (vfn+0x3c), y cobrar eso por algo comprado por 1 dia daba Beat sin limite (20-dic)."""
+    price=entry['prices'][duration-1 if duration in (1,2,3) else 3]
     if entry['currency']=='Cash' and entry.get('kind') in CASH_EN_BEAT:
         return beat_price(price, entry)//4
     return price//4 if entry['currency']=='GMoney' else price*8 if entry['currency']=='Cash' else price
@@ -561,13 +563,14 @@ def sell(store,prices,body,account=1,now=None):
     beat=lambda:store.profile(account)['beat'] if store.get(account) is not None else 0
     refused=lambda reason:((SC_ITEM_SELL,struct.pack('<BBII',0,kind,uid,beat())),dict(item_type=kind,uid=uid,result=reason))
     if kind not in (1,7,9):return refused('tipo_no_vendible')
-    row=store.connection.execute('SELECT item_sn FROM character_shop_items WHERE uid=? AND account=? AND item_type=? AND (expires=0 OR expires>?)',(uid,account,kind,now)).fetchone()
+    row=store.connection.execute('SELECT item_sn,duration FROM character_shop_items WHERE uid=? AND account=? AND item_type=? AND (expires=0 OR expires>?)',(uid,account,kind,now)).fetchone()
     if row is None:return refused('sin_objeto')
     protected=_protected_item_reason(store,kind,uid,account)
     if protected is not None:return refused(protected)
     entry=prices.get(key(kind,row[0]))
     if not entry:return refused('fuera_del_catalogo')
-    refund=sell_price(entry)
+    # Nunca mas que un cuarto del precio de la duracion que tiene (compra, caja o premio): vender no puede dar ganancia.
+    refund=min(sell_price(entry),sell_price(entry,row[1]))
     with store.connection:
         store.connection.execute('DELETE FROM character_shop_items WHERE uid=? AND account=?',(uid,account))
         store.connection.execute('INSERT OR IGNORE INTO character_settings(account) VALUES (?)',(account,))
