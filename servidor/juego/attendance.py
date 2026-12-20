@@ -34,7 +34,8 @@ MILESTONE_MAIL_TITLE = b"Premio de Sellos"
 MILESTONE_MAIL_TEXT = b"Recompensa por dias de asistencia mensual."
 
 # Basado en PARAM/lbevtreward.slk.spak. Las recompensas estan adaptadas para ser siempre reclamables
-# por correo (p. ej. cupon de tienda en dia 4 y corazones en dia 7 de asistencia diaria).
+# por correo (p. ej. corazones en dia 7 de asistencia diaria). Sin cupones (retirados, 20-dic): el dia 4 de la tabla
+# es el cupon 15:32 y aqui da SP_Corazon x10 (8:336); el calendario del cliente sigue mostrando su tabla.
 EVENT_REWARDS = {
     EVT_NEW_USER: {
         1: {"Male": (8, 622, 1), "Female": (8, 621, 1)},
@@ -58,7 +59,7 @@ EVENT_REWARDS = {
         1: {"All": (8, 15, 1)},
         2: {"All": (8, 246, 1)},
         3: {"All": (8, 489, 1)},
-        4: {"All": (8, 389, 1)},
+        4: {"All": (8, 336, 1)},
         5: {"All": (8, 245, 1)},
         6: {"All": (8, 1406, 1)},
         7: {
@@ -87,7 +88,7 @@ STAMP_TIERS = {
         ("beat", 5000),
         ("exp", 1500),
         ("item", 10, 3, 1),
-        ("item", 8, 389, 1),
+        ("item", 8, 336, 1),
         ("item", 8, 246, 1),
     ),
     5: (
@@ -100,7 +101,7 @@ STAMP_TIERS = {
         ("exp", 8000),
         ("item", 8, 418, 1),
         ("item", 8, 391, 1),
-        ("item", 8, 390, 1),
+        ("item", 8, 337, 1),
         ("item", 8, 8, 1),
     ),
 }
