@@ -82,7 +82,8 @@ class PartidaEnteraTests(sincronizacion.GameTests):
         records = [body[27 + 78 * i:27 + 78 * (i + 1)] for i in range(body[26])]
         ranking = sorted(sent, key=sent.get, reverse=True)
         self.assertEqual({r[0]: struct.unpack_from("<Ihh", r, 1) for r in records},
-                         {slot: (points * 3 // 2, *song_rewards(points, 1 + ranking.index(slot), len(sent)))
+                         {slot: (points * 3 // 2, *song_rewards(points, 1 + ranking.index(slot), len(sent),
+                                                                judges=self.room.session.judge_tally.get(slot)))
                           for slot, points in sent.items()})
 
     async def partidas(self, players):
@@ -98,7 +99,8 @@ class PartidaEnteraTests(sincronizacion.GameTests):
             await self.terminar(clients, sent)
             ranking = sorted(sent, key=sent.get, reverse=True)
             for slot, points in sent.items():
-                earned[slot] += song_rewards(points, 1 + ranking.index(slot), players)[1]
+                earned[slot] += song_rewards(points, 1 + ranking.index(slot), players,
+                                             judges=self.room.session.judge_tally.get(slot))[1]
             # Un 80 repetido no vuelve a pagar.
             await clients[0].send(80, b"")
             self.assertEqual(self.uno(await base.drain(clients[0]), 81), [])

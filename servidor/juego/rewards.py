@@ -19,15 +19,38 @@ FIELD_MAX = 32767   # int16 del paquete
 # Salta salta (19) puntua de 1 en 1: para el premio, cada punto vale lo que 100 de los demas modos (lo que valia
 # antes cada salto), asi la Exp y el Beat no se hunden.
 MODE_SCALE = {19: 100}
+# Beat por desempeño (regla propia, 20-dic-2026, pedida por Eñeños). Antes el Beat salía del puntaje (100 + puntos/200) y
+# con puntajes de millones daba ~20 000 por canción. El cliente no trae tabla de premio por canción (la del modo evento,
+# gamemode_eventmodereward, paga decenas o cientos de GM), así que se cuenta lo que hizo cada jugador:
+#   all combo = ningún juicio por debajo de scoring.COMBO_JUDGE (ni MAL ni UY);
+#   alto = 80 % o más de WOW+BIEN; medio = más de la mitad; bajo = el resto.
+# Los bonos (horario, sala VIP, accesorios, mascota, Fam, joya, superpoder, dobladores) van encima, como siempre.
+BEAT_BY_PERFORMANCE = {"bajo": 200, "medio": 600, "alto": 1000, "all_combo": 1400}
+HIGH_SHARE, MID_SHARE = 0.8, 0.5
+WOW, GOOD = 4, 3
 
 
-def song_rewards(score, rank=1, humans=1, mode=None):
-    """(exp, beat) por una canción con esa puntuación. Sin puntuación no hay premio."""
+def performance(judges):
+    """Nivel de desempeño por los juicios contados ({juicio: cantidad}, 4 WOW … 0 UY); None si no hubo juicios."""
+    from servidor.juego.scoring import COMBO_JUDGE
+    total = sum(judges.values()) if judges else 0
+    if not total:
+        return None
+    if all(judge >= COMBO_JUDGE for judge, count in judges.items() if count):
+        return "all_combo"
+    share = (judges.get(WOW, 0) + judges.get(GOOD, 0)) / total
+    return "alto" if share >= HIGH_SHARE else "medio" if share > MID_SHARE else "bajo"
+
+
+def song_rewards(score, rank=1, humans=1, mode=None, judges=None):
+    """(exp, beat) por una canción con esa puntuación. Sin puntuación no hay premio. La Exp sale de los puntos; el
+    Beat, del desempeño (judges). Los modos que no mandan juicios cobran por puntos, con el tope del all combo."""
     if score <= 0:
         return 0, 0
     score *= MODE_SCALE.get(mode, 1)
     exp = BASE_EXP + score // SCORE_PER_EXP
-    beat = BASE_BEAT + score // SCORE_PER_BEAT
+    level = performance(judges)
+    beat = BEAT_BY_PERFORMANCE[level] if level else min(BASE_BEAT + score // SCORE_PER_BEAT, BEAT_BY_PERFORMANCE["all_combo"])
     if humans > 1 and rank == 1:
         exp, beat = int(exp * WINNER_BONUS), int(beat * WINNER_BONUS)
     return min(exp, FIELD_MAX), min(beat, FIELD_MAX)

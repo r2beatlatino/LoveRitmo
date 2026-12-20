@@ -337,7 +337,11 @@ class LabServer:
             human = room.session.humans.get(slot)
             if human is not None and human["account"] == account:
                 human["level"], human["experience"] = profile["level"], self.characters.profile(account)["experience"]
-            self.event("song_rewards", account=account, experience=experience, beat=beat, level=profile["level"])
+            # El desempeño que pago el Beat (rewards.performance): sirve para revisar la economia con partidas reales.
+            judges = room.session.judge_tally.get(slot) or {}
+            from servidor.juego.rewards import performance
+            self.event("song_rewards", account=account, experience=experience, beat=beat, level=profile["level"],
+                       performance=performance(judges), judges={str(k): judges[k] for k in sorted(judges)})
         # EXP de la mascota evolutiva puesta: la que enseño el 81 en su posicion 74 (RoomSession.team_bonuses).
         from servidor.juego import pets
         pets.save_song_exp(self.characters, room.session.pet_exp)

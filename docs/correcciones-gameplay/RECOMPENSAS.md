@@ -1,7 +1,21 @@
 # Recompensas
 
 ## Fin de canción
-- EXP y Beat salen de los puntos **sin** el aumento (`rewards.song_rewards(base_score)`). El puesto sale del marcador.
+- La EXP sale de los puntos **sin** el aumento (`rewards.song_rewards(base_score)`). El puesto sale del marcador.
+- El Beat sale del **desempeño** de cada jugador (regla propia, 20-dic-2026). Antes salía de los puntos (100 + puntos/200),
+  y con puntajes de millones daba ~20 000 por canción y llegaba al tope del paquete (32 767) con los bonos. El cliente no
+  trae tabla de premio por canción: la única referencia es la del modo evento (`gamemode_eventmodereward`), que paga
+  decenas o cientos de GM. La sala cuenta los juicios de cada jugador (`RoomSession.judge_tally`):
+
+  | Desempeño | Regla | Beat |
+  |---|---|---|
+  | All combo | ningún juicio por debajo de NORMAL (ni MAL ni UY) | 1400 |
+  | Alto | 80 % o más de WOW+BIEN | 1000 |
+  | Medio | más de la mitad de WOW+BIEN | 600 |
+  | Bajo | el resto | 200 |
+
+  Encima van el 20 % del primer puesto y los bonos de [BONOS.md](../../documentacion/BONOS.md), como siempre. Los modos
+  que no mandan juicios cobran por puntos, con el tope del all combo. Valores en `rewards.BEAT_BY_PERFORMANCE`.
 - Los resultados se publican una sola vez, y cada cuenta recibe el 81 una vez: un 80 repetido no paga ni suma en pantalla.
 - El premio es de la cuenta que jugó, aunque salga mientras se reparte. Salir antes del final sigue sin dar premio.
 - En Salta salta, cada punto vale 100 para el premio, lo que valía antes un salto.

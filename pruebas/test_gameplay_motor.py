@@ -172,7 +172,7 @@ class ScoreRaiseTests(SessionCase):
                 packets = session.handle(186, self.next_note(15, note_186(15, 1001, sub=1), turn // 2), slot=slot)
             self.assertEqual((session.scores, session.base_score(0)), ({0: raised, 1: raised}, 2002))
             self.assertEqual(struct.unpack_from("<I", packets[0][1], 7)[0], raised * 2)
-            self.assertEqual(self.results(session)[0][1:], song_rewards(2002, 1, 2))
+            self.assertEqual(self.results(session)[0][1:], song_rewards(2002, 1, 2, judges=session.judge_tally.get(0)))
 
     def test_jump_points_are_never_raised(self):
         # 19: el marcador solo sabe dibujar ganancias de 1, 2, 4 y 8 (0x0077e467); con el aumento, 2 pasaria a 3.
@@ -390,8 +390,8 @@ class BeatModeTests(SessionCase):
         self.assertEqual(shown, [0, 0, 0, 30, 60, 70, 70, 70, 70, 100, 100])
         self.assertEqual([self.note(session, judge, slot=1) for judge in (4, 4, 4, 3)], [(0, 0), (0, 0), (1, 0), (0, 10)])
         results = self.results(session)
-        self.assertEqual(results[0][2], song_rewards(110, 1, 2)[1] + 100)
-        self.assertEqual(results[1][2], song_rewards(40, 2, 2)[1] + 10)
+        self.assertEqual(results[0][2], song_rewards(110, 1, 2, judges=session.judge_tally.get(0))[1] + 100)
+        self.assertEqual(results[1][2], song_rewards(40, 2, 2, judges=session.judge_tally.get(1))[1] + 10)
 
     def test_players_bots_and_rematch_are_independent(self):
         for humans in (1, 2, 4, 6):
