@@ -79,6 +79,9 @@ def parse_add(body):
 
 
 class MailStore:
+    # Beat del objeto 754 «Evolucion de mascota» al regalarlo (None = shop.PET_EVOLUTION_PRICE); lo pone main.py.
+    evolution_price = None
+
     def __init__(self, characters, messenger, prices=None):
         self.characters = characters
         self.messenger = messenger
@@ -227,7 +230,7 @@ class MailStore:
             # Mismas comprobaciones que la compra (104), pero el objeto tiene que servirle a quien lo recibe.
             entry, field, price = shop.check(self.characters, self.prices, dict(
                 payment=item["payment"], item_type=item["kind"], item_sn=item["sn"], duration=item["duration"],
-                coupon=0, coupon_uid=0), target)
+                coupon=0, coupon_uid=0), target, evolution_price=self.evolution_price)
             if entry is None:
                 return reply(ITEM_FAIL)
             with self.connection:
@@ -355,6 +358,7 @@ class MailStore:
         state = 2 if kind == GARDEN else 0
         shown = duration if kind == GARDEN else shop.period(duration, expires)
         couple_uid = 0 if kind == 7 else now
-        key64 = uid if kind == 8 else expires
+        from servidor.juego.pets import is_pet_sn
+        key64 = uid if (kind == 8 or (kind == 7 and is_pet_sn(granted_sn, self.prices))) else expires
         record = struct.pack("<IIBBQQ", uid, granted_sn, state, shown, key64, couple_uid) + date + struct.pack("<I", quantity)
         return [(SC_SEND_PRESENTITEM, bytes((TAKEN, kind)) + record)]

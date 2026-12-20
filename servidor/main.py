@@ -36,6 +36,7 @@ from servidor.juego import scoring
 from servidor.juego.match_results import MatchResults
 from servidor.juego.lobby_replies import is_notice, lobby_reply
 from servidor.juego import attendance
+from servidor.juego import colecciones
 from servidor.juego import bonuses
 from servidor.juego.bonus_schedule import BonusSchedule
 from servidor.juego import manito
@@ -49,6 +50,8 @@ from servidor.juego import mail
 from servidor.juego import ranking
 from servidor.juego import shout
 from servidor.juego import wedding
+from servidor.juego import tiempo_conectado
+from servidor.juego import misiones_diarias
 from servidor.comun.voice_protocol import DEFAULT_VOICE_PORT
 from servidor.juego.voice_chat import VoiceRelayServer, open_voice_endpoint
 from servidor.juego import fam
@@ -125,9 +128,8 @@ LOCAL_ACCOUNT = 1
 
 
 # Objetos de sala VIP: columna ItemSN de PARAM/waitingroomthemetable (el cliente envia este SN al crear o
-# editar la sala). Cualquier otro objeto general (p. ej. corazones) no es un tema.
-VIP_ROOM_ITEMS = frozenset({111, 115, 131, 157, 168, 176, 182, 183, 192, 251, 252, 359, 367, 396, 420, 424, 444,
-                            479, 493, 504, 567, 624, 631, 704, 705, 716, 753, 763, 979, 1406})
+# editar la sala). Cualquier otro objeto general (p. ej. corazones) no es un tema. Son las 33 salas con bono.
+VIP_ROOM_ITEMS = frozenset(bonuses.VIP_ROOMS)
 
 
 class LabServer:
@@ -182,9 +184,29 @@ class LabServer:
         self.rankings = ranking.Rankings(self.characters, self.messenger)
         self.shouts = shout.Shouts(self.characters, self.item_prices)
         self.fams = fam.FamStore(self.characters)
+        # Bonos de equipo, pareja y Fam del premio de cada cancion (documentacion/BONOS.md).
+        from servidor.juego.avatar_inventory import equipped_extra
+        self.bonuses.worn = lambda account: equipped_extra(self.characters, account)[1]
+        self.bonuses.fam = lambda account: (lambda found: (found["id"], found["level"]) if found else None)(self.fams.fam_of(account))
+        self.bonuses.jewel = self.couples.jewel
+        # Mascota evolutiva puesta (servidor/juego/pets.py) y precio en Beat del objeto que la hace evolucionar.
+        from servidor.juego import pets as _pets
+        self.bonuses.pet = lambda account: _pets.worn_pet(self.characters, account)
+        self.pet_evolution_price = self.config.get("pet_evolution_price", shop.PET_EVOLUTION_PRICE)
+        self.mail.evolution_price = self.pet_evolution_price
         self.quickmatch = fam_quickmatch.FamQuickMatch(self.fams, self.is_online)
         self.wedding = wedding.WeddingExtras(self.couples, self.characters, self.mail, gender=self.gender_name)
         self.attendance = attendance.AttendanceStore(self.characters.connection, self.characters, mail=self.mail)
+        # Tiempo conectado: la barra de tiempo del lobby (774/775, 2018/2019) con premio por correo.
+        self.timegauge = tiempo_conectado.ConnectedTime.from_config(self.characters.connection, self.config, mail=self.mail)
+        # Diario > Coleccion (2022/2023): casillas, temas cobrados y vistos de cada personaje.
+        self.colecciones = colecciones.Colecciones(self.characters.connection, mail=self.mail, gender=self.gender_name)
+        # Misiones diarias (294/295/297): las 5 del dia, sus avances y el premio al inventario.
+        self.quests = misiones_diarias.DailyQuests.from_config(
+            self.characters.connection, self.config, characters=self.characters, prices=lambda: self.item_prices,
+            has_song=self.has_song, gender=self.gender_name)
+        self.rooms.on_song_end = self.quest_song_end
+        self.rooms.on_emotion = self.quests.emotion_used
         self.invites = invites.Invites()
         self.rooms.on_results = self.room_results
         self.rooms.on_title_award = self.award_title
@@ -316,6 +338,9 @@ class LabServer:
             if human is not None and human["account"] == account:
                 human["level"], human["experience"] = profile["level"], self.characters.profile(account)["experience"]
             self.event("song_rewards", account=account, experience=experience, beat=beat, level=profile["level"])
+        # EXP de la mascota evolutiva puesta: la que enseño el 81 en su posicion 74 (RoomSession.team_bonuses).
+        from servidor.juego import pets
+        pets.save_song_exp(self.characters, room.session.pet_exp)
         if room.session.mode == 30:
             # Derrota al monstruo: al terminar la cancion el cliente vuelve a restar el coste del jefe de su saldo
             # (0x008f21e3), que el servidor ya cobro al empezar. El 136 absoluto lo deja como en la base, haya
@@ -341,6 +366,35 @@ class LabServer:
                 await self.announce_bonus()
             except Exception as error:  # noqa: BLE001 - un aviso que falla no para el horario
                 self.event("bonus_schedule_failed", detail=type(error).__name__)
+            try:
+                await self.quest_rollover()
+            except Exception as error:  # noqa: BLE001 - igual: el cambio de dia de las misiones no para el horario
+                self.event("quest_rollover_failed", detail=type(error).__name__)
+
+    def has_song(self, song):
+        """Si el servidor tiene esa cancion (con llave o plana): las misiones de una cancion solo salen si se puede tocar."""
+        return f"0:{song}" in (getattr(self.music_catalog, "entries", None) or {})
+
+    def quest_song_end(self, room):
+        """Cancion terminada con premio (antes del 81): habilita un avance de cada mision de quienes la jugaron."""
+        if room.session.played_s >= rooms.MIN_REWARD_S:
+            # Solo quien tuvo premio en el 81 (quien se quedo quieto con 0 puntos no avanza misiones).
+            rewarded = {room.session.reward_accounts[slot] for slot, prize in room.session.rewards.items()
+                        if slot in room.session.reward_accounts and any(prize)}
+            self.quests.song_finished(rewarded)
+
+    async def quest_rollover(self):
+        """A las 05:00 (zona del horario de bonos) cambian las misiones diarias: a cada conectado, las nuevas (297 03).
+        El receptor siempre escucha y no cierra el juego (0x5da0a2): se manda en cualquier pantalla."""
+        if not self.quests.rollover():
+            return
+        for account in list(self.lobby.members):
+            if self.characters.get(account) is None:
+                continue
+            packet = self.quests.new_day(account)
+            self.event("quest_new_day", account_id=account, sent=packet is not None)
+            if packet is not None:
+                await self.push(account, *packet)
 
     async def welcome_bonus(self, account):
         """A quien entra con un bono en marcha, el mismo aviso, una vez por bono."""
@@ -421,7 +475,9 @@ class LabServer:
             # Sin los bonos por objeto de la cancion: la pareja solo sube mas con su propio superpoder.
             song_exp = sum(room.session.base_exp.get(present[member].slot, 0) for member in (account, partner))
             power = room.session.couple_power.get(present[account].slot, 0)
-            old, new, exp = self.couples.add_exp(account, self.couples.game_exp(song_exp) + power)
+            # La misma que enseño el 81 (con el Amor de la sala y de los accesorios), si la hubo.
+            gain = room.session.couple_gain.get(account)
+            old, new, exp = self.couples.add_exp(account, self.couples.game_exp(song_exp) + power if gain is None else gain)
             self.event("couple_exp", room_id=room.id, level=new, exp=exp)
             packets = [(couple.SC_SEND_NEWCOUPLE, couple.encode_exp(old, new, exp))]
             if new != old:
@@ -700,7 +756,8 @@ class LabServer:
     async def fam_results(self, room):
         """Al terminar una partida: puntos de Fam por cada miembro que jugo (regla propia)."""
         for seat in list(room.seats.values()):
-            self.fams.add_points(seat.account, fam.SONG_POINTS)
+            # Con el % de Fam de los accesorios si jugo con otro de su Fam (team_bonuses), como enseño el 81.
+            self.fams.add_points(seat.account, room.session.fam_points.get(seat.account, fam.SONG_POINTS))
         session = room.session
         if session.mode == 22 and getattr(session, "round_state", None):
             # Batalla Fam: si cada equipo es de una Fam distinta, cuenta como guerra de Fam.
@@ -776,10 +833,13 @@ class LabServer:
                 await self.push_all(*everyone)
         elif identifier == CS_VISIT_FRIEND and len(body) == messenger.NAME:
             # 563 <nombre[20], u16 canal, u8 indicador, u32 sala, nombre[20]>: canal 0 = no se puede;
-            # sala 303 = esta en el lobby (sin sala).
+            # sala 303 = esta en el lobby (sin sala). No es solo para amigos: lo mandan tambien el boton de los anuncios
+            # (CBtnCallback_ShoutPopupVisit, CShoutUI::AddShoutPopup) y el menu de cualquier jugador (CBtnCallback_Visit
+            # de CPopupUser). Se puede visitar a cualquiera conectado, salvo a quien te tiene bloqueado.
             wanted = messenger.read_name(body)
             friend = self.messenger.account_by_name(wanted)
-            ok = friend is not None and friend in self.messenger.friends(account) and self.is_online(friend)
+            ok = (friend is not None and friend != account and self.is_online(friend)
+                  and not self.messenger.is_blocked(friend, account))
             channel = default_channels(self.game_port, address=self.public_address, layout=self.layout)[0].identifier if ok else 0
             current = self.rooms.room_of(friend) if ok else None
             event("visit_friend", target=friend, online=ok, room_id=current.id if current else None)
@@ -894,6 +954,14 @@ class LabServer:
             packets = self.mail.take(account, body)
             for packet in packets:
                 await send(*packet)
+            if packets and packets[0][0] == mail.SC_SEND_PRESENTITEM and len(packets[0][1]) >= 10:
+                res, item_kind = packets[0][1][0], packets[0][1][1]
+                if res == mail.TAKEN and item_kind == 7:
+                    uid, sn = struct.unpack_from("<II", packets[0][1], 2)
+                    from servidor.juego import pets
+                    if pets.is_pet_sn(sn, self.item_prices):
+                        pets.register_pet(self.characters, account, uid, sn, items=self.item_prices)
+                        await send(*pets.encode_pet_list(self.characters, account))
             event("mail_item_taken", result=packets[0][1][0])
         # 137 (deseo ya regalado) no espera respuesta.
 
@@ -1165,6 +1233,10 @@ class LabServer:
         seat = None
         bot_task = None
         connection_id = secrets.token_hex(6)
+        # Barra de tiempo: el 774 la pide (una vez por proceso del juego) y el 775 sale con el lobby ya abierto.
+        gauge_wanted = False
+        gauge_away = False
+        gauge_task = None
         rate = PacketRate(self.config["max_packets_per_second"]) if self.public else None
         # Al empezar una cancion el cliente mide su latencia con 901 seguidos y repite en el acto los que tardan menos
         # de 2 ms (0x006b62d8): en red local pueden pasar del limite, y no deben echar a nadie de la partida.
@@ -1232,10 +1304,37 @@ class LabServer:
             name = (creation[:20] if creation is not None else b"Jugador").split(b"\0", 1)[0][:19] or b"Jugador"
             titles, keep_title = self.characters.titles(account) if creation is not None else ((0, 0, 0), 0)
             look = current_look(self.characters, account) if creation is not None else Look(complete_outfit([0] * 5))
-            return Seat(account, 0, send, name, look.parts,
+            seat = Seat(account, 0, send, name, look.parts,
                         self.characters.level(account), max(1, self.characters.profile(account)["experience"]),
                         fam=self.fams.tag(account), titles=titles, keep_title=keep_title,
                         whole_set=look.whole_set, accessories=look.accessories)
+            if creation is not None:
+                seat.wear(self.characters)
+            return seat
+
+        async def gauge_offer():
+            # El 775 sin lobby cierra el juego (0x84afe9 busca CLobbyMainMenu y no comprueba). El lobby se crea al
+            # terminar la cadena de carga (ultimo paquete: 2020 -> 2021) o al volver de una sala (30 -> 31). Se espera
+            # unos segundos y solo se manda si sigue fuera de una sala y no se fue a la tienda (183) ni de canal (177).
+            # Los paquetes salen en orden: si pidio crear o entrar en una sala, el 775 le llega antes que la respuesta.
+            nonlocal gauge_wanted
+            await asyncio.sleep(self.timegauge.lobby_delay_s)
+            offer = self.timegauge.offer()
+            if not gauge_wanted or gauge_away or room is not None or in_room or offer is None:
+                return
+            try:
+                post(*offer)
+            except ConnectionError:
+                return
+            gauge_wanted = False
+
+        def gauge_later():
+            nonlocal gauge_task, gauge_away
+            if gauge_wanted:
+                gauge_away = False
+                if gauge_task is not None:
+                    gauge_task.cancel()
+                gauge_task = asyncio.ensure_future(gauge_offer())
 
         async def leave_room():
             nonlocal room, seat, in_room
@@ -1280,6 +1379,8 @@ class LabServer:
                 if identifier == CS_CREATE_ROOM:
                     in_room = True
                 event("received", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **diagnostic_body(identifier, body, in_room))
+                if identifier in (177, 183):
+                    gauge_away = True   # cambio de canal o tienda: fuera del lobby
                 if identifier == CS_REQ_KEY:
                     if exchange_sent or codec.transmit is not None:
                         raise ValueError("Repeated key exchange")
@@ -1320,6 +1421,8 @@ class LabServer:
                     await send(SC_BKG_SERVERLIST, encode_bkg_serverlist(self.bkg_hosts))
                 elif identifier == CS_ENTER_LOBBY and logged_in and not body:
                     # El emisor (0x5d2584) manda 122 y completa su paso sin esperar respuesta.
+                    if self.timegauge.enabled and self.characters.get(account) is not None:
+                        self.timegauge.start(account, connection_id)
                     self.event("handled_no_reply", identifier=identifier, name=self.records.get(identifier, {}).get("name"))
                 elif identifier == lobby.CS_USERLIST_LISTEN and logged_in and not body:
                     # Comunidad > Canal: lista entera cada vez (el cliente la vuelve a pedir cada 3 s).
@@ -1453,8 +1556,14 @@ class LabServer:
                     await send(143, encode_tutorial_list(completed))
                 elif identifier == CS_REQ_TUTORIAL and logged_in:
                     await send(SC_SEND_TUTORIAL, self.tutorials.complete(body, account))
-                elif identifier == 288 and logged_in and len(body) == 5 and body[0] == 1:
-                    await send(289, body + b"\0")
+                elif identifier == 288 and logged_in:
+                    from servidor.juego import pets
+                    replies, room_packets = pets.handle_packet(self.characters, body, account, room=room, seat=seat)
+                    for packet in replies:
+                        await send(*packet)
+                    if room is not None and room_packets:
+                        await room.deliver(room.present(), room_packets)
+                    event("generic_pet", sub=body[0] if body else None, replies=len(replies))
                 elif identifier == 253 and logged_in and body == b"\1\0":
                     await send(254, struct.pack("<HII", 1, 0, 0))
                 elif identifier == rings.CS_REQ_COUPLEINFO and logged_in:
@@ -1641,9 +1750,15 @@ class LabServer:
                         event("minishop_equip", ok=saved, **detail)
                         if saved:
                             if seat is not None:
+                                prev_pet = seat.pet
                                 seat.wear(self.characters)
-                                room.look_changed(seat)
+                                change = room.look_changed(seat)
                                 await room.deliver(room.members(), [room.shop_look_packet(seat)])
+                                if seat.pet != prev_pet:
+                                    await room.deliver(room.present(), [change])
+                                    if seat.pet[0]:
+                                        from servidor.juego import pets
+                                        await send(*pets.encode_pet_list(self.characters, account))
                         elif seat is not None and body[40] <= 52 and len(body) == 41 + body[40] * 4 and struct.unpack_from("<I", body, 8)[0] == account:
                             await room.deliver(room.members(), [room.shop_look_packet(seat)])
                     else:
@@ -1680,6 +1795,7 @@ class LabServer:
                     # Receptor 0x0053cd59: resultado 1 limpia el estado de sala del cliente.
                     await send(31, b"\x01")
                     await leave_room()
+                    gauge_later()
                 elif identifier == 47 and logged_in:
                     try:
                         creation = self.characters.get(account)
@@ -1709,9 +1825,14 @@ class LabServer:
                 elif identifier == CS_EVENT_REWARD and logged_in and len(body) == 5:
                     # Tienda de evento: no hay eventos activos (nunca se envia 208), asi que falta cantidad (texto 244).
                     await send(SC_EVENT_REWARD, b"\x01\x00")   # 2 bytes exactos (client_size)
-                elif identifier == 2018 and logged_in and len(body) == 6:
-                    # Barra de tiempo de un evento: el boton espera el 2019. 3 = "No es tiempo del evento".
-                    await send(2019, bytes((body[5], 3)))
+                elif identifier == tiempo_conectado.CS_SEND_TIMEGAGE and logged_in and body == b"\x01":
+                    gauge_wanted = self.timegauge.enabled   # no se contesta ahora: aun no hay lobby
+                elif identifier == tiempo_conectado.CS_REQ_USER_TIMEGAGE and logged_in:
+                    # Barra de tiempo: el boton queda bloqueado hasta el 2019, asi que siempre se contesta.
+                    packets, detail = self.timegauge.request(account, body)
+                    for packet in packets:
+                        await send(*packet)
+                    event("timegauge", **detail)
                 elif identifier in ranking.HANDLED and logged_in:
                     # Rankings calculados de la base de datos (servidor/juego/ranking.py).
                     for packet in self.rankings.request(identifier, body):
@@ -1725,8 +1846,17 @@ class LabServer:
                         await room.deliver(room.members(), [(284, reply)])
                     else:
                         await send(284, reply)
-                elif identifier == 294 and logged_in and body in (b"\0", b"\1"):
-                    await send(295, body + b"\0\0")
+                elif identifier == misiones_diarias.CS_REQ_QUEST and logged_in and (answer := self.quests.request(account, body)) is not None:
+                    # Misiones (servidor/juego/misiones_diarias.py): 01, 0C, 05 y 06 se contestan siempre (sin el 295 ese
+                    # componente del cliente queda esperando toda la sesion); la lista normal (00) sigue vacia.
+                    packets, detail = answer
+                    for packet in packets:
+                        await send(*packet)
+                    if detail.get("exp") and room is not None and seat is not None and seat.group == 0 and not room.session.started:
+                        # En la sala de espera el 254 sub 5 suma la EXP y recalcula el nivel (0x00533c02), como el panel;
+                        # en el lobby queda guardada y se ve al volver a entrar.
+                        await send(254, struct.pack("<HII", 5, account, detail["exp"]))
+                    event("quest", account_id=account, **detail)
                 elif identifier == CS_REQ_ECONOMIC and logged_in:
                     await send(SC_SEND_ECONOMIC, self.characters.economic(account))
                 elif identifier == CS_CHANGE_EQUIPCOMPOSITION and logged_in:
@@ -1735,15 +1865,42 @@ class LabServer:
                     event("equip_composition", ok=saved, **detail)
                     await send(SC_CHANGE_EQUIPCOMPOSITION, encode_equip_composition_result(saved))
                     if saved and room is not None and seat is not None:
-                        # Los demas de la sala ven la ropa nueva (83) y los 34 siguientes la llevan. Quien aun no
-                        # volvio de una cancion la recibe al volver (Room.settle).
+                        # Incluye al propio jugador para refrescar mascota/accesorios (83 -> 0x00544b77) en sala.
                         try:
                             seat.wear(self.characters)
                             change = room.look_changed(seat)
                         except (OSError, ValueError, KeyError) as error:
                             event("change_equip_skipped", detail=str(error))
                         else:
-                            await room.deliver([s for s in room.present() if s is not seat], [change])
+                            await room.deliver(room.present(), [change])
+                            # El 83 redibuja la ropa pero NO los accesorios: se guardaban bien y solo
+                            # aparecian al volver a entrar en la sala. El 2010 sel 3 (shop_look_packet) si
+                            # los dibuja, y es el mismo que ya se manda al cerrar el vestidor sin guardar,
+                            # asi que el cliente lo sabe recibir. Va a la sala entera, el que se cambio
+                            # incluido: su cliente tampoco redibuja su propio personaje.
+                            await room.deliver(room.present(), [room.shop_look_packet(seat)])
+                            if seat.pet[0]:
+                                from servidor.juego import pets
+                                await send(*pets.encode_pet_list(self.characters, account))
+                    elif saved:
+                        # En el vestibulo el cliente tambien redibuja con el 83: su receptor (0x517b07) esta
+                        # registrado en 0x517eca, igual que el de la sala lo esta en 0x54610c. Sin esto la ropa se
+                        # guarda pero el lobby sigue mostrando la vieja hasta entrar en una sala, donde el 34 la trae.
+                        # Solo a quien se cambio: en el vestibulo su personaje propio esta en la lista del cliente
+                        # (la pone el 14, 0x005e5668), pero los demas del vestibulo no estan, porque esa lista se
+                        # llena con los 34 de la sala. A ellos el 83 no les serviria: su receptor busca la cuenta y,
+                        # al no tenerla, se va sin tocar nada (test edi,edi / je 0x517e6a en 0x517c80). Que los demas
+                        # del vestibulo vean la ropa nueva es otro asunto, y hay que averiguar por que paquete.
+                        from servidor.comun.protocol import SC_SEND_CHANGEEQUIP, encode_change_equip
+                        from servidor.juego.avatar_inventory import current_look
+                        try:
+                            payload = encode_change_equip(account, self.messenger.name_of(account) or b"",
+                                                          *current_look(self.characters, account))
+                        except (OSError, ValueError, KeyError) as error:
+                            event("change_equip_skipped", detail=str(error))
+                        else:
+                            await send(SC_SEND_CHANGEEQUIP, payload)
+                            event("lobby_look_changed", account_id=account)
                 elif identifier == CS_REQ_CODYLOAD and logged_in:
                     await send(SC_SEND_CODYLOAD, encode_cody_body(self.characters.cody(account)))
                 elif identifier == CS_REQ_CODYUPDATE and logged_in:
@@ -1772,7 +1929,8 @@ class LabServer:
                     # NetComponent_RequestNewFamInfo: el cliente espera 471 para seguir cargando.
                     await send(SC_GENERIC_GUILD, encode_newfam_info_none(body))
                 elif identifier == CS_REQ_ACCESSGAGE and logged_in and len(body) == 5:
-                    await send(SC_ANS_ACCESSGAGE, encode_accessgage(body))
+                    # «Tiempo de conexion» del Diario: nivel 1, no 0 (la ventana lee [+0x30][nivel-1] sin tope, 0x65615e).
+                    await send(SC_ANS_ACCESSGAGE, encode_accessgage(body, 0, 1))
                 elif identifier == CS_REQ_MUSICDATA and logged_in and len(body) == 8 and decode_musicdata_request(body)[0] <= MUSICDATA_KIND_MAX:
                     kind, music_id = decode_musicdata_request(body)
                     self.event("musicdata_request", kind=kind, music_id=music_id)
@@ -1798,6 +1956,7 @@ class LabServer:
                     await send(SC_SEND_ITEMONOFF, encode_itemonoff_empty())
                 elif identifier == CS_REQ_MUSIC_HOT and logged_in and not body:
                     await send(SC_ANS_MUSIC_HOT, encode_music_hot_empty())
+                    gauge_later()   # el ultimo paquete de la carga: despues el cliente abre el lobby
                 elif identifier == CS_REQ_HOTTIME and logged_in and body == b"\x01":
                     await send(SC_ANS_HOTTIME, encode_hottime_ignored())
                 elif identifier == rooms.CS_ROOMLIST_LISTEN and logged_in and room is None:
@@ -1819,6 +1978,11 @@ class LabServer:
                     await send(shop.SC_ITEM_BUY, reply)
                     if detail.get('coupon_reply'):
                         await send(shop.SC_ITEM_BUY, detail['coupon_reply'])
+                    if detail.get('result') == 'comprado' and detail.get('item_type') == 7:
+                        from servidor.juego import pets
+                        if pets.is_pet_sn(detail.get('item_sn'), self.item_prices):
+                            pets.sync_owned_pets(self.characters, account)
+                            await send(*pets.encode_pet_list(self.characters, account))
                 elif identifier == shop.CS_ITEM_BUY and logged_in and len(body) == shop.ITEM_BUY_REQUEST_SIZE and body[1] in (shop.COUPLE_ITEM, shop.FAM_ITEM):
                     handler = self.couple_item_buy if body[1] == shop.COUPLE_ITEM else self.fam_item_buy
                     reply, detail = handler(account, body)
@@ -1828,9 +1992,15 @@ class LabServer:
                     await send(shop.SC_ITEM_BUY, reply)
                     if detail.get('coupon_reply'):
                         await send(shop.SC_ITEM_BUY, detail['coupon_reply'])
+                    if detail.get('result') == 'comprado' and detail.get('item_type') == 7:
+                        from servidor.juego import pets
+                        if pets.is_pet_sn(detail.get('item_sn'), self.item_prices):
+                            pets.sync_owned_pets(self.characters, account)
+                            await send(*pets.encode_pet_list(self.characters, account))
                 elif identifier == shop.CS_ITEM_BUY and logged_in:
                     starter_uids = {uid for uid, _ in body_starter_items(self.characters, account)}
-                    reply, detail = shop.buy(self.characters, self.item_prices, body, account)
+                    reply, detail = shop.buy(self.characters, self.item_prices, body, account,
+                                             evolution_price=self.pet_evolution_price)
                     event("item_buy", **detail)
                     if self.log:
                         shop.append_log(self.log.parent / "compras.log", detail)
@@ -1851,6 +2021,11 @@ class LabServer:
                     await send(shop.SC_ITEM_BUY, reply)
                     if detail.get('coupon_reply'):
                         await send(shop.SC_ITEM_BUY, detail['coupon_reply'])
+                    if detail.get('result') == 'comprado' and detail.get('item_type') == 7:
+                        from servidor.juego import pets
+                        if pets.is_pet_sn(detail.get('item_sn'), self.item_prices):
+                            pets.sync_owned_pets(self.characters, account)
+                            await send(*pets.encode_pet_list(self.characters, account))
                 elif identifier == CS_REQ_QUICKMATCH and logged_in and body:
                     # Partida rapida de la Batalla Fam (servidor/juego/fam_quickmatch.py).
                     sub = body[0]
@@ -1904,6 +2079,18 @@ class LabServer:
                     if not replies:
                         extra = diagnostic_body(identifier, body, in_room)
                         event("unimplemented", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra)
+                elif identifier == colecciones.CS_REQ_COLLECTION and logged_in and body:
+                    # Diario > Coleccion (servidor/juego/colecciones.py): 1, 2, 3 y 5 se contestan siempre (sin el 2023 el
+                    # gestor del cliente queda ocupado toda la sesion); el 4 solo se guarda.
+                    answer = self.colecciones.request(account, body)
+                    if answer is None:
+                        extra = diagnostic_body(identifier, body, in_room)
+                        event("unimplemented", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra)
+                    else:
+                        packets, detail = answer
+                        event("coleccion", account_id=account, **detail)
+                        for packet in packets:
+                            await send(*packet)
                 elif logged_in and lobby_reply(identifier, body) is not None:
                     await send(*lobby_reply(identifier, body))
                 elif logged_in and is_notice(identifier, body):
@@ -1919,10 +2106,17 @@ class LabServer:
             event("server_error", detail=str(error), traceback=traceback.format_exc(), last_received=last_received, last_sent=last_sent)
         finally:
             self.rooms.stop(account, send)
+            if gauge_task is not None:
+                gauge_task.cancel()
             try:
                 await leave_room()
             except Exception as error:
                 event("room_cleanup_failed", detail=str(error))
+            if account is not None:
+                try:
+                    self.timegauge.stop(account, connection_id)   # guarda lo contado
+                except sqlite3.Error as error:
+                    event("timegauge_save_failed", detail=str(error))
             if account is not None and self.online.get(account) is writer:
                 del self.online[account]
                 # Al volver a entrar el inventario se carga entero: no queda nada por poner al dia.
@@ -2073,6 +2267,15 @@ async def run(args, stop=None):
             servers.append(server)
             scope = ("login-server" if port == args.port else "game-server") if implementation.public else "prototype-character-bootstrap"
             implementation.event("listening", address=bind, port=port, scope=scope, build=BUILD, clothes=len(avatar_items()), log_bodies=os.environ.get("LOVERITMO_LOG_BODIES") == "1")
+        from servidor.juego.shop_catalog import VERSION, catalog
+        if catalog() and not any("bonuses" in item for item in catalog().values()):
+            # Tablas de antes de la version 8 del catalogo (sin 'bonuses'): los accesorios no dan bono hasta volver a generarlas.
+            implementation.event("catalogo_sin_bonos", version=VERSION)
+        if implementation.quests.tables:
+            # Cuantas misiones diarias entran en el sorteo y por que quedan fuera las demas (documentacion/BONOS.md).
+            prices, has_song = implementation.item_prices, implementation.has_song
+            implementation.event("misiones_diarias", sorteo=len(implementation.quests.tables.pool(prices, has_song)),
+                                 fuera={reason: len(found) for reason, found in implementation.quests.tables.excluded(prices, has_song).items()})
         voice_port = config["voice_port"] if config is not None else getattr(args, "voice_port", DEFAULT_VOICE_PORT)
         if args.role != "login" and voice_port:
             try:

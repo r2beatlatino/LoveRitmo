@@ -255,6 +255,9 @@ STARBOX_MAIL_TITLES = {
     249: b"Caja de oro",
     250: b"Caja platina",
     418: b"Random Mascota",
+    873: b"Huevo de unicornio",
+    976: b"Huevo de Ardilla",
+    1054: b"Huevo de Dragon",
     1321: b"Caja de halloween M1",
     1322: b"Caja de halloween M2",
     1323: b"Caja de halloween M3",
@@ -279,14 +282,6 @@ _VIP_ROOMS = (
     (8, 424), (8, 444), (8, 479), (8, 704), (8, 763), (8, 979), (8, 1406),
 )
 _SKINS = ((8, 170), (8, 171), (8, 172), (8, 361), (8, 565), (8, 632))
-_COUPONS = ((15, 11), (15, 12), (15, 15), (15, 16), (15, 36), (15, 44))
-# Caja 435 (Random Cupon de DC): 50% predominante (85%) y 90% limitado (15%; 5% el de Beats/AllPrice).
-_COUPONS_WEIGHTED = (
-    (15, 12, 28), (15, 16, 28), (15, 36, 29),
-    (15, 11, 5), (15, 15, 5), (15, 44, 5),
-)
-# Caja 460 (Cofre al azar): cupones de descuento del 30%, 50%, 70% y 100% con pesos 62/27/10/1 (1% para 100%).
-_COUPONS_PERCENT = ((15, 32, 62), (15, 36, 27), (15, 40, 10), (15, 46, 1))
 _EXP_ITEMS = ((8, 203), (8, 204), (8, 205), (8, 206), (8, 245))
 _BEAT_ITEMS = ((8, 207), (8, 208), (8, 209), (8, 210), (8, 244))
 _POWER_ITEMS = (
@@ -315,6 +310,20 @@ _COUPLE_ITEMS = (
 _PET_SHEEP = {
     "Male": ((7, 2214, 10), (7, 2216, 10), (7, 2218, 5)),
     "Female": ((7, 2215, 10), (7, 2217, 10), (7, 2219, 5)),
+}
+_PET_EGGS = {
+    "unicorn_egg": {
+        "Male": ((7, 3634), (7, 3636), (7, 3638), (7, 3640), (7, 3642)),
+        "Female": ((7, 3635), (7, 3637), (7, 3639), (7, 3641), (7, 3643)),
+    },
+    "squirrel_egg": {
+        "Male": ((7, 3710), (7, 3712), (7, 3714), (7, 3716), (7, 3718)),
+        "Female": ((7, 3711), (7, 3713), (7, 3715), (7, 3717), (7, 3719)),
+    },
+    "dragon_egg": {
+        "Male": ((7, 3923), (7, 3925), (7, 3927), (7, 3929), (7, 3931)),
+        "Female": ((7, 3924), (7, 3926), (7, 3928), (7, 3930), (7, 3932)),
+    },
 }
 
 # Cofre Dorado (866..868, 1178..1186): 4 alas doradas + salas VIP + boosts/items de randomboxmsg.slk.
@@ -708,10 +717,10 @@ _LEVEL_BOX_POOLS = {
     983: ((0, 9600, 10, False, 1), (10, 2, 10, False, 1), (8, 245, 8, False, 1)),
     469: ((0, 14400, 10, False, 1), (10, 4, 8, False, 1), (8, 245, 8, False, 1), (8, 7, 5, False, 1)),
     984: ((0, 14400, 10, False, 1), (10, 4, 8, False, 1), (8, 245, 8, False, 1), (8, 7, 5, False, 1)),
-    470: ((0, 19200, 10, False, 1), (8, 389, 6, False, 1), (8, 7, 5, False, 1), (8, 259, 8, False, 1), (8, 124, 6, False, 1)),
-    985: ((0, 19200, 10, False, 1), (8, 389, 6, False, 1), (8, 7, 5, False, 1), (8, 259, 8, False, 1), (8, 124, 6, False, 1)),
-    471: ((0, 24000, 10, False, 1), (8, 389, 6, False, 1), (8, 417, 6, False, 1), (8, 259, 8, False, 1), (8, 124, 6, False, 1), (8, 8, 5, False, 1)),
-    986: ((0, 24000, 10, False, 1), (8, 389, 6, False, 1), (8, 417, 6, False, 1), (8, 259, 8, False, 1), (8, 124, 6, False, 1), (8, 8, 5, False, 1)),
+    470: ((0, 19200, 10, False, 1), (8, 336, 6, False, 1), (8, 7, 5, False, 1), (8, 259, 8, False, 1), (8, 124, 6, False, 1)),
+    985: ((0, 19200, 10, False, 1), (8, 336, 6, False, 1), (8, 7, 5, False, 1), (8, 259, 8, False, 1), (8, 124, 6, False, 1)),
+    471: ((0, 24000, 10, False, 1), (8, 336, 6, False, 1), (8, 417, 6, False, 1), (8, 259, 8, False, 1), (8, 124, 6, False, 1), (8, 8, 5, False, 1)),
+    986: ((0, 24000, 10, False, 1), (8, 336, 6, False, 1), (8, 417, 6, False, 1), (8, 259, 8, False, 1), (8, 124, 6, False, 1), (8, 8, 5, False, 1)),
 }
 _HOTTIME_POOL = (
     (0, 50000, 10, False, 1),
@@ -726,18 +735,18 @@ SHOP_BOX_KINDS = {
     186: "disfraz", 187: "meme", 193: "animal_polo1", 253: "animal_polo1", 266: "animal_polo2", 354: "tunic",
     211: "exp", 214: "exp", 212: "beat", 215: "beat",
     216: "emotion", 938: "special_pose", 1068: "special_dance", 1069: "special_dance",
-    217: "general", 460: "coupon_percent", 690: "general", 762: "hottime", 911: "carnival", 1000: "que_cofre", 1063: "general_box",
+    217: "general", 690: "general", 762: "hottime", 911: "carnival", 1000: "que_cofre", 1063: "general_box",
     467: "level_box", 468: "level_box", 469: "level_box", 470: "level_box", 471: "level_box",
     982: "level_box", 983: "level_box", 984: "level_box", 985: "level_box", 986: "level_box",
     218: "clothes_acc", 242: "clothes_acc", 996: "accessory", 998: "couple", 999: "violeta",
     232: "head", 237: "head", 308: "head", 302: "head",
     301: "letters", 427: "animal_mask1", 499: "sea_mask", 695: "animal_mask2",
-    418: "pet",
+    418: "pet", 873: "unicorn_egg", 976: "squirrel_egg", 1054: "dragon_egg",
     233: "tunic", 238: "tunic", 311: "tunic",
     234: "pants", 239: "pants", 309: "pants",
     235: "shoes", 240: "shoes", 310: "shoes",
     236: "accessory", 241: "accessory", 306: "accessory", 307: "accessory",
-    243: "tops_pants", 435: "coupon", 459: "power", 494: "power", 995: "set", 997: "vip",
+    243: "tops_pants", 459: "power", 494: "power", 995: "set", 997: "vip",
     866: "golden", 867: "golden", 868: "golden",
     1057: "demon", 1058: "demon", 1059: "demon",
     1060: "angel", 1061: "angel", 1062: "angel",
@@ -803,12 +812,6 @@ def _shop_box_pool(sn, cat=None, form=None):
     if box_kind in ("exp", "beat", "emotion"):
         src = {"exp": _EXP_ITEMS, "beat": _BEAT_ITEMS, "emotion": _EMOTION_ITEMS}[box_kind]
         add_items(src, 10, timed=False)
-    elif box_kind == "coupon":
-        for k, s, w in _COUPONS_WEIGHTED:
-            add_items(((k, s),), w, timed=False, fixed_dur=4)
-    elif box_kind == "coupon_percent":
-        for k, s, w in _COUPONS_PERCENT:
-            add_items(((k, s),), w, timed=False, fixed_dur=4)
     elif box_kind == "power":
         for k, s, w in _POWER_WEIGHTED:
             add_items(((k, s),), w, timed=False)
@@ -826,6 +829,9 @@ def _shop_box_pool(sn, cat=None, form=None):
         gender = "Male" if target_form.endswith("_Male") else "Female"
         for k, s, w in _PET_SHEEP[gender]:
             add_items(((k, s),), w, timed=True)
+    elif box_kind in _PET_EGGS:
+        gender = "Male" if target_form.endswith("_Male") else "Female"
+        add_items(_PET_EGGS[box_kind][gender], 10, timed=False, fixed_dur=4)
     elif box_kind == "level_box":
         pool.extend(_LEVEL_BOX_POOLS[sn])
     elif box_kind == "hottime":
@@ -912,7 +918,7 @@ def _shop_box_pool(sn, cat=None, form=None):
         if box_kind == "que_cofre":
             add_items(_for_form(_GOLDEN_WINGS, target_form), 6, timed=True)
             add_items(_SKINS, 8, timed=True)
-            add_items(_COUPONS + ((8, 8), (8, 254)), 6, timed=False)
+            add_items(((8, 8), (8, 254)), 6, timed=False)
         add_items(((8, 35), (8, 36)) + _POWER_ITEMS[:6], 3, timed=False)
     return pool
 

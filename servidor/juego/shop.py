@@ -19,9 +19,67 @@ COUPLE_ITEM=11   # objetos de pareja (newcoupleiteminfotable)
 FAM_ITEM=12      # skins de Fam (famitemtable)
 COUPON_ITEM=15   # cupones de descuento (discountcuponiteminfo)
 DAYS={1:1,2:7,3:30,4:0}
-# Regla propia (documentacion/PROBAR.md): cajas que la tabla del juego trae con precio 0 y SoldOut y que
-# este servidor vende igual. 8:435 "Random (Cupon de DC)" a 500 Cash.
-BOX_CASH_PRICES = {435: 500}
+BOX_CASH_PRICES = {}
+# Cupones retirados (#19 y 20-dic): las cajas de cupones 435 y 460, y los paquetes SP_ de descuento 389, 390, 491 y 492
+# (Starbox ocultas que se abren en un cupon, tipo 15). Los cupones que ya tiene un jugador se siguen pudiendo usar.
+RETIRED_GENERAL_SNS = frozenset((435, 460, 389, 390, 491, 492))
+# «Evolucion de mascota» (general, eRelavieType PetEvolution 0x12, 0x0069dc92): la ventana de evolucion la exige y el
+# servidor gasta una al evolucionar (servidor/juego/pets.py). En la tabla es Cash y SoldOut: aqui se vende solo por Beat,
+# a este precio (regla propia; check(..., evolution_price=) o cambiando la constante).
+PET_EVOLUTION_SN = 754
+PET_EVOLUTION_PRICE = 120000
+# Sin Cash (documentacion/SIN_CASH.md): Love Bit es gratis y no se vende Cash. El parche del cliente
+# (cliente/sin_cash.py) muestra los objetos de Cash de ropa, accesorios, generales y conjuntos en Beat, a
+# CASH_A_BEAT Beats por Cash, y manda pago 2. Aca se cobra lo mismo. Un cliente sin el parche sigue mandando
+# pago 3 y se le cobra Cash como antes (el servidor ya no da Cash, asi que en la practica no puede comprarlos).
+# Lo que da bonos va a CON_BONO Beats por Cash: los accesorios con columnas Bonus_* (catalogo: 'bonus') y los
+# generales de GENERALES_CON_BONO (la misma lista que cliente/sin_cash.py).
+CASH_A_BEAT = 10
+CON_BONO = 20
+CASH_EN_BEAT = (1, 7, 8, 9)     # las tablas que convierte el parche
+PRECIO_MAXIMO = 0x7FFFFFFF
+GENERALES_CON_BONO = frozenset((
+    9, 10, 111, 115, 131, 157, 166, 167, 168, 176, 182, 183, 192, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+    244, 245, 246, 252, 255, 256, 257, 258, 259, 260, 261, 351, 352, 353, 359, 363, 364, 365, 367, 380, 396, 402, 403,
+    404, 405, 406, 407, 408, 409, 410, 420, 424, 444, 459, 479, 493, 494, 504, 567, 624, 631, 704, 705, 716, 753, 763,
+    813, 979, 1133, 1134, 1406,
+))
+
+
+def con_bono(entry):
+    """Si el objeto da bonos de EXP, Beat, Amor, Fam, VIP o superpoder (se cobra a CON_BONO)."""
+    kind = entry.get('kind') if entry else None
+    return bool(kind == 7 and entry.get('bonus') or kind == 8 and entry.get('sn') in GENERALES_CON_BONO)
+
+
+def condition(entry):
+    """La condicion que ve el cliente con el parche: las filas de Cash con Discount / Discount2 pasan a Default (un
+    solo precio, sin la banda de descuento); en los generales (8) a New, porque la pestana de salas VIP esconde las
+    Default. La usan los cupones (Condition_Type)."""
+    value = entry.get('condition')
+    if value in ('Discount', 'Discount2') and entry.get('currency') == 'Cash' and entry.get('kind') in CASH_EN_BEAT:
+        return 'New' if entry.get('kind') == 8 else 'Default'
+    return value
+
+
+def beat_price(cash, entry=None):
+    """Precio en Beat de un precio en Cash, igual que el parche: x10 (x20 si da bonos) con tope; 0 y negativos
+    quedan igual."""
+    return cash if cash <= 0 else min(cash * (CON_BONO if con_bono(entry) else CASH_A_BEAT), PRECIO_MAXIMO)
+
+
+def currency_and_price(entry, payment, duration):
+    """(campo, precio) para el byte de pago del 104, 527 y 239 (2 Beat, 3 Cash), o None si no corresponde."""
+    field = {2: 'beat', 3: 'cash'}.get(payment)
+    currency = {'GMoney': 'beat', 'Cash': 'cash'}.get(entry.get('currency'))
+    if field is None or currency is None:
+        return None
+    price = entry['prices'][duration - 1]
+    if currency == field:
+        return field, price
+    if currency == 'cash' and field == 'beat' and entry.get('kind') in CASH_EN_BEAT:
+        return 'beat', beat_price(price, entry)
+    return None
 # El byte de duracion que llega en la compra (104) es la opcion de la tienda (1 dia, 2 semana, 3 mes,
 # 4 indefinido: CPurchaseDayType 0x005a63cc-0x005a65d6), pero en el objeto del inventario (105, 17,
 # 18, 24, 2006 y regalos) es el tipo de periodo: 1 = sin caducidad y 2 = tiempo restante. El propio
@@ -96,34 +154,75 @@ def consolidate_general_stacks(store, account=1):
 HEART_PACKS = {34: 10, 35: 50, 36: 100, 37: 50, 68: 62, 69: 130, 130: 1000, 336: 10, 337: 50, 338: 100}
 TITLE_ITEMS = {16: "reset_titles", 17: "set_keep_title", 19: "pop_title"}
 CS_REQ_USEITEM, SC_SEND_USEITEM, CS_ITEM_DELETE, SC_ITEM_DELETE, SC_SEND_INVENTORY_EVENT = 184, 185, 127, 128, 24
+BATCH_BOX_MAX = 10
+
+
+def _consume_general_rows(connection, account, rows, count):
+    """Gasta count unidades desde los montones mas antiguos. Va dentro de la transaccion de quien llama."""
+    left = count
+    deleted_uids = []
+    for uid, qty in rows:
+        if left <= 0:
+            break
+        take = min(qty, left)
+        if take < qty:
+            connection.execute('UPDATE character_shop_items SET quantity=quantity-? WHERE uid=? AND account=?', (take, uid, account))
+        else:
+            connection.execute('DELETE FROM character_shop_items WHERE uid=? AND account=?', (uid, account))
+            deleted_uids.append(uid)
+        left -= take
+    return deleted_uids
 
 
 def _consume_general_row(connection, account, uid, quantity):
     """Gasta una unidad de un objeto general. Va dentro de la transaccion de quien llama."""
-    if quantity > 1:
-        connection.execute('UPDATE character_shop_items SET quantity=quantity-1 WHERE uid=? AND account=?', (uid, account))
-    else:
-        connection.execute('DELETE FROM character_shop_items WHERE uid=? AND account=?', (uid, account))
+    _consume_general_rows(connection, account, ((uid, quantity),), 1)
 
 
-def _consumed_packets(store, account, uid, quantity):
-    """Paquetes que actualizan el cliente tras gastar una unidad; quantity es la que habia antes.
+def _consumed_batch_packets(store, account, deleted_uids, remaining):
+    """Paquetes que actualizan el cliente tras gastar cajas; remaining es el total que queda del SN.
     Fuera de la transaccion: event_inventory confirma la suya y daria por gastado el objeto antes de tiempo."""
-    if quantity > 1:
+    packets = [(SC_ITEM_DELETE, struct.pack('<BBBI', 1, 1, 8, uid)) for uid in deleted_uids]
+    if remaining > 0:
         from servidor.juego.avatar_inventory import event_inventory
         # El 24 recarga la cantidad en [0xd5d968], pero no dispara refresco de UI; 128 sub (1, 0)
         # salta al refresco de inventario ([0xd5983c]+0xe8 y +0x94 en 0x0046ab7e) sin borrar nada.
-        return [(SC_SEND_INVENTORY_EVENT, event_inventory(store, account)),
-                (SC_ITEM_DELETE, b'\x01\x00')]
-    return [(SC_ITEM_DELETE, struct.pack('<BBBI', 1, 1, 8, uid))]
+        packets.extend([(SC_SEND_INVENTORY_EVENT, event_inventory(store, account)),
+                        (SC_ITEM_DELETE, b'\x01\x00')])
+    return packets
+
+
+def _consumed_packets(store, account, uid, quantity):
+    """Paquetes que actualizan el cliente tras gastar una unidad; quantity es la que habia antes."""
+    return _consumed_batch_packets(store, account, () if quantity > 1 else (uid,), max(0, quantity - 1))
+
+
+def _roll_box_rewards(sn, count, package, attend_box, shop_box, xmas, cat, form, rng):
+    """Sortea count aperturas de la caja antes de descontar el inventario."""
+    from servidor.juego import random_boxes
+    rewards = []
+    for _ in range(count):
+        if package:
+            rewards.extend(random_boxes.package_rewards(sn))
+        elif attend_box:
+            rewards.extend(random_boxes.attend_box_rewards(sn))
+        elif shop_box:
+            rewards.append(random_boxes.roll_shop_box(sn, cat=cat, form=form, rng=rng))
+        elif xmas:
+            rewards.append(random_boxes.roll_xmas_box(sn, rng=rng))
+    return rewards
 
 
 def use_item(store, body, account=1, now=None, mail=None, rng=None):
-    """184 <I sn>: gasta el objeto mas antiguo de ese SN. Devuelve (paquetes, detalle)."""
+    """184 <I sn> o <IB sn, count>: gasta el objeto mas antiguo de ese SN (hasta BATCH_BOX_MAX cajas). Devuelve (paquetes, detalle)."""
     now = int(time.time() if now is None else now)
-    if len(body) != 4:
+    if len(body) == 4:
+        sn, count, batch = struct.unpack('<I', body)[0], 1, False
+    elif len(body) == 5:
+        sn, count = struct.unpack('<IB', body)
+        batch = True
+    else:
         return [], dict(result='solicitud_invalida')
-    sn = struct.unpack('<I', body)[0]
     from servidor.juego import random_boxes
     hearts = HEART_PACKS.get(sn)
     title_action = TITLE_ITEMS.get(sn)
@@ -138,6 +237,8 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
     is_randbox = xmas or package or attend_box or shop_box
     # Los dobladores se gastan solos al terminar cada cancion y los superpoderes se usan con 1504 (bonuses.py).
     failed = [(SC_SEND_USEITEM, struct.pack('<IB', sn, 0))]
+    if batch and (not is_randbox or not (1 <= count <= BATCH_BOX_MAX)):
+        return failed, dict(item_sn=sn, count=count, result='solicitud_invalida')
     if hearts is None and title_action is None and not is_randbox:
         return failed, dict(item_sn=sn, result='uso_pendiente')
     if title_action is not None:
@@ -148,33 +249,32 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
     connection = store.connection
     rewards = None
     with connection:
-        row = connection.execute('SELECT uid, quantity FROM character_shop_items WHERE account=? AND item_type=8 AND item_sn=? AND (expires=0 OR expires>?) ORDER BY uid LIMIT 1',
-                                 (account, sn, now)).fetchone()
-        if row is None:
+        rows = connection.execute('SELECT uid, quantity FROM character_shop_items WHERE account=? AND item_type=8 AND item_sn=? AND (expires=0 OR expires>?) ORDER BY uid',
+                                  (account, sn, now)).fetchall()
+        if not rows:
             return failed, dict(item_sn=sn, result='sin_objeto')
-        uid, quantity = row
+        uid, quantity = rows[0]
+        available = sum(q for _, q in rows)
+        to_open = min(count, available, BATCH_BOX_MAX) if batch else 1
         # El sorteo va antes de gastar la caja: si no hay premio posible, la caja se conserva.
-        if package:
-            rewards = random_boxes.package_rewards(sn)
-        elif attend_box:
-            rewards = random_boxes.attend_box_rewards(sn)
-        elif shop_box:
+        cat = form = None
+        if shop_box:
             from servidor.juego.avatar_inventory import selected_form
             cat = mail.prices if (mail is not None and mail.prices is not None) else catalog()
             form = selected_form(store, account)
             if not random_boxes.has_rewards(sn, cat, form):
                 return failed, dict(item_sn=sn, uid=uid, form=form, result='sin_premios_para_el_cuerpo')
-            rewards = [random_boxes.roll_shop_box(sn, cat=cat, form=form, rng=rng)]
-        elif xmas:
-            rewards = [random_boxes.roll_xmas_box(sn, rng=rng)]
-        _consume_general_row(connection, account, uid, quantity)
+        if is_randbox:
+            rewards = _roll_box_rewards(sn, to_open, package, attend_box, shop_box, xmas, cat, form, rng)
+        deleted_uids = _consume_general_rows(connection, account, rows, to_open)
+        remaining_after = available - to_open
         if hearts is not None:
             connection.execute('INSERT OR IGNORE INTO character_settings(account) VALUES (?)', (account,))
             connection.execute('UPDATE character_settings SET hearts=MIN(2147483647,hearts+?) WHERE account=?', (hearts, account))
         elif title_action is not None:
             # Dentro de la misma transaccion: si falla, el objeto no se pierde.
             getattr(store, title_action)(account=account)
-    consume_packets = _consumed_packets(store, account, uid, quantity)
+    consume_packets = _consumed_batch_packets(store, account, deleted_uids, remaining_after)
     if is_randbox and rewards:
         if package:
             mail_title, mail_text = random_boxes.PACKAGE_MAIL_TITLE, random_boxes.PACKAGE_MAIL_TEXT
@@ -185,8 +285,12 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
             mail_text = random_boxes.SHOP_BOX_MAIL_TEXT
         else:
             mail_title, mail_text = random_boxes.MAIL_TITLE, random_boxes.MAIL_TEXT
-        reward_blob = b''.join(struct.pack('<BIB', rk, rsn, rdur) for rk, rsn, rdur in rewards)
-        packets = [(SC_SEND_USEITEM, struct.pack('<IBB', sn, 1, len(rewards)) + reward_blob), *consume_packets]
+        if batch:
+            use_payload = struct.pack('<IBB', sn, 2, to_open)
+        else:
+            reward_blob = b''.join(struct.pack('<BIB', rk, rsn, rdur) for rk, rsn, rdur in rewards)
+            use_payload = struct.pack('<IBB', sn, 1, len(rewards)) + reward_blob
+        packets = [(SC_SEND_USEITEM, use_payload), *consume_packets]
         if mail is not None:
             for reward_kind, reward_sn, reward_duration in rewards:
                 mail_packet = mail.system_mail(account, mail_title, mail_text,
@@ -194,7 +298,7 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
                 if mail_packet is not None:
                     packets.append(mail_packet)
         reward_dicts = [dict(kind=rk, sn=rsn, duration=rdur) for rk, rsn, rdur in rewards]
-        return packets, dict(item_sn=sn, uid=uid, remaining=max(0, quantity - 1),
+        return packets, dict(item_sn=sn, uid=uid, opened=to_open, remaining=remaining_after,
                              reward=reward_dicts[0], rewards=reward_dicts, result='usado')
     if title_action is not None:
         return ([(SC_SEND_USEITEM, struct.pack('<IB', sn, 1)), *consume_packets],
@@ -212,7 +316,7 @@ def _coupon_matches(coupon_entry, target_entry, payment_field, duration):
     if price_type == 'GMoney' and payment_field != 'beat':
         return False
     conds = coupon_entry.get('condition_type') or []
-    if conds and target_entry.get('condition') not in conds:
+    if conds and condition(target_entry) not in conds:
         return False
     cls = coupon_entry.get('class_type', 'Common')
     if cls not in ('', 'Common') and target_entry.get('avatar_class') != cls:
@@ -253,9 +357,9 @@ def _resolve_coupon(store, prices, request, entry, field, base_price, account, n
     return max(0, base_price * (100 - rate) // 100), dict(uid=coupon_uid, sn=c_sn, duration=c_dur, expires=c_exp, quantity=c_qty), None
 
 
-def check(store,prices,request,account=1,now=None):
+def check(store,prices,request,account=1,now=None,evolution_price=None):
     """Comprobaciones de compra (tambien para regalar: account es quien recibe). Devuelve
-    (entrada, moneda, precio) o (None, motivo, codigo)."""
+    (entrada, moneda, precio) o (None, motivo, codigo). evolution_price: Beat del SN 754 (None = PET_EVOLUTION_PRICE)."""
     def fail(reason,code=NOBUY):return None,reason,code
     if store.get(account) is None:return fail('sin_personaje')
     kind,sn,duration=(request[k] for k in ('item_type','item_sn','duration'))
@@ -263,25 +367,37 @@ def check(store,prices,request,account=1,now=None):
     if kind not in (1,7,8,9) or not entry:return fail('tipo_o_item_desconocido')
     from servidor.juego import random_boxes
     is_box = kind==8 and (random_boxes.is_shop_box(sn) or random_boxes.is_xmas_box(sn) or random_boxes.is_package_box(sn))
-    if not entry['sell'] or (entry['condition']=='SoldOut' and not is_box):return fail('no_en_venta')
+    evolution = kind==8 and sn==PET_EVOLUTION_SN
+    if (kind == 8 and sn in RETIRED_GENERAL_SNS) or not entry['sell'] or (entry['condition']=='SoldOut' and not is_box and not evolution):return fail('no_en_venta')
     if duration not in (1,2,3,4):return fail('duracion_invalida')
+    # Una sola mascota evolutiva de cada SN: el cliente busca el bono por SN y usa la primera (FindEvo, R 0x8377bc;
+    # aviso PET_EVOLUTION_OVERLAP), y el servidor paga la que esta puesta.
+    if kind==7 and entry.get('evolution') and any(row[1]==sn for row in owned_items(store,7,account,now)):return fail('mascota_repetida')
     # Sin fecha, las opciones 2-4 darian el mismo objeto a mayor precio (la cantidad real que
     # representan no se conoce): solo se vende la primera.
     if entry['dates']=='NoneDateType' and duration!=1:return fail('duracion_invalida')
     # Solo las opciones que la tienda ofrece (strBuyDate): 'D' es solo indefinido y 'A|B|C' no lo tiene.
     if entry['dates']!='NoneDateType' and duration not in buy_durations(entry['dates']):return fail('duracion_invalida')
-    if request['payment'] == 5:
+    if evolution:
+        # Solo por Beat: el precio en Cash de la tabla no se acepta. Sin las filas de pet_evolution_info en el catalogo
+        # (version 8) ninguna mascota puede evolucionar: no se cobra por un objeto que no sirve.
+        if request['payment'] != 2:
+            return fail('moneda_incompatible')
+        if not any(item.get('evolution') for item in prices.values()):
+            return fail('sin_evolucion')
+        field, price = 'beat', PET_EVOLUTION_PRICE if evolution_price is None else evolution_price
+    elif request['payment'] == 5:
         star_prices = entry.get('star_prices') or ()
         if entry.get('heart') != 'Star' or len(star_prices) < duration:
             return fail('moneda_incompatible')
         field, price = 'points', star_prices[duration - 1]
     else:
-        field = {2: 'beat', 3: 'cash'}.get(request['payment'])
-        if field is None or {'GMoney': 'beat', 'Cash': 'cash'}.get(entry['currency']) != field:
+        pago = currency_and_price(entry, request['payment'], duration)
+        if pago is None:
             return fail('moneda_incompatible')
-        price = entry['prices'][duration - 1]
-        if price <= 0 and is_box and field == 'cash':
-            price = BOX_CASH_PRICES.get(sn, price)
+        field, price = pago
+        if price <= 0 and is_box and entry['currency'] == 'Cash' and sn in BOX_CASH_PRICES:
+            price = BOX_CASH_PRICES[sn] if field == 'cash' else beat_price(BOX_CASH_PRICES[sn], entry)
     if price <= 0:
         return fail('precio_no_disponible')
     now_ts = int(time.time() if now is None else now)
@@ -314,12 +430,12 @@ def new_uid(connection):
 class _BuyRejected(Exception):
     """Compra rechazada dentro de la transaccion de buy (motivo, codigo)."""
 
-def buy(store,prices,body,account=1,now=None):
+def buy(store,prices,body,account=1,now=None,evolution_price=None):
     now=int(time.time() if now is None else now)
     try:request=parse_request(body)
     except ValueError:return encode_reply(NOBUY),dict(result='solicitud_invalida')
     def fail(reason,code=NOBUY):return encode_reply(code),dict(request,result=reason)
-    entry,field,price=check(store,prices,request,account,now=now)
+    entry,field,price=check(store,prices,request,account,now=now,evolution_price=evolution_price)
     if entry is None:return fail(field,price)
     _, coupon_used, _ = _resolve_coupon(store, prices, request, entry, field, entry['prices'][request['duration'] - 1] if request['payment'] != 5 else price, account, now)
     kind,sn,duration=(request[k] for k in ('item_type','item_sn','duration'))
@@ -372,7 +488,7 @@ def buy(store,prices,body,account=1,now=None):
         return fail(*rejected.args)
     profile=store.profile(account)
     balances=tuple(profile[k] for k in ('beat','cash','bonus_cash','hearts','points'))
-    key64 = uid if kind == 8 else expires
+    key64 = uid if (kind == 8 or (kind == 7 and entry.get("part") == "Pet")) else expires
     detail = dict(request,granted_sn=granted_sn,quantity=total_qty,result='comprado',uid=uid,name=entry['name'],price=price,currency=field,avatar_class=entry['avatar_class'],expires=expires,balance=profile[field])
     if coupon_used is not None:
         detail['coupon_reply'] = encode_reply(
@@ -387,10 +503,13 @@ CS_ITEM_SELL, SC_ITEM_SELL = 198, 199
 
 def sell_price(entry,duration=4):
     """Lo que muestra el dialogo de venta (texto 332, 0x00487bbe): sobre el precio permanente de la tabla,
-    un cuarto si es en Beat y x8 si es en Cash.
+    un cuarto si es en Beat y x8 si es en Cash. Con el parche sin Cash, los de Cash ya se ven en Beat
+    (x CASH_A_BEAT, o x CON_BONO si da bonos): un cuarto de ese precio.
     duration (1 dia, 2 semana, 3 mes, 4 indefinido): la misma cuenta sobre el precio de ESA duracion. El dialogo usa
     siempre el permanente (vfn+0x3c), y cobrar eso por algo comprado por 1 dia daba Beat sin limite (20-dic)."""
     price=entry['prices'][duration-1 if duration in (1,2,3) else 3]
+    if entry['currency']=='Cash' and entry.get('kind') in CASH_EN_BEAT:
+        return beat_price(price, entry)//4
     return price//4 if entry['currency']=='GMoney' else price*8 if entry['currency']=='Cash' else price
 
 def equipped_uids(store,kind,account):

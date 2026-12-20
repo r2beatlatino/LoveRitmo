@@ -54,7 +54,7 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - **Ficha de otro jugador** por nombre (553 → 554). Sale bien con chicas y con cualquier número de cuenta.
 - **Respuestas del lobby:**
   - ping (749 → 750);
-  - asistencia, colección y tutoriales;
+  - asistencia y tutoriales (la colección tiene su propio punto, en la sección 8);
   - lista de Fam (470/15);
   - avisos que no necesitan respuesta.
 - **Personajes:**
@@ -73,7 +73,12 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - **Nombrar master** desde el menú del jugador (175 → 86). *Probado con el juego.*
 - **Expulsar** desde el menú del dueño (108): al expulsado le sale «Usted fue expulsado» y no puede volver a esa sala.
 - **Emociones de dos** (58–61, 66/67): pedirla a otro jugador, aceptar o rechazar, y la animación para toda la sala.
-- **Ropa nueva en la sala:** al guardar un conjunto, los demás lo ven (83).
+- **Ropa nueva en la sala:** al guardar un conjunto (109), la sala entera lo ve, incluido quien se cambió:
+  su propio cliente no se redibuja solo. El 83 redibuja la ropa pero **no los accesorios**, así que se manda
+  además el 2010 selector 3 (`Room.shop_look_packet`), que es el mismo paquete que el cliente ya recibe al
+  cerrar el vestidor sin guardar. Sin él, el accesorio se guardaba bien pero solo aparecía al salir de la
+  sala y volver a entrar. En el vestíbulo el 83 va a quien se cambió y alcanza. Comprobado en vivo los dos,
+  sala y vestíbulo, el 16 de diciembre de 2026.
 - **Invitar a sala:**
   - lista de quién está en el lobby (131 → 132);
   - invitación, aceptar o rechazar (544–549);
@@ -158,7 +163,12 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - Medidor con puntos por partida jugada en la misma sala, y premio por correo: oro en los niveles 1 a 4 y, en el 5, el accesorio FootHold elegido (chico o chica), por un mes.
 - **Extras de boda** (solo casados): historia de amor e historia de boda con sus recompensas (EXP de boda y objetos por correo), nivel de boda que mejora el anillo (1 a 12) y «Recuerdo infinito» (un objeto deja de caducar). El árbol del amor contesta, pero no se puede jugar: no hay agua del amor.
 - **Horóscopo** del diario (298 → 299) por 1 corazón y la tienda de eventos contesta sin colgarse (211 → 212).
+- **Colecciones del Diario** (2022 → 2023): los 3 álbumes de máscaras se guardan por personaje (también las que ya tenía en el inventario), con el aviso de «nueva colección» solo la primera vez y el premio de cada tema una sola vez por correo. Detalle en [BONOS.md](BONOS.md#colecciones-diario--colección).
 - **Dobladores y superpoderes**: «Dobla tu EXP» y «Dobla tus Beats» dan el doble durante 100 canciones, y los superpoderes (1504 → 1505) suben el premio de toda la sala por una canción. Detalle en [BONOS.md](BONOS.md).
+- **Bonos de sala VIP, accesorios, nivel de Fam y joya de pareja**: se suman al premio de cada canción, con las condiciones que mira la pantalla de resultados, y cada jugador recibe su propio 81 con sus paneles. Detalle en [BONOS.md](BONOS.md#sala-vip-accesorios-nivel-de-fam-y-joya-de-pareja).
+- **Mascotas evolutivas**: dan el bono de su paso, crecen con la EXP base de cada canción si tienen comida, comen 1, 7 o 30 días por 24, 48 o 96 corazones y evolucionan a mano gastando una «Evolución de mascota» (754), que se vende solo por Beat (120.000). Arreglado lo que `pets.py` contestaba mal al comer, evolucionar y comprobar la comida. Para evolucionar falta que la tienda del cliente lo enseñe a la venta (parche «Sin Cash»). Detalle en [BONOS.md](BONOS.md#mascotas-evolutivas).
+- **Tiempo conectado**: la barra de tiempo del lobby (774/775, 2018/2019) cuenta el tiempo conectado en 5 niveles de 20 minutos; al cobrar llegan 100 Beat por nivel por correo, hasta 5 regalos al día. El «Tiempo de conexión» del Diario contesta nivel 1. Detalle en [BONOS.md](BONOS.md#tiempo-conectado).
+- **Misiones diarias**: el icono de misiones del lobby da 5 diarias al día (sorteadas por personaje y día, cambian a las 05:00), cuenta un avance por misión y por canción terminada, avisa al completar («¡Quest terminado!») y el premio entra al inventario una sola vez: EXP, Beat, una emoción, un objeto general, una prenda de 7 días o el cupón. Fuera del sorteo, las que hoy no se pueden hacer (8 cuerpos, canciones que no hay y la de pareja); las de emociones entran, porque con Sin Cash se compran en Beat. Las normales siguen vacías. Detalle en [BONOS.md](BONOS.md#misiones-diarias).
 - **Horario semanal de bonos**: EXP, Beat, Golden Time y fin de semana se encienden solos, con aviso a todos, y se cambian por la puerta del panel sin reiniciar. Falta la pantalla en el repositorio del Coordinador ([PANEL.md](PANEL.md#el-horario-de-bonos)).
 - **Ranking** (231–236, 285/286): nivel, popular (por amigos), pareja y boda, con páginas y búsqueda por nombre. También Fam (por puntos) y guerra de Fam. **Semana pasada:** foto semanal de todos los tableros, que también da el puesto anterior de cada uno.
 
@@ -168,9 +178,9 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - **Invitar** desde la Comunidad y **pedir unirse** desde el Diario (el líder o sublíder acepta o rechaza y el juego manda el correo).
 - **Salir, expulsar y disolver**, **rangos** de líder a miembro con sus nombres, **chat de Fam**, presentación, URL, marca, nombre y **nuevo líder** (estos dos con sus objetos de la tienda).
 - **Diario de Fam:** ficha de la Fam y de sus miembros, asistencia diaria (+10 puntos), subir de nivel con los puntos de la tabla del juego, inventario con el skin y **tablón** de mensajes.
-- **Puntos de Fam:** 1 por cada canción que juega un miembro. Aviso a los demás al conectarse.
+- **Puntos de Fam:** 1 por cada canción que juega un miembro (más el Bonus_Fam de sus accesorios, con otro de la Fam en la sala). Aviso a los demás al conectarse.
 - **Historia de Fam:** las 200 historias del juego; el progreso se guarda y la recompensa da los puntos de Fam de la tabla y pasa a la siguiente.
-- **Guerra de Fam:** una Batalla Fam entre dos Fam distintas queda en el historial (ganada, empatada o perdida), da puntos de Fam y cuenta para el ranking de guerra.
+- **Guerra de Fam:** una Batalla Fam entre dos Fam distintas queda en el historial (ganada, empatada o perdida), da puntos de Fam (50, 20 o 15, los que enseña el juego) y cuenta para el ranking de guerra.
 - **Partida rápida de la Batalla Fam** (2040/2041): registrar 2, 3 o 4 jugadores de la Fam, emparejar con otra Fam del mismo tamaño, el líder crea la sala en el canal «Fam batalla 1» y los demás entran solos, cada Fam en su equipo.
 - **Ganadores de la Batalla Fam** (470/0x18): una temporada por semana (de lunes a domingo); gana la Fam con más puntos de guerra (3 por victoria y 1 por empate). Salen las 20 últimas semanas terminadas.
 - **«[Fam]»** junto al nombre en la sala.

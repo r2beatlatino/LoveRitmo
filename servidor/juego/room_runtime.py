@@ -37,7 +37,7 @@ TITLE_COUNT = 189        # Titulo arriba (14): ids de titletable
 BOMB_PASS_S = 8.0        # Revientate bomba (4): sin nota del portador en este tiempo la bomba pasa
 BOMB_RESPAWN_S = 2.0     # tras explotar, la bomba vuelve a salir pasado este tiempo
 BOMB_PENALTY = 0.2       # la explosion quita el 20 % de la puntuacion
-SURVIVAL_MISSES = 10     # Sobrevivencia (8): Miss seguidos para quedar eliminado
+SURVIVAL_WAIT_S = 1.0    # Sobrevivencia (8): espera a los de pie que faltan por mandar la secuencia
 # Ultimo byte de cada registro del 180 (8, 0x008b83a7) y del 187 sub 3 (22, 0x008d2fd5): con 1 el cliente escribe
 # "생존" (sigue vivo) y dibuja el juicio; con 2, "탈락" (eliminado), lo tumba y dibuja el juicio de esa nota. Con
 # cualquier otro valor NO dibuja el juicio de nadie, ni el propio.
@@ -252,6 +252,15 @@ class RoomSession:
         # Exp de la cancion sin bonos y Exp de pareja del superpoder, por puesto (las usa couple_results).
         self.base_exp = {}
         self.couple_power = {}
+        self.power_love = 0
+        # Bonos de sala, accesorios, Fam y joya de la ultima cancion, por puesto (team_bonuses); la Exp de pareja y los
+        # puntos de Fam que ganaron (los guardan couple_results y fam_results) y el 81 de cada uno (result_for).
+        self.team = {}
+        self.couple_gain = {}
+        self.fam_points = {}
+        self.header_extra = {}
+        # EXP que gana la mascota evolutiva puesta, por cuenta: (uid, EXP). Va en 74 del 81 y la guarda pets.save_song_exp.
+        self.pet_exp = {}
         # Dobladores y superpoderes (servidor/juego/bonuses.py); None = sin bonos por objeto.
         self.bonuses = None
         # SN del superpoder encendido en la sala (0 = ninguno) y si ya se gasto en la ultima cancion.
@@ -556,13 +565,15 @@ class RoomSession:
         self.base_exp = {slot: exp for slot, (exp, _) in base.items()}
         power = self.song_power(header)
         event_flags = result_fields(header, self.song_event) if any(self.base_exp.values()) else 0
+        self.team_bonuses(power)
         players = bytearray()
         for slot, human in sorted(self.humans.items()):
             player = bytearray(78)
             player[0] = slot
             struct.pack_into("<I", player, 1, self.scores[slot])
             if self.played_s >= MIN_REWARD_S:
-                (experience, beat), (power_exp, power_beat) = self.with_bonuses(human["account"], base[slot], power)
+                team = self.team.get(slot, {})
+                (experience, beat), (power_exp, power_beat) = self.with_bonuses(human["account"], base[slot], power, team)
                 if self.mode in BONUS_BEAT_MODES and self.pair_beat.get(slot):
                     # Beat de los tiempos de Beat: el cliente lo suma a su saldo con el resto del 81.
                     beat = min(FIELD_MAX, beat + self.pair_beat[slot])
@@ -574,6 +585,7 @@ class RoomSession:
                 struct.pack_into("<hh", player, 5, min(FIELD_MAX, experience - power_exp + card_exp), beat)
                 struct.pack_into("<I", player, 21, event_flags if any(base[slot]) else 0)
                 struct.pack_into("<III", player, 25, power_beat, power_exp, self.couple_power.get(slot, 0))
+                self.team_fields(slot, player)
             players.extend(player)
         for slot, score in self.bot_scores.items():
             record = bytearray(78)
@@ -597,10 +609,11 @@ class RoomSession:
         """Superpoder de la sala para esta cancion: (% Exp, % Beat). Se gasta si la cancion da premio; si no, sigue
         encendido. Escribe su SN en la cabecera del 81 (u32 en 12: sin el, el cliente no enseña el panel)."""
         from servidor.juego.bonuses import SUPERPOWERS, power_bonus
-        self.couple_power = {}
+        self.couple_power, self.power_love = {}, 0
         if self.bonuses is None or self.power_sn not in SUPERPOWERS or not any(self.base_exp.values()):
             return 0, 0
         experience, beat, love = power_bonus(SUPERPOWERS[self.power_sn], self.bonuses.power_percent)
+        self.power_love = love
         if love:
             slots = {human["account"]: slot for slot, human in self.humans.items()}
             for account, slot in slots.items():
@@ -612,15 +625,109 @@ class RoomSession:
         self.power_sn, self.power_spent = 0, True
         return experience, beat
 
-    def with_bonuses(self, account, base, power):
-        """((Exp, Beat) con sus bonos, (Exp, Beat) que pone el superpoder). Gasta una cancion de cada doblador."""
+    def team_bonuses(self, power=(0, 0)):
+        """Bonos de sala VIP, accesorios, nivel de Fam y joya de cada puesto para esta cancion (documentacion/BONOS.md).
+        power: % de EXP y Beat del superpoder de la sala. Deja en self.team (por puesto) los % y lo que va al 81, y en
+        couple_gain y fam_points (por cuenta) lo que ganan la pareja y la Fam. Sin premio no hay bonos."""
+        from collections import Counter
+        from servidor.juego.bonuses import (ACC_BEAT, ACC_EXP, ACC_FAM, ACC_LOVE, ACC_SUPER, ACC_VIP, COUPLE_JEWELS,
+                                            FAM_BEAT, FAM_EXP, FAM_MIN_PLAYERS, VIP_ROOMS)
+        from servidor.juego.fam import SONG_POINTS
+        from servidor.juego.rewards import FIELD_MAX
+        from servidor.juego.pets import song_exp_gain
+        self.team, self.couple_gain, self.fam_points, self.header_extra, self.pet_exp = {}, {}, {}, {}, {}
+        if self.bonuses is None or not any(self.base_exp.values()):
+            return
+        store = self.bonuses
+        slots = {human["account"]: slot for slot, human in self.humans.items()}
+        # El cliente enseña el bono de la sala a todos, sin mirar quien es el dueño (0x717441).
+        room = VIP_ROOMS.get(self.theme_id)
+        fams = {slot: store.fam(account) for account, slot in slots.items()}
+        together = Counter(found[0] for found in fams.values() if found)
+        for account, slot in slots.items():
+            worn, rare = store.accessory_bonus(account)
+            partner = slots.get(store.partner(account))
+            fam = fams[slot]
+            fam_ok = fam is not None and together[fam[0]] >= FAM_MIN_PLAYERS
+            level = min(max(fam[1], 1), len(FAM_EXP)) - 1 if fam_ok else None
+            # «Sala VIP +%» solo dentro de una sala VIP y «Superpoder +%» solo con un superpoder que suba EXP o Beat
+            # (0x718035, 0x718043): con el de pareja (351) no se pagaria, asi que tampoco se enseña.
+            vip = worn[ACC_VIP] if room else 0
+            extra = worn[ACC_SUPER] if any(power) else 0
+            jewel = store.jewel(account) if partner is not None else 0
+            # Mascota evolutiva: sus % (SN y paso) cuentan como los de un accesorio. Crece con la EXP base de la cancion
+            # si tiene comida; sin comida el bono sigue y el 74 va a 0 (regla propia).
+            pet = store.pet_bonus(account)
+            pet_exp, pet_love, pet_fam = 0, 0, 0
+            if pet is not None:
+                pet_exp = song_exp_gain(pet["exp"], self.base_exp.get(slot, 0)) if pet["fed"] else 0
+                pet_love, pet_fam = pet["bonuses"][2], pet["bonuses"][3]
+                self.pet_exp[account] = (pet["uid"], pet_exp)
+            exp = worn[ACC_EXP] + (room[0] + vip if room else 0) + (FAM_EXP[level] if fam_ok else 0) + COUPLE_JEWELS.get(jewel, 0)
+            beat = worn[ACC_BEAT] + (room[1] + vip if room else 0) + (FAM_BEAT[level] if fam_ok else 0)
+            if pet is not None:
+                exp, beat = exp + pet["bonuses"][0], beat + pet["bonuses"][1]
+            love = worn[ACC_LOVE] + pet_love + (room[2] if room else 0)
+            self.team[slot] = dict(exp=exp, beat=beat, love=love, power=extra, partner=partner, jewel=jewel,
+                                   fam_ok=fam_ok, rare=rare if partner is not None else rare[:2] + [0] + rare[3:],
+                                   pet_exp=pet_exp)
+            if vip or extra:
+                self.header_extra[account] = (vip, extra)
+            # Puntos de Fam de la cancion: el % de Fam de los accesorios y la mascota solo vale con otro de la Fam en la sala.
+            self.fam_points[account] = SONG_POINTS * (100 + (worn[ACC_FAM] + pet_fam if fam_ok else 0)) // 100
+        accounts = {slot: account for account, slot in slots.items()}
+        for slot, team in self.team.items():
+            partner = team["partner"]
+            if partner is None or accounts[slot] in self.couple_gain:
+                continue
+            # Exp de pareja: la de jugar juntos con el Amor de la sala (una vez), el de los accesorios de los dos y el
+            # del superpoder de pareja, todo dentro del tope de EXP. Lo que se guarda es lo que enseña el 81 (i16).
+            love = min(team["love"] + self.team[partner]["love"] - (room[2] if room else 0) + self.power_love,
+                       store.exp_cap)
+            amount = store.couple_exp(self.base_exp.get(slot, 0) + self.base_exp.get(partner, 0)) * (100 + love) // 100
+            for member in (slot, partner):
+                self.couple_gain[accounts[member]] = min(FIELD_MAX, amount)
+
+    def team_fields(self, slot, player):
+        """Campos del registro del 81 con los bonos de team_bonuses: joya y Exp de pareja (11 y 13), puntos de Fam
+        (17), % de los accesorios raros (53, 57 y 61) y EXP de la mascota evolutiva (74: el cliente la suma a la suya y
+        enseña el panel GrowPetExp si no es 0, 0x8606cb y 0x718920). Lo demas el cliente lo calcula con lo que lleva puesto."""
+        team = self.team.get(slot)
+        if team is None:
+            return
+        if team["partner"] is not None and team["jewel"]:
+            # Con el 13 sale el panel de la joya (0x717710); el cliente busca el SN en su tabla (0x734e59).
+            struct.pack_into("<hI", player, 11, self.couple_gain.get(self.reward_accounts[slot], 0), team["jewel"])
+        if team["fam_ok"]:
+            # Con el 17 sale el panel de Fam y su nivel (0x7356c2): a 0 si no hay otro de la misma Fam.
+            struct.pack_into("<I", player, 17, self.fam_points.get(self.reward_accounts[slot], 0))
+        struct.pack_into("<III", player, 53, *team["rare"][:3])
+        struct.pack_into("<I", player, 74, team.get("pet_exp", 0))
+
+    def result_for(self, account):
+        """El 81 de una cuenta: la cabecera lleva el «Sala VIP +%» y el «Superpoder +%» de sus accesorios (16 y 20).
+        Va por cuenta: quien se siente en el puesto de otro durante los resultados no recibe la de aquel."""
+        result = self.final_result
+        extra = self.header_extra.get(account)
+        if result is None or extra is None:
+            return result
+        result = bytearray(result)
+        struct.pack_into("<II", result, 16, *extra)
+        return bytes(result)
+
+    def with_bonuses(self, account, base, power, team=None):
+        """((Exp, Beat) con sus bonos, (Exp, Beat) que pone el superpoder). Gasta una cancion de cada doblador.
+        team: los % de sala, accesorios, Fam y joya de este jugador (team_bonuses), que se suman a los del horario."""
         from servidor.juego.bonuses import boost
         from servidor.juego.rewards import FIELD_MAX
         if self.bonuses is None or not any(base):
             return base, (0, 0)
+        team = team or {}
         caps = self.bonuses.exp_cap, self.bonuses.beat_cap
         doubles = self.bonuses.spend_doublers(account)
         event = (self.song_event["exp"], self.song_event["beat"]) if self.song_event else (0, 0)
+        event = (event[0] + team.get("exp", 0), event[1] + team.get("beat", 0))
+        power = tuple(percent + team.get("power", 0) if percent else 0 for percent in power)
         totals = tuple(min(FIELD_MAX, boost(amount, extra + percent, cap, double))
                        for amount, extra, percent, cap, double in zip(base, event, power, caps, doubles))
         plain = tuple(min(FIELD_MAX, boost(*values)) for values in zip(base, event, caps, doubles))
@@ -1148,7 +1255,9 @@ class RoomSession:
         if self.mode == 4:
             return {"carrier": None, "since": time.monotonic(), "exploded": None}
         if self.mode == 8:
-            return {"misses": {}, "out": set(), "wows": {}}
+            # seated: sentados de la ronda; rounds: rondas ganadas (el u8 de cada equipo en el 180); tails: ultimo
+            # 179 de cada jugador; closed: ultima secuencia decidida.
+            return {"seated": set(), "rounds": {1: 0, 2: 0}, "tails": {}, "closed": -1}
         if self.mode == 5:
             return {"choices": {}, "sent": False}
         return {}
@@ -1854,6 +1963,8 @@ class RoomSession:
             return self.tournament_close()
         if self.mode == 16:
             return self.dance_close()
+        if self.mode == 8:
+            return self.survival_close()
         pending = self.pending.pop(team, None)
         records = {s: r for s, r in (pending or {"records": {}})["records"].items() if s in self.humans}
         if not records:
@@ -1927,30 +2038,83 @@ class RoomSession:
         return [(187, struct.pack("<HBHB", 19, 1, 0, len(present)) + teams + bytes((len(moves),))
                  + b"".join(bytes((s,)) + struct.pack("<H", move) + bytes(4) for s, (move, _, _) in moves.items()))]
 
-    def survival_wow(self, slot, judge):
-        """Sobrevivencia (8): cuenta un WOW (juicio 4) de quien toco la nota. Se cuentan las mismas notas
-        que suman puntos (humanos y bots, cada nota una sola vez)."""
-        if self.mode == 8 and judge == 4:
-            wows = self.mode_state["wows"]
-            wows[slot] = wows.get(slot, 0) + 1
+    # --- Sobrevivencia en equipo (8) -------------------------------------------------------------------------
+    # La regla esta en el propio cliente, en la version de mision (CMissionTeamSurvivalLogic, 0x00940310); en red la
+    # decide el servidor y el cliente solo aplica el 180. Por secuencia:
+    # - Cuentan los WOW de los que siguen de pie. WOW grupal: todos los de pie de un equipo sacan WOW.
+    # - Con WOW grupal de un equipo se sienta un rival: el de pie con menos puntos y, si empatan, el de puesto mas
+    #   bajo (0x00940850-0x009408a8, puntos de 0x00929529).
+    # - Si los dos lo hacen se sienta uno de cada equipo, salvo que a cada uno le quede uno de pie (0x00940824).
+    # - Un equipo entero sentado pierde la ronda: h0 = 2 levanta a todos (ResetSurvivor) y el ganador suma 1 a su u8
+    #   (0x00940c7b-0x00940d57). Al final gana quien tiene mas rondas y, si empatan, mas puntos (0x008b6c7f).
+    def survival_standing(self, team):
+        return sorted(s for s in self.occupied() if self.teams.get(s) == team and s not in self.mode_state["seated"])
 
-    def team_wows(self, team):
-        """WOW de un equipo: los de sus jugadores, como team_total con los puntos (u8 en el 180)."""
-        wows = self.mode_state.get("wows", {})
-        return min(255, sum(wows.get(s, 0) for s, t in self.teams.items() if t == team))
-
-    def survival_state(self, slot, judge):
-        """SURVIVAL_OUT desde que un jugador queda eliminado (Miss seguidos, regla propia); si no, SURVIVAL_ALIVE."""
+    def survival_note(self, slot, body):
+        """179: lo guarda en la secuencia que espera y, cuando la han mandado todos los de pie, la decide."""
         state = self.mode_state
-        if slot in state["out"]:
-            return SURVIVAL_OUT
-        if judge > 4:
-            return SURVIVAL_ALIVE            # sin nota que juzgar: ni falla ni corta la racha de fallos
-        state["misses"][slot] = state["misses"].get(slot, 0) + 1 if judge == 0 else 0
-        if state["misses"][slot] < SURVIVAL_MISSES:
-            return SURVIVAL_ALIVE
-        state["out"].add(slot)
-        return SURVIVAL_OUT
+        total = self.add_score(slot, struct.unpack_from("<I", body)[0])
+        sequence, = struct.unpack_from("<H", body, 8)
+        tail = body[4:]
+        if slot in state["seated"]:
+            # Sentado: sigue mandando notas (0x008b612c no mira si esta de pie) y no cuenta. Con baile -1 el receptor
+            # se salta su registro (0x008b82f3) y no le corta la animacion de sentado.
+            tail = tail[:2] + b"\xff\xff" + tail[4:]
+        elif tail[2:4] != b"\xff\xff":
+            state["tails"][slot] = tail
+        packets = []
+        pending = self.pending.get(0)
+        seated = slot in state["seated"]
+        if pending is not None and sequence > pending["key"] and not seated:
+            packets += self.survival_close()      # alguien no mando la anterior: se decide sin el
+            pending = None
+        expected = pending["key"] if pending is not None else state["closed"] + 1
+        if sequence <= state["closed"] or (seated and sequence != expected):
+            # Llega tarde, o es de un sentado adelantado: se ve, pero no decide nada. Un sentado no cierra ni abre otra
+            # secuencia que la que esperan los de pie (les faltaria su juicio y el WOW grupal).
+            return packets + [(180, self.survival_packet([(slot, total, tail, SURVIVAL_ALIVE)]))]
+        if pending is None:
+            pending = self.pending[0] = {"key": sequence, "records": {}, "judges": {}, "since": time.monotonic(),
+                                         "wait": SURVIVAL_WAIT_S}
+        pending["records"][slot] = tail
+        if slot not in state["seated"]:
+            pending["judges"][slot] = body[10]
+        if all(s in pending["judges"] for t in (1, 2) for s in self.survival_standing(t) if s in self.humans):
+            packets += self.survival_close()
+        return packets
+
+    def survival_close(self):
+        """Decide la secuencia que espera y manda un 180 con los juicios de todos y quien se sienta."""
+        pending, state = self.pending.pop(0, None), self.mode_state
+        if not self.started or pending is None:
+            return []
+        state["closed"] = pending["key"]
+        seated, judges = state["seated"], dict(pending["judges"])
+        for slot, profile in self.bots.items():
+            if slot not in seated:
+                # Los bots no mandan secuencias: su juicio sale de su precision, como el de sus notas.
+                judges[slot] = 4 if self.rng.randrange(100) < profile["accuracy"] else 0
+        standing = {team: self.survival_standing(team) for team in (1, 2)}
+        group = {team: bool(standing[team]) and all(judges.get(s) == 4 for s in standing[team]) for team in (1, 2)}
+        sit = []
+        if not (group[1] and group[2] and len(standing[1]) == len(standing[2]) == 1):
+            for team in (1, 2):
+                if group[team] and standing[3 - team]:
+                    sit.append(min(standing[3 - team], key=lambda s: (self.slot_score(s), s)))
+        seated.update(sit)
+        winner = next((3 - team for team in (1, 2) if any(self.teams.get(s) == team for s in self.occupied())
+                       and not self.survival_standing(team)), 0)
+        if winner:
+            state["rounds"][winner] += 1
+            seated.clear()                   # el cliente los levanta a todos con el h0 = 2
+        records = {s: tail for s, tail in pending["records"].items() if s in self.humans}
+        for slot in sit:
+            if records.get(slot, b"\0\0\xff\xff")[2:4] == b"\xff\xff":
+                # Con baile -1 el receptor se salta el registro y no lo sentaria (0x008b82f3): va su ultimo baile.
+                records[slot] = state["tails"].get(slot) or struct.pack("<HhhBf", 0, 0, 0, 0, 0.0)
+        entries = [(s, self.slot_score(s), records[s], SURVIVAL_OUT if s in sit else SURVIVAL_ALIVE)
+                   for s in sorted(records)]
+        return [(180, self.survival_packet(entries, 2 if winner else 0))] if entries else []
 
     def next_human(self, slot):
         humans = sorted(self.humans)
@@ -1984,15 +2148,17 @@ class RoomSession:
             return self.bomb_give(self.next_human(carrier), carrier)
         return []
 
-    def survival_score(self, slot, score, tail, alive_state=SURVIVAL_ALIVE):
-        # 0x8b8133: cabecera 12 y registros de 17 bytes (máximo 8).
-        # u8 0 | u32 puntos rojo | u32 puntos azul | u8 WOW rojo | u8 WOW azul | u8 registros. Los WOW van al
-        # contador CRndTeamSurvival::TeamWow (0x00901ff3; lo lee 0x0075f286), el cliente lanza su efecto
-        # cuando suben (0x008b81e1) y al terminar gana el equipo con mas WOW y, si empatan, el de mas
-        # puntos (0x008b6c7f). Es un u8: se manda hasta 255.
-        header = struct.pack("<BIIBBB", 0, self.team_total(1), self.team_total(2),
-                             self.team_wows(1), self.team_wows(2), 1)
-        return header + bytes((slot,)) + struct.pack("<I",score) + tail[:11] + bytes((alive_state,))
+    def survival_packet(self, entries, h0=0):
+        # 0x8b8133: cabecera de 12 bytes y registros de 17 (maximo 8). u8 h0 (2 = fin de ronda, 0x008b86e4) | u32
+        # puntos rojo | u32 puntos azul | u8 rondas rojo | u8 rondas azul | u8 registros. Las rondas van al marcador
+        # (0x00901ff3, lo lee 0x0075f286); con h0 = 2 gana la ronda el equipo cuyo u8 subio (0x008b81e1-0x008b8207).
+        # Registro: puesto | u32 puntos | 11 bytes del 179 | estado (1 de pie, 2 se sienta). Los registros van antes
+        # que el h0: el ultimo sentado y el fin de ronda caben en el mismo paquete.
+        rounds = self.mode_state["rounds"]
+        header = struct.pack("<BIIBBB", h0, self.team_total(1), self.team_total(2),
+                             min(255, rounds[1]), min(255, rounds[2]), len(entries))
+        return header + b"".join(bytes((slot,)) + struct.pack("<I", score) + tail[:11] + bytes((alive,))
+                                 for slot, score, tail, alive in entries)
 
     def song_started(self, lead=0.0):
         """La cancion empieza a sonar dentro de `lead` segundos (el 46 de la sala): desde ahi cuentan los bots."""
@@ -2085,8 +2251,9 @@ class RoomSession:
                     bot_tail = struct.pack("<HBHHBfB", 0, bot_gauge, 0xFFFF, 1, judge, moment, int(fever_left > 0))
                     packets.extend(self.wow_fighter_step(slot, judge, bot_tail))
                 elif self.mode == 8:
-                    self.survival_wow(slot, judge)
-                    packets.append((180, self.survival_score(slot, self.bot_scores[slot], tail)))
+                    if slot in self.mode_state["seated"]:
+                        tail = tail[:2] + b"\xff\xff" + tail[4:]
+                    packets.append((180, self.survival_packet([(slot, self.bot_scores[slot], tail, SURVIVAL_ALIVE)])))
                 elif self.mode in (2, 7):
                     packets.append((135, self.team_score(slot, self.bot_scores[slot], tail)))
                 else:
@@ -2134,15 +2301,7 @@ class RoomSession:
             # baile -1, que el receptor no dibuja.
             if len(body) != 15 or not self.started or self.mode != 8 or (body[10] > 4 and body[6:8] != b"\xff\xff"):
                 raise ValueError("Juicio de supervivencia inválido")
-            total = self.add_score(slot, struct.unpack_from("<I",body)[0])
-            self.survival_wow(slot, body[10])
-            tail = body[4:]
-            if slot in self.mode_state["out"]:
-                # Ya eliminado: sigue mandando notas (0x008b612c no mira si esta vivo) pero su avatar se queda en la
-                # animacion de derrota (CGameEvent_TeamSurvival_Suffer). Con baile -1 el receptor se salta el
-                # registro entero (0x008b82f3): ni baila ni sale su juicio. Los puntos del equipo van en la cabecera.
-                tail = tail[:2] + b"\xff\xff" + tail[4:]
-            return [(180, self.survival_score(slot, total, tail, self.survival_state(slot, body[10])))]
+            return self.survival_note(slot, body)
         if identifier == 134:
             if len(body) != 17 or not self.started:
                 raise ValueError("Juicio de equipo inválido")

@@ -146,6 +146,8 @@ class Seat:
     keep_title: int = 0
     whole_set: int = 0xFFFFFFFF
     accessories: tuple = ()
+    accessory_uids: tuple = ()
+    pet: tuple = (0, 0, b"")
     # En la mini tienda (2009 sel 1, estado 4): el cliente no deja empezar al dueño mientras haya alguien.
     in_shop: bool = False
     # Los demas estan viendo lo que se prueba en la mini tienda (2010 sel 2), no lo que lleva guardado.
@@ -155,8 +157,11 @@ class Seat:
 
     def wear(self, store):
         """Lleva puesto lo que hay guardado: la misma ropa que ven el inventario, el 14 y el 34."""
-        from servidor.juego.avatar_inventory import current_look
+        from servidor.juego.avatar_inventory import current_look, equipped_extra_uids
+        from servidor.juego.pets import equipped_pet_info
         self.appearance, self.whole_set, self.accessories = current_look(store, self.account)
+        _fullset, self.accessory_uids = equipped_extra_uids(store, self.account)
+        self.pet = equipped_pet_info(store, self.account, self.accessory_uids)
 
 
 # Salas donde el cliente fuerza el grupo 0 (0x0040cd9d): ahi no hay espectadores.
@@ -196,6 +201,12 @@ class Room:
         self.trace = None
         # Corrutina opcional on_results(room) tras enviar los resultados (amigo secreto).
         self.on_results = None
+        # Funcion opcional on_song_end(room) al cerrar la cancion, antes del 81: el cliente manda los avances de sus
+        # misiones al recibirlo (294 0C, servidor/juego/misiones_diarias.py) y tienen que encontrarla terminada.
+        self.on_song_end = None
+        # Funcion opcional on_emotion(cuentas) al reenviar una emocion de dos o de grupo: las misiones de emocion las
+        # comprueba el cliente al mandarlas o recibirlas (servidor/juego/misiones_diarias.py).
+        self.on_emotion = None
         # Corrutina opcional on_change(room) cuando cambia lo que muestra la lista del lobby.
         self.on_change = None
         # Callback opcional on_title_award(seat, title_id) -> bool al ganar titulo en modo 14.
@@ -348,8 +359,8 @@ class Room:
         return [(34, encode_room_player(seat.account, seat.name, seat.appearance, slot=seat.slot, level=seat.level,
                                         experience=seat.experience, group=seat.group, fam=seat.fam,
                                         titles=seat.titles, keep_title=seat.keep_title,
-                                        whole_set=seat.whole_set, accessories=seat.accessories,
-                                        ready=seat.ready, in_shop=seat.in_shop))]
+                                        whole_set=seat.whole_set, accessories=seat.accessory_uids or seat.accessories,
+                                        ready=seat.ready, in_shop=seat.in_shop, pet=seat.pet))]
 
     # --- listo ----------------------------------------------------------------------------------
     @staticmethod
@@ -390,7 +401,7 @@ class Room:
 
     def look_changed(self, seat):
         """Apunta la ropa nueva para quien aun no volvio a la sala de espera. Devuelve su 83."""
-        packet = (SC_SEND_CHANGEEQUIP, encode_change_equip(seat.account, seat.name, seat.appearance, seat.whole_set, seat.accessories))
+        packet = (SC_SEND_CHANGEEQUIP, encode_change_equip(seat.account, seat.name, seat.appearance, seat.whole_set, seat.accessory_uids or seat.accessories, pet=seat.pet))
         self.looks[seat.account] = packet
         return packet
 
@@ -849,14 +860,23 @@ class Room:
             if self.emotions.pop(seat.account, None) != (asker, emotion) or source is None:
                 return False
             await self.deliver([source], [(SC_DUAL_EMOTION_RESULT, struct.pack("<BII", answer, seat.account, emotion))])
+            self.emotion_used((asker, seat.account))
             return True
         if identifier == CS_MULTI_EMOTION and len(body) == 45 and body[4] == 2:
             accounts = struct.unpack_from("<I16xI", body, 5)
             if accounts[0] != seat.account or any(self.seat_of(a) is None for a in accounts):
                 return False
             await self.deliver(self.members(), [(SC_MULTI_EMOTION, bytes(body))])
+            self.emotion_used(accounts)
             return True
         return False
+
+    def emotion_used(self, accounts):
+        if self.on_emotion is not None:
+            try:
+                self.on_emotion(set(accounts))
+            except Exception as error:
+                self.event("room_emotion_hook_failed", room_id=self.id, detail=str(error))
 
     # --- espectadores -------------------------------------------------------------------------
     async def handle_watcher(self, seat, identifier, body):
@@ -1162,7 +1182,7 @@ class Room:
             # Un 80 repetido no vuelve a traer el 81: el cliente suma su Exp y su Beat cada vez que lo recibe (0x008607bb).
             if seat.account not in self.result_sent:
                 self.result_sent.add(seat.account)
-                await self.deliver([seat], [(81, self.session.final_result)])
+                await self.deliver([seat], [(81, self.session.result_for(seat.account))])
             return
         if not self.session.started:
             return
@@ -1176,13 +1196,20 @@ class Room:
         if not self.session.started:
             return   # ya publicados: volver a hacerlo pagaria los premios otra vez
         result = self.session.finish()
+        if self.on_song_end is not None:
+            try:
+                self.on_song_end(self)
+            except Exception as error:
+                self.event("room_song_end_hook_failed", room_id=self.id, detail=str(error))
         self.result_sent = {seat.account for seat in self.members()}
         self.finished.clear()
         self.cancel_finish_timer()
         self.reset_start()
         self.event("room_results", room_id=self.id, players=len(self.seats), song=self.session.song_id)
         extras = self._apply_title_award(self.session.result_extras)
-        await self.deliver(self.members(), extras + [(81, result)])
+        # Cada jugador con su 81: la cabecera lleva los % de sus accesorios (RoomSession.result_for).
+        for seat in self.members():
+            await self.deliver([seat], extras + [(81, self.session.result_for(seat.account))])
         if self.trace is not None:
             self.trace.finish(self, "resultados")
         if self.on_change is not None:
@@ -1235,6 +1262,8 @@ class Room:
 
 class RoomRegistry:
     on_results = None
+    on_song_end = None
+    on_emotion = None
     on_title_award = None
     on_voice_change = None
     resolve_theme = None
@@ -1255,6 +1284,8 @@ class RoomRegistry:
             raise ValueError("No hay salas libres en el servidor")
         room = Room(room_id, session, owner, self.event)
         room.on_results = self.on_results
+        room.on_song_end = self.on_song_end
+        room.on_emotion = self.on_emotion
         room.on_change = self.refresh
         room.on_title_award = self.on_title_award
         room.resolve_theme = self.resolve_theme

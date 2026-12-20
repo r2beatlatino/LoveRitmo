@@ -646,27 +646,35 @@ def encode_room_master(slot, flag, master_id, value=0):
 SC_SEND_CHANGEEQUIP = 83
 
 
-def encode_change_equip(player_id, name, appearance, whole_set=0xFFFFFFFF, accessories=()):
-    """83 a los demas de la sala tras guardar ropa (receptor 0x00544b77): u32 cuenta | 7 u32 (forma, cabeza,
-    cara, torso, pantalon, zapatos, conjunto; como el 34 en 105..129) | u32 0 | u8 0 | nombre[20] |
-    u8 cantidad de accesorios + accesorios (encode_worn_accessories). Busca la cuenta sin comprobar nulo: solo a quien la tiene en su sala."""
+def encode_change_equip(player_id, name, appearance, whole_set=0xFFFFFFFF, accessories=(), pet=(0, 0, b"")):
+    """83 a la sala tras guardar ropa (receptor 0x00544b77): u32 cuenta | 7 u32 (forma, cabeza,
+    cara, torso, pantalon, zapatos, conjunto; como el 34 en 105..129) | u32 pet_flag | u8 pet_step |
+    pet_name[20] | u8 cantidad de accesorios + accesorios (encode_worn_accessories)."""
     from servidor.juego.avatar_inventory import avatar_body
     _gender, form = avatar_body(appearance)
     head, face, top, bottom, shoes = appearance
+    pet_flag, pet_step, pet_name = pet
     acc_list = tuple(accessories)[:255]
-    return (struct.pack("<I7IIB", player_id, form, head, face, top, bottom, shoes, whole_set, 0, 0)
-            + fixed_field(name, ROOM_NAME_SIZE)
+    return (struct.pack("<I7IIB", player_id, form, head, face, top, bottom, shoes, whole_set, pet_flag, pet_step & 0xFF)
+            + fixed_field(pet_name or b"", ROOM_NAME_SIZE)
             + bytes((len(acc_list),)) + encode_worn_accessories(acc_list))
 
 
 def encode_worn_accessories(accessories):
-    """Accesorios del 34 (0x00543ec5) y del 83 (0x00544e32): cada uno es u32 SN + u64 (0x00406ed9, guardado en
+    """Accesorios del 34 (0x00543ec5) y del 83 (0x00544e32): cada uno es u32 SN + u64 uid (0x00406ed9, guardado en
     avatar+0x61). En 14, 554, 273/5 y 2010 va solo el u32. Sin el u64, desde el segundo accesorio el cliente
     lee SN corridos y los busca sin comprobarlos."""
-    return b"".join(struct.pack("<IQ", sn, 0) for sn in accessories)
+    parts = []
+    for entry in accessories:
+        if isinstance(entry, (tuple, list)):
+            sn, uid = entry[0], entry[1]
+        else:
+            sn, uid = entry, 0
+        parts.append(struct.pack("<IQ", int(sn), int(uid)))
+    return b"".join(parts)
 
 
-def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=0, group=0, fam=None, titles=(0, 0, 0), keep_title=0, whole_set=0xFFFFFFFF, accessories=(), ready=False, in_shop=False):
+def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=0, group=0, fam=None, titles=(0, 0, 0), keep_title=0, whole_set=0xFFFFFFFF, accessories=(), ready=False, in_shop=False, pet=(0, 0, b"")):
     """SC_BROADCAST_JOIN_ROOM (34), receptor 0x005438b5: un jugador por paquete.
 
     Desplazamientos (cuerpo) verificados en el desensamblado: 0 uint32 identificador del
@@ -708,6 +716,9 @@ def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=
     for offset, value in zip((109, 113, 117, 121, 125), appearance):
         struct.pack_into("<I", body, offset, value)
     struct.pack_into("<I", body, 129, whole_set)
+    pet_flag, pet_step, pet_name = pet
+    struct.pack_into("<IB", body, 133, pet_flag, pet_step & 0xFF)
+    body[138:138 + ROOM_NAME_SIZE] = fixed_field(pet_name or b"", ROOM_NAME_SIZE)
     acc_list = tuple(accessories)[:255]
     return (bytes(body) + bytes((len(acc_list),))
             + encode_worn_accessories(acc_list) + struct.pack("<IIB", 0, 0, 0))

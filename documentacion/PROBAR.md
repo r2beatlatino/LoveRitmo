@@ -4,6 +4,7 @@ Estado a 10 de diciembre de 2026. Todo esto ya está programado y pasa las prueb
 
 **Cómo probar:**
 - Deja abierta la consola en vivo (`herramientas\live_console.py`). Cualquier petición que el servidor no conoce sale como `!!` con su número. Apúntalo.
+- Para probar sin ocupar el mouse ni la pantalla: `python herramientas/manejar_juego.py` abre un juego propio fuera de los monitores, mudo, y le manda clics, teclas y fotos. Las órdenes están al principio del archivo.
 - Si el juego se cierra o se queda esperando, anota qué pulsaste justo antes y la hora.
 - Para dar Cash o Beat a una cuenta de prueba, usa `dar` (ver [SERVIDOR.md](SERVIDOR.md)).
 
@@ -19,10 +20,37 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Archivar un personaje desde el launcher: desaparece de la lista, la ranura queda vacía y el nombre se
   puede usar con otro personaje. Restaurarlo desde el panel lo devuelve con su ropa, monedas y amigos.
 
+### Pantallas del inicio ([LOGO_INICIO.md](LOGO_INICIO.md))
+- [ ] Con las imágenes instaladas (`herramientas/imagen_inicio.py instalar`), al abrir: Ñ2Team en negro con Softnyx,
+      Crazy Diamond sobre el degradé y Love Bit con el fondo nuevo, sin deformar y con el fundido. Comparar con
+      `imagen_inicio.py vista`. Probar 1024×768, 1920×1080 y una ventana de otra proporción; cambiar el tamaño mientras se ven.
+- [ ] Lo mismo con la interfaz panorámica de tamaño fijo.
+- [ ] Sin las imágenes nuevas: se ven las de fábrica.
+
 ### Arranque en ventana ([PANTALLA_LIBRE.md](PANTALLA_LIBRE.md#siempre-arranca-en-ventana))
 - [ ] Con la pantalla completa guardada en las opciones del juego, cerrar y volver a abrir: abre en ventana, sin
       «Failed creating the Direct3D device.». Lo mismo con `UISetting.dat` renombrado.
 - [ ] Desde las opciones, pasar a pantalla completa y volver a ventana.
+- [ ] En una PC de 1366×768, o con 1920×1080 y la escala de Windows al 150 %: el juego abre, en ventana y sin bordes.
+
+### Ícono de conexión ([ARREGLOS_CLIENTE.md](ARREGLOS_CLIENTE.md))
+- [x] En el lobby, con el servidor local: el ícono muestra cinco barras verdes y, al pasar el mouse, dice
+      «La conexión al internet es veloz.».
+
+### Sin Cash ([SIN_CASH.md](SIN_CASH.md))
+- [ ] La tienda muestra en Beat la ropa, los accesorios, los conjuntos y los generales que antes eran de Cash, a 10 veces
+      el número. Comprar uno con Beat: se descuenta lo mismo que muestra.
+- [ ] Lo que da bonos sale a 20 veces: «Dobla tu EXP» permanente a 288 000, una mascota con bono (Michi Blanco) a
+      288 000, una sala VIP (Discoteca, permanente) a 134 400. Comprarlo descuenta eso.
+- [ ] Los objetos que tenían la banda «DESCUENTO» muestran un solo precio, en Beat, sin «antes → ahora».
+- [ ] VIP › «Sala de espera» lista las 22 salas en venta (con la cinta «Nuevo»), cada una con un solo precio.
+- [ ] El botón Tienda del lobby muestra solo la remera y «Tienda», sin la estrella «80 %»; al pasar el mouse se aclara
+      y al hacer clic baja un píxel.
+- [ ] Con 0 Cash se puede comprar; sin Beat suficiente sale el aviso de falta de Beat.
+- [ ] Vender uno de esos objetos: el cartel y el Beat que se suma coinciden (un cuarto del precio permanente).
+- [ ] Regalar uno desde la tienda y comprar un anillo de pareja: se cobran en Beat.
+- [ ] El botón «Cargar Cash» (tienda y jardín) no abre el navegador ni minimiza el juego.
+- [ ] La caja «Abrir todo» sigue funcionando (su código está junto al de sin Cash en el exe).
 
 ### Bonos ([BONOS.md](BONOS.md))
 - [ ] Comprar «Dobla tu EXP»: el inventario muestra 100 usos. Tras una canción de más de 30 s, la EXP sale doble y al
@@ -33,6 +61,39 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Con dos jugadores: el superpoder de uno sube el premio de los dos.
 - [ ] Al llegar la hora de un bono del horario sale el aviso grande. Una canción empezada en esa hora enseña el panel
   Golden Time o BONUS y el premio sube. Al terminar la hora sale el aviso de fin.
+- [ ] **Sala VIP:** al terminar sale su panel con los % del tema y el premio sube. Azotea (813), Disfruta la VIDA (1133)
+  y Escuela Zombie (1134) ya se pueden elegir como sala VIP.
+- [ ] **Accesorios con bono** (mascota, montura, anillo o acompañante raro): sale su panel y el premio sube. Con
+  «Sala VIP +%» o «Superpoder +%», el segundo panel raro sale solo dentro de una sala VIP o con un superpoder.
+- [ ] Ya se sabe que la pantalla no aplica los topes (+300 % / +150 %): el premio real sí los aplica.
+- [ ] **Mascota evolutiva** puesta ([BONOS.md](BONOS.md#mascotas-evolutivas)): al terminar sale el panel de su bono con los
+  % de su paso y el panel de EXP de la mascota con la EXP base de la canción; el diario la suma. Sin comida, el panel
+  del bono sale y el de EXP no.
+- [ ] **Comida de la mascota:** comer 1, 7 o 30 días cobra 24, 48 o 96 corazones y el saldo queda bien. El diario enseña
+  el tiempo de comida y el cumpleaños (la fecha de compra). Sin corazones, sale el aviso. Al acabarse la comida sale
+  el aviso y el globo.
+- [ ] **Evolucionar** (solo cuando la tienda enseñe a la venta la «Evolución de mascota», 754, por 120.000 Beat): con la
+  EXP del paso siguiente sale el globo; se gasta el objeto, sube el paso y cambia el modelo. Con otro jugador en la
+  sala, él ve el aviso de evolución y el modelo nuevo.
+- [ ] **Tiempo conectado** ([BONOS.md](BONOS.md#tiempo-conectado)): el botón de la barra de tiempo sale en el lobby al
+  terminar la carga y al volver de una sala, sin que el juego se cierre. La ventana enseña el nivel y los minutos que
+  faltan. A los 20 minutos, «try» sube de nivel y «present» cobra: salen sus avisos (mirar que el texto «Nivel…» se
+  vea bien) y llega un correo con 100 Beat por nivel, que se recoge. El sexto regalo del día dice que el evento ya
+  está completado.
+- [ ] **Misiones diarias** ([BONOS.md](BONOS.md#misiones-diarias)): el icono de misiones del lobby enseña 5 diarias,
+  con su nombre y su barra; al reconectar o cambiar de canal son las mismas. La lista normal sigue vacía y nada se queda
+  colgado.
+  - Una de «jugar N canciones» (BPM o cualquier modo): cada canción de más de 30 s sube la barra en 1, nunca 2 por
+    canción. Al llegar a la meta sale «¡Quest terminado!» y la misión queda marcada.
+  - Una de recolectar (WOW, Beats, globos o combos): sube lo que se juntó en la canción, sin pasar de la meta.
+  - Una de figuras o de jugar con alguien de cierto nivel (con dos jugadores): cuenta cuando se cumple.
+  - Cobrar: sale «Revise su recompensa en el inventario», la misión sale de la lista y el premio está en el inventario
+    sin volver a entrar: la emoción, el objeto general o la prenda de 7 días (del género del personaje y que le quede);
+    el Beat sube en el momento. Cobrar en la sala de espera sube también la EXP y el nivel; en el lobby, ver si se ven
+    al volver a entrar. El cupón (premio de las de recolectar más difíciles) aparece al volver a entrar.
+  - Renunciar a una: sale de la lista al momento (el servidor manda la lista nueva con el 297 0E: ver que la ventana la
+    redibuje) y no sale otra en su lugar.
+  - Quedarse conectado a las 05:00 (hora de Perú): llega la lista nueva y las de ayer desaparecen.
 
 ### Tienda e inventario
 - [ ] **Duración de lo comprado:** comprar una prenda, un accesorio y un conjunto por 1 día y otro indefinido.
@@ -51,7 +112,19 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
   - `item/quitar` de algo puesto, `ropa/poner` y `cuerpo`: al volver a entrar se ve lo guardado.
 
 ### Diario
+- [ ] **Colecciones** ([BONOS.md](BONOS.md#colecciones-diario--colección)):
+  - Primera vez: el aviso «nueva colección» del lobby parpadea; al abrir Diario › Colección deja de parpadear y en la
+    siguiente sesión ya no sale.
+  - Con una máscara de animal en el inventario de antes: al abrir la pestaña Colección su casilla sale en color.
+  - Abrir una caja 427, 499 o 695 y recoger la máscara del correo: la casilla se colorea sin volver a entrar y se puede
+    seguir registrando otras (antes la segunda ya no se registraba).
+  - Completar un tema (con `item/dar` del panel): sale el cartel «¡La Colección está completa!»; el botón de recompensa
+    manda el correo con el unicornio, la foca o el polluelo de tu género. Pulsarlo otra vez no da nada.
+  - Dejar caducar una máscara registrada: la casilla sigue en color.
+  - Ver el diario de otro jugador: salen sus casillas, no las tuyas, y el juego no se cierra.
+  - Con un cuerpo M3, M4, F3 o F4, el unicornio del tema 1 (no se lo puede poner: pendiente de decidir).
 - [ ] **Horóscopo:** elegir sangre y signo. Gasta 1 corazón y sale el texto. Sin corazones, sale el aviso de error.
+- [ ] **Tiempo de conexión:** la ventana abre con el nivel 1 y no se cierra el juego.
 - [ ] **Ranking:**
   - Abre la ventana: deben salir los tres primeros de cada pestaña (nivel, popular, pareja y boda).
   - Cambia de página y de pestaña.
@@ -134,6 +207,8 @@ Hacen falta dos clientes, por ejemplo con Sandboxie.
 ### Parejas
 - [ ] **Diario de pareja:** la cara de la chica sale bien. Guardar el mensaje y las decoraciones.
 - [ ] **Nivel de amor:** jugar juntos en la misma sala y ver que sube a buen ritmo.
+- [ ] **Joya de pareja:** con una joya elegida en el diario y los dos en la sala, sale el panel de la joya con su % y la
+  EXP de pareja ganada, y el nivel de amor sube eso mismo. Si uno no está en la sala, no sale.
 - [ ] **Tienda de pareja** (General → Pareja):
   - Comprar una pose o un fondo; la ventana se cierra sin que el juego se cierre.
   - Lo tienen los dos y se puede poner en el diario.
@@ -168,6 +243,10 @@ Hacen falta dos clientes, por ejemplo con Sandboxie.
 - [ ] **Salir y expulsar**, y **disolver** cuando solo queda el líder.
 - [ ] **Cambiar líder, marca y nombre** con sus objetos de la tienda (SN 23, 707 y 709).
 - [ ] Al cambiar de canal, al otro le sale «Acaba de conectarse…» (puede salir en cada cambio de canal).
+- [ ] **Nivel de Fam en los resultados:** dos de la misma Fam en una sala: sale el panel de Fam con el % del nivel y
+  «+1 pt», y el premio sube. Con uno solo de la Fam, no sale.
+- [ ] **Bonus_Fam de los accesorios:** con un accesorio que lo tenga, mirar qué enseña el panel de Fam, para saber si
+  el juego lo cuenta como % o como puntos.
 
 ---
 
@@ -197,7 +276,7 @@ Hacen falta dos clientes, por ejemplo con Sandboxie.
 - [ ] **Batalla Fam** (22):
   - Pasa de ronda.
   - Todas las canciones del grupo deben estar en el catálogo; si no, ese jugador se queda esperando.
-  - **Guerra de Fam:** si cada equipo es de una Fam distinta, al terminar sale en el historial de guerras del Diario (ganada, empatada o perdida) y en el ranking de guerra.
+  - **Guerra de Fam:** si cada equipo es de una Fam distinta, al terminar sale en el historial de guerras del Diario (ganada, empatada o perdida) y en el ranking de guerra. Los puntos que enseña la pantalla (50, 20 o 15) son los que suma la Fam.
   - **Partida rápida** (2040, botón de «Mi Fam», dos Fam con dos jugadores conectados cada una): cada Fam se registra con «2 vs 2»; al registrarse la segunda, al líder de la primera le sale el aviso de 10 s y pasa solo al canal «Fam batalla 1» a crear la sala; a los demás, el aviso y entran en ella. Cada Fam queda en un equipo y al acabar cuenta como guerra de Fam.
     - Cancelar antes de emparejar: sale el aviso de cancelación a los de esa Fam.
     - Mientras está registrado, el dueño de otra sala no puede empezar la partida (lo bloquea el propio juego).
@@ -225,11 +304,18 @@ Estos valores no salen del juego; los decidimos nosotros:
 | Ayudas gratis en el jardín | 3 al día; después, 3 corazones |
 | Premio aleatorio del jardín | el valor de la tabla como porcentaje |
 | Popularidad en el ranking | número de amigos |
-| Experiencia de pareja por canción | 100 + 5 × la experiencia de canción de los dos |
+| Experiencia de pareja por canción | 100 + 5 × la experiencia de canción de los dos, más el % de Amor de la sala VIP y de los accesorios |
 | Puntos de Fam | +10 por asistencia al día y +1 por canción de cada miembro |
-| Guerra de Fam | 30 puntos de Fam si gana, 10 si empata y 5 si pierde |
+| Nivel de Fam en el premio | solo con 2 o más de la misma Fam en la sala |
 | Ranking de guerra | 3 por victoria y 1 por empate |
+| Sobrevivencia en equipo: espera por secuencia | 1 s (`SURVIVAL_WAIT_S`) a los de pie que faltan; después se decide sin ellos. Un sentado no abre ni cierra la secuencia de los de pie |
 | Objeto «Corazón» (8:37), sin número en el nombre | 50 corazones, por costar lo mismo que el «Corazón x50» |
+| Cajas de cupones «Random (Cupón de DC)» (8:435) y «Cofre al azar» (8:460) | Retiradas de la venta (`RETIRED_GENERAL_SNS` en `shop.py`) |
+| Paquetes de descuento SP_ (8:389, 8:390, 8:491 y 8:492) | Retirados de la venta. Ningún premio da cupones: asistencia diaria día 4 y sellos de 3 → SP_Corazón x10 (8:336); sellos de 10 → SP_Corazón x50 (8:337); cajas de nivel 470/471/985/986 → SP_Corazón x10. El calendario del juego sigue mostrando un cupón el día 4 (su tabla) |
 | Venta de ropa, accesorios y conjuntos (198) | Un cuarto del precio de la duración que tiene el objeto (de 1 día, semana, mes o indefinido), nunca el del permanente: el diálogo del juego muestra el del permanente (20-dic) |
-| Caja «Random (Cupón de DC)» (8:435) | 500 Cash: la tabla del juego la trae con precio 0 y `SoldOut` (`BOX_CASH_PRICES` en `shop.py`) |
+| EXP de la mascota evolutiva por canción | la EXP base de la canción; sin comida da el bono pero no crece |
+| Comida de la mascota | 1, 7 o 30 días por 24, 48 o 96 corazones (los corazones son de la tabla) |
+| «Evolución de mascota» (8:754) | solo por Beat, 120.000 |
+| Tiempo conectado | 5 niveles de 20 min; 100 Beat por nivel al cobrar, por correo; 5 regalos al día |
+| Misiones diarias | 5 al día, cambian a las 05:00; un avance por canción; renunciar no repone; premios: 214 = 1000 EXP, 215 = 500 Beat, 216 / 217 / 218 = emoción, general o prenda de 7 días al azar |
 | Caja de la suerte | cada 4 a 10 min en la sala de espera, dura 60 s; 300 Beat, 3 corazones o 100 de EXP; la grande (10 %), 10 corazones |

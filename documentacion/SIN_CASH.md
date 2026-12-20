@@ -1,0 +1,105 @@
+# Sin Cash: los objetos de Cash se compran en Beat ×10 (×20 si dan bonos)
+
+Love Bit es gratis: no se vende Cash y el servidor no lo da. Para que nadie piense que se lucra con el juego, los
+objetos que el juego original vendía en Cash se ven, se revisan y se cobran en **Beat, a 10 Beats por cada Cash**, y
+el botón «Cargar Cash» ya no abre la página de pagos de Softnyx. Lo que **da bonos** cuesta el doble: **20 Beats por
+cada Cash**, para que el Beat que se gana jugando no compre bonos demasiado baratos.
+
+## Qué da bonos (×20)
+- **Accesorios** con algún `Bonus_Exp`, `Bonus_Beat`, `Bonus_Love`, `Bonus_Fam`, `Bonus_VIP` o `Bonus_Super`
+  distinto de 0 en `itemtable_acc`: 362 objetos, todos de Cash (mascotas, alas, monturas, anillos raros…). En el
+  catálogo del servidor llevan `"bonus": true` (versión 7).
+- **Generales** de `GENERALES_CON_BONO` (74 SN, la misma lista en `cliente/sin_cash.py` y `servidor/juego/shop.py`):
+  dobladores (9, 10) y sus paquetes (166, 167, 203-210); superpoderes (244, 245, 246, 261, 351) y sus paquetes
+  (255-260, 352, 353, 363-365, 380); cajas sorpresa de x2 y de poderes (211, 212, 459, 494); cajas de sala VIP
+  (402-410) y las salas VIP con bono de `waitingroomthemetable`.
+- La ropa y los conjuntos no tienen columnas de bono: quedan en ×10.
+
+Ejemplos: «Dobla tu EXP» permanente, 14 400 Cash → 288 000 Beat; «Super poder beat» de un día, 40 Cash → 800 Beat;
+la mascota «Michi Blanco» permanente, 14 400 Cash → 288 000 Beat. Un chicle sin bono, 720 Cash → 7200 Beat.
+
+Lo leído del exe, con direcciones, está en [analisis/paquetes/cash_en_cliente.md](../analisis/paquetes/cash_en_cliente.md).
+
+## Por qué hace falta el cliente
+- La tienda toma la moneda y el precio de **sus propias tablas** (`byPriceType`, GMoney = 1, Cash = 2). El servidor
+  no los manda.
+- Con un objeto de Cash, el cliente **revisa el saldo de Cash antes de enviar la compra** (R 0x5a3d5a): con Cash 0
+  ni siquiera manda el 104. Aceptar Cash en el servidor y cobrar Beat no alcanza.
+- El byte de pago del 104, del 527 (regalos) y del 239 (anillos) sale de esa tabla: 3 si es Cash, 2 si no
+  (R 0x41def7, 0x46fae2).
+
+FF buscado (AGENTS.md): no hay paquete que cambie la moneda o el precio de un objeto. Es **funcionalidad ausente**
+desde el servidor; hace falta el parche en memoria.
+
+## Cliente: `cliente/sin_cash.py`
+Va siempre con `apply_lab_patch.patch` (lo aplica `lanzar_firmado.py`). Cada sitio se verifica contra sus bytes
+originales.
+
+| Cambio | Sitio | Qué hace |
+|---|---|---|
+| C1 ropa | `0x7fbb22` (`CAvaItemData`) | fila +0x1b tipo, +0x20 los cuatro precios |
+| C1 accesorios | `0x7fbc37` (`CAvaAccItemData`) | igual, y fila +0x54..+0x68 los seis bonos |
+| C2 conjuntos | `0x7fbd63` (`CAvaSetItemData`) | fila +0x1c tipo, +0x21 precios |
+| C3 generales | `0x81c2e5` (cargador de `CGeneralItemData`) | fila +0 SN, +0x1b tipo (u32), +0x23 precios; se copian a +0x9e y +0xa6 |
+| C4 cargar Cash | `0x46d6fa` (`CGameStage_Market::OnChargeCash`) y `0x5c2f47` (jardín) | `ret` al entrar |
+
+En C1–C3 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 565 de 672 bytes, con la lista de SN
+al final; el relleno de `.text` ya lo usan `CLIENT_FIXES` y el botón «Abrir todo»). En memoria el lanzador le da
+ejecución, como a los huecos de teclas y pantalla libre; en una copia en el disco, `.rsrc` se marca ejecutable. Si la fila dice Cash, la pasa a GMoney y multiplica los cuatro precios (día, semana, mes,
+permanente) por 10, o por 20 si da bonos (accesorio con algún bono, o general de la lista), con tope en `0x7fffffff`
+(si la multiplicación se pasa de 32 bits); 0 y negativos quedan igual. Después hace la copia original del tipo. Como cambia la fila misma, es
+idempotente: si el objeto se vuelve a construir, la fila ya dice GMoney y no se multiplica otra vez.
+
+**Un solo precio.** En esas mismas filas de Cash, la condición `Discount` (7) o `Discount2` (9) pasa a `Default` (0),
+en la fila y en la copia que el cargador ya hizo en el objeto (+0x18; +0x9a en generales). La tienda dibuja la banda
+«DESCUENTO» y el «antes → ahora» solo con 7 o 9 (R 0x5a9a03, 0x4bd7a9), y el «antes» es `iFixedPrice`, que quedaría en
+Cash: sin esto se leía «600 → 1200». Son casi todos los objetos de Cash (9655 de ropa, 2273 accesorios, 752 conjuntos y
+56 generales). Las demás condiciones (New, Hot, Time, VIP…) no cambian.
+
+En los **generales** pasa a `New` (2) y no a `Default`: la pestaña VIP › «Sala de espera» solo lista las salas con
+`Discount` o `New`, y con `Default` desaparecían las 21 salas en venta (visto en el juego el 2026-12-17; quedaba solo
+«Festival de Navidad», que ya viene `New`). Con `New` se ven todas, con un precio y la cinta «Nuevo».
+
+**Botón Tienda sin la estrella «80 %».** El «80 %» del lobby no es una bandera: está dibujado en la imagen de fábrica
+`MediaPath\UI\LobbyRenewal\itemshop_bt_normal.png.spak` (y en sus versiones `_over` y `_click`), con unas rayas de
+oferta. [cliente/boton_tienda.py](../cliente/boton_tienda.py) arma desde esa imagen (solo si su sha256 es el conocido)
+tres imágenes **nuevas** con la remera y «Tienda», centradas en el mismo tamaño (85×44): `shop_bt_normal.png.spak`,
+`shop_bt_over.png.spak` (más clara) y `shop_bt_click.png.spak` (un píxel más abajo). Las de fábrica no se tocan y no
+hace falta Pillow.
+El lobby pide sus imágenes por nombre (R 0x527313, 0x527326, 0x527339: `push "itemshop_bt_*.png"`, carpeta
+`LobbyRenewal`); `BOTON_TIENDA` empuja el mismo texto 4 bytes más adelante, `"shop_bt_*.png"`, sin bytes nuevos en el
+exe. La pantalla de la tienda usa el mismo texto (0x47849c) pero en otra carpeta, y esa no cambia.
+`lanzar_firmado.py` arma las imágenes antes de abrir el juego; `apply_lab_patch.py` agrega `BOTON_TIENDA` solo si las
+tres están (`boton_tienda.listo`). Sin ellas el botón queda como viene: nunca falta. **El launcher de la plataforma
+tiene que hacer lo mismo** (armar las imágenes con `boton_tienda.fabricar(MediaPath)` antes de aplicar la lista);
+si no las arma, no debe aplicar esos tres cambios.
+
+Efectos en el cliente (todo sale de `vfn+0x28` y de los precios):
+- la tienda, el carrito y la información del objeto muestran Beat;
+- la ventana de compra revisa el Beat (0x5a3c76; I: es la rama del tipo GMoney) y manda pago 2 (R 0x41def7);
+- regalar (527, mismo cálculo que el 104: R 0x45b58a) y los anillos (239, R 0x46fae2) también mandan pago 2;
+- vender (0x487bbe) da el 25 % del precio permanente ya convertido.
+
+Probado con el emulador sobre el exe original: [pruebas/test_sin_cash.py](../pruebas/test_sin_cash.py).
+**Si cambia, avisar al launcher de la plataforma para que regenere su base.**
+
+## Servidor
+- `shop.currency_and_price(entry, pago, duración)`: con pago 2 y un objeto de Cash de las tablas 1, 7, 8 y 9 cobra
+  `beat_price(precio, entry)` (×`CASH_A_BEAT`, o ×`CON_BONO` si `shop.con_bono(entry)`, con el mismo tope). Con pago 3 (un cliente sin el parche) se cobra Cash como
+  antes; como el servidor ya no da Cash, en la práctica no se puede.
+- Lo usan la compra (104), los regalos (527, por `shop.check`) y los anillos (239, `rings.py`).
+- `shop.condition(entry)`: la condición que ve el cliente con el parche (`Discount` de Cash → `Default`; `New` en generales). La usan los
+  cupones (`Condition_Type`), que nunca apuntan a `Discount` pero sí a `Default`.
+- `shop.sell_price`: un objeto de Cash se vende por `beat_price(permanente, entry) // 4`, lo mismo que muestra el cliente
+  con el parche. Antes era ×8 en Cash; un cliente sin el parche mostraría ese número viejo.
+- Comprar y vender no da Beat: se recupera un cuarto de lo pagado.
+
+## Lo que no cubre todavía
+- Siguen en Cash: objetos de pareja (tipo 11, 48 a la venta), skins de Fam (12), jardín (64), cupones
+  (`CDiscountItemData`) y agua del árbol (`CLoveWaterItemData`). Cada uno tiene su propia clase de datos.
+- Compras con Cash que no son objetos: altavoz (se puede pagar con corazones), ampliar la lista de amigos,
+  emociones de Cash y sellos.
+- La compra rápida de altavoces desde el chat (0x41f02b) fuerza el objeto a Cash: sigue pidiendo Cash.
+- Los cupones de «solo Cash» ya no sirven para estos objetos; los de «solo Beat» sí, sobre el precio ×10 o ×20.
+- El contador de Cash en pantalla sigue visible (en 0).
+- Las cajas con precio 0 en la tabla (8:435) se ven a 0 Beat y el servidor cobra 5000 (500 Cash ×10).

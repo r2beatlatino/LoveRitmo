@@ -90,6 +90,18 @@ CLIENT_FIXES = (
      "cmp [esi+0x4d], 0; je 0x00432353 (mostrar Recibir); mov ecx, [esi+0x79]; call 0x0041b237; jmp 0x00432392"),
     (0x00434cde, "e85465feff8b4b79e8e4effcff", "e8dbe7feff8b4b79e8a7effcff",
      "RenewalMailBox::ctor: habilitar y mostrar boton Recibir al abrir en Regalo"),
+    # Icono de conexion (CPingState, 0x0050e952): elige el dibujo y el cartel segun el nivel [0xd5c63a] (1..5: Net01 una
+    # barra roja .. Net05 cinco verdes). Con 4 y 5 pone netlow_tooltip y con 1..3 nethigh_tooltip, pero en las imagenes
+    # en espanol netlow dice "La conexion al internet es lenta" y nethigh "... es veloz": con cinco barras salia "lenta".
+    # Se cruzan los dos punteros (+0x52 netlow, +0x56 nethigh); las imagenes no se tocan.
+    (0x0050e981, "8b4652", "8b4656", "CPingState: niveles 4 y 5 (buena senal) con el cartel nethigh (veloz)"),
+    (0x0050e99b, "8b4656", "8b4652", "CPingState: niveles 1 a 3 con el cartel netlow (lenta)"),
+    # Cajas aleatorias (CUIPopup_RandBox): cuando el jugador tiene >= 2 cajas en [0xd5d968], mueve Abrir a x=402
+    # y crea el boton amarillo 130x38 "ABRIR TODO" a x=535 (PNG integrado en memoria, sin nodo de texto encima).
+    # Al pulsarlo envia 184 <IB sn, min(qty,10)> y cierra la ventana; al llegar 185 con res=2 muestra confirmacion.
+    *__import__("cliente.randbox_assets", fromlist=["randbox_patch_entries"]).randbox_patch_entries(),
+    # Mascotas evolutivas: evitar BugTrap (0x004CFEC8 y similares) si PetMgr aun no recibio 289 sub=1/3.
+    *__import__("cliente.pet_fix", fromlist=["pet_patch_entries"]).pet_patch_entries(),
 )
 
 
@@ -131,6 +143,15 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
             raise ValueError("Client fix bytes do not match at " + hex(fix_address))
         output[fix_offset:fix_offset + len(after)] = after
         changes.append({"address": hex(fix_address), "file_offset": fix_offset, "before": before.hex(), "after": after.hex(), "meaning": meaning})
+    # Sin Cash (cliente/sin_cash.py, documentacion/SIN_CASH.md): los objetos de Cash se compran en Beat x10 y el
+    # boton de cargar Cash no abre la pagina de pagos. El servidor cobra lo mismo (servidor/juego/shop.py).
+    from cliente.sin_cash import install as install_sin_cash
+    from cliente.boton_tienda import listo as boton_tienda_listo
+    # Boton Tienda sin la estrella 80%: solo si las imagenes nuevas ya estan junto al exe (las arma lanzar_firmado.py).
+    boton = boton_tienda_listo(Path(original).parent / "MediaPath")
+    sin_cash, cash_changes = install_sin_cash(bytes(output), boton_tienda=boton, en_disco=hud_section_rva is None)
+    output = bytearray(sin_cash)
+    changes += cash_changes
     offset = image.get_offset_from_rva(PUERTO_ADDRESS - image.OPTIONAL_HEADER.ImageBase)
     if data[offset:offset + len(PUERTO_BEFORE)] != PUERTO_BEFORE:
         raise ValueError("Login port instruction does not match")
@@ -182,7 +203,7 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
     variants = {'original': (base_output, {'resolution_key':'original','resolution':[1024,768],'layout':'original'})}
     if resolution == 'libre':
         from cliente.pantalla_libre import install as install_libre
-        variants['libre'] = install_libre(base_output, window=window, section_rva=hud_section_rva)
+        variants['libre'] = install_libre(base_output, window=window, section_rva=hud_section_rva, en_hueco=hud_section_rva is not None)
     for key in WIDE:
         if key != resolution and key not in ('720p', '1080p'):
             continue   # solo se construye la elegida (y las de siempre, para reconocer copias anteriores)
@@ -192,10 +213,17 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
     output, display = variants[resolution]
     if teclas is not None:
         # Teclas de juego elegidas (cliente/teclas.py, documentacion/TECLAS.md). Con las flechas por defecto no cambia nada.
-        from cliente.teclas import install as install_teclas, seccion_siguiente
-        rva_teclas = seccion_siguiente(output) if hud_section_rva is not None else None   # en memoria: 64 KB
-        output, key_changes = install_teclas(output, teclas, section_rva=rva_teclas)
+        from cliente.teclas import install as install_teclas
+        output, key_changes = install_teclas(output, teclas, en_hueco=hud_section_rva is not None)
         changes += key_changes
+    if hud_section_rva is not None:
+        # Pantallas del inicio a la medida de la pantalla (cliente/logo_inicio.py, documentacion/LOGO_INICIO.md): solo en
+        # memoria, porque su bloque va en la cola de .data, que no esta en el archivo. Sin las imagenes nuevas en
+        # MediaPath\UI\Logo\ el juego dibuja las de fabrica.
+        from cliente.logo_inicio import install as install_logo
+        con_logo, logo_changes = install_logo(bytes(output))
+        output = bytearray(con_logo)
+        changes += logo_changes
     fingerprint = hashlib.sha256(output).hexdigest()
     existing = hashlib.sha256(destination.read_bytes()).hexdigest()
     recognized = {ORIGINAL_SHA256,

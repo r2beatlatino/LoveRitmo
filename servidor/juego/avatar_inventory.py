@@ -174,9 +174,11 @@ def purchased_inventory(store,kind,account=1):
         if kind==7 and uid in rings:
             records.append(ACCESSORY_ITEM.pack(uid,sn,uid,int(uid in selected),duration,rings[uid],*date))
         elif kind==7:
+            # En mascotas el primer u64 debe coincidir con uid (item+0x25/+0x29 en el cliente) para 288/289.
             # Fuera de ring_couples el segundo u64 debe ser 0 (couple_uid): cualquier valor != 0 hace
             # que 0x0046a55f trate el accesorio como item de pareja y muestre "No puede ser equipado."
-            records.append(ACCESSORY_ITEM.pack(uid,sn,expires,int(uid in selected),duration,0,*date))
+            is_pet = (shop_items.get(key(7, sn)) or {}).get("part") == "Pet"
+            records.append(ACCESSORY_ITEM.pack(uid,sn,uid if is_pet else expires,int(uid in selected),duration,0,*date))
         elif kind in (9, 15):
             records.append(SET_ITEM.pack(uid,sn,expires,int(uid in selected),duration,*date))
         else:
@@ -184,7 +186,7 @@ def purchased_inventory(store,kind,account=1):
     return inventory_packets(records)
 
 
-def equipped_extra(store,account=1):
+def equipped_extra_uids(store,account=1):
     from servidor.juego.shop import owned_items
     from servidor.juego.shop_catalog import catalog, key
     row=store.connection.execute('SELECT fullset_uid,accessories FROM character_equipment_extra WHERE account=?',(account,)).fetchone()
@@ -198,7 +200,12 @@ def equipped_extra(store,account=1):
         return not shop_items or key(kind,sn) in shop_items and (not cls.startswith('Form_') or form is None or cls==form)
     sets={r[0]:r[1] for r in owned_items(store,9,account) if wearable(9,r[1])}
     accessories={r[0]:r[1] for r in owned_items(store,7,account) if wearable(7,r[1])}
-    return sets.get(row[0],0xffffffff),[accessories[uid] for uid in struct.unpack(f'<{len(row[1])//4}I',row[1]) if uid in accessories]
+    return sets.get(row[0],0xffffffff),[(accessories[uid],uid) for uid in struct.unpack(f'<{len(row[1])//4}I',row[1]) if uid in accessories]
+
+
+def equipped_extra(store,account=1):
+    fullset,pairs=equipped_extra_uids(store,account)
+    return fullset,[sn for sn,_uid in pairs]
 
 
 class Look(NamedTuple):

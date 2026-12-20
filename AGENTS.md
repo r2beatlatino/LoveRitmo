@@ -35,7 +35,7 @@ plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también
 |---|---|
 | `servidor/` | `main.py` (login + game server), `login/` (cuentas, tickets, Cuenta Eñeños), `juego/` (lobby, salas, modos, tienda, mensajero, parejas, Fam, música), `comun/` (protocolo, configuración, rutas), `gestion/` (puerta interna del panel y comandos de GM) |
 | `cliente/` | lanzadores y **parches en memoria**: `lanzar_firmado.py` (abre el exe original suspendido, escribe los parches y lo reanuda), `apply_lab_patch.py` (arma la lista de cambios), `pantalla_libre.py`, `teclas.py`, `musica_plana.py`, `lrmarco/` (franja para mover la ventana sin bordes) |
-| `herramientas/` | `music_porter.py` + `Abrir_Gestor_Musicas.bat` (importar música), `musica_plana.py`, `fabricar_setup.py` + `vorbis_cabeceras/` (donadores fabricados con libvorbis), `armar_version_cliente.py` (publicar la música plana), `live_console.py` (paquetes en vivo), `audit_release.py` |
+| `herramientas/` | `music_porter.py` + `Abrir_Gestor_Musicas.bat` (importar música), `musica_plana.py`, `fabricar_setup.py` + `vorbis_cabeceras/` (donadores fabricados con libvorbis), `armar_version_cliente.py` (publicar la música plana), `live_console.py` (paquetes en vivo), `manejar_juego.py` (abrir y manejar un juego de prueba fuera de la pantalla, sin usar el mouse), `audit_release.py` |
 | `analisis/` | lo leído del ejecutable: paquetes, modos, render (`analisis/pantalla/mapa_render.md`) |
 | `pruebas/` | pruebas automáticas, con clientes simulados |
 | `despliegue/` | Docker, compose y `LEEME.md` de la plataforma |
@@ -51,8 +51,10 @@ plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también
 | **Música**: formato, llaves, importar, recuperar, publicar | [documentacion/MUSICA.md](documentacion/MUSICA.md) → [documentacion/LLAVES_MUSICA.md](documentacion/LLAVES_MUSICA.md), [documentacion/MUSICA_SIN_LLAVES.md](documentacion/MUSICA_SIN_LLAVES.md) |
 | Cualquier resolución y proporción (parche) | [documentacion/PANTALLA_LIBRE.md](documentacion/PANTALLA_LIBRE.md) |
 | Teclas de juego elegidas, como WASD (parche) | [documentacion/TECLAS.md](documentacion/TECLAS.md) |
+| Pantallas del inicio (Ñ2Team, Crazy Diamond, Love Bit) a la medida de cada pantalla (parche + `herramientas/imagen_inicio.py`) | [documentacion/LOGO_INICIO.md](documentacion/LOGO_INICIO.md) |
 | Bonos: horario semanal, dobladores, superpoderes, topes y lo que falta | [documentacion/BONOS.md](documentacion/BONOS.md) |
 | Arreglos del cliente en memoria (`CLIENT_FIXES`) y su FF | [documentacion/ARREGLOS_CLIENTE.md](documentacion/ARREGLOS_CLIENTE.md) |
+| Sin Cash: objetos de Cash en Beat ×10 (×20 si dan bonos), sin botón de cargar (parche + servidor) | [documentacion/SIN_CASH.md](documentacion/SIN_CASH.md) |
 | Panel del Coordinador, GM y `.bots` | [documentacion/PANEL.md](documentacion/PANEL.md) |
 | Lo hecho / lo que falta / lo que falta probar | [documentacion/HECHO.md](documentacion/HECHO.md), [documentacion/PENDIENTES.md](documentacion/PENDIENTES.md), [documentacion/PROBAR.md](documentacion/PROBAR.md) |
 | Jugabilidad: puntuación, combos, sincronización y recompensas (diciembre de 2026) | [docs/correcciones-gameplay/README.md](docs/correcciones-gameplay/README.md) |

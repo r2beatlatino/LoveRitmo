@@ -60,7 +60,7 @@ class ClienteSobrevivencia:
 
     def __init__(self, teams):
         self.teams, self.alive = dict(teams), set(teams)
-        self.scores, self.danced = {}, []
+        self.scores, self.danced, self.rounds = {}, [], {1: 0, 2: 0}
 
     def receive(self, packets):
         """Juicios que salen en pantalla con esos paquetes: [(puesto, juicio)]."""
@@ -83,6 +83,10 @@ class ClienteSobrevivencia:
                     if slot in self.alive:
                         self.alive.discard(slot)
                         fallen.append((slot, judge))
+            if identifier == 180:
+                self.rounds = {1: body[9], 2: body[10]}      # marcador (0x00901ff3)
+                if body[0] == 2:         # 0x008b86e4: fin de ronda, todos de pie (ResetSurvivor)
+                    self.alive = set(self.teams)
             teams_hit = {self.teams[slot] for slot, _ in fallen}
             if teams_hit == {1, 2}:      # 0x008b84a3: cayo gente de los dos, solo el efecto
                 continue
@@ -92,53 +96,37 @@ class ClienteSobrevivencia:
 
 
 class SobrevivenciaTests(SalaSinRed):
-    def nota(self, session, slot, judge, value=100, dance=3):
-        return session.handle(179, struct.pack("<IHhHBf", value, 5, dance, 1, judge, 1.5), slot=slot)
+    def nota(self, session, slot, judge, value=100, dance=3, sequence=1):
+        return session.handle(179, struct.pack("<IHhHBf", value, 5, dance, sequence, judge, 1.5), slot=slot)
 
-    def test_cada_juicio_se_ve_al_momento_en_todas_las_pantallas(self):
+    def test_cada_juicio_se_ve_en_todas_las_pantallas_al_cerrar_la_secuencia(self):
+        # Un 180 por secuencia, cuando la han mandado todos los de pie (la regla de sentar esta en
+        # test_supervivencia_sentar.py).
         for humans in (2, 4, 6):
             session = self.empezar(self.sala(8, humans))
             client = ClienteSobrevivencia(session.teams)
-            for step in range(5 * humans):
-                slot, judge = step % humans, (WOW, BIEN, NORMAL, MAL, UY)[step // humans]
-                self.assertEqual(client.receive(self.nota(session, slot, judge)), [(slot, judge)], (humans, step))
-            self.assertEqual(client.scores, {slot: 500 for slot in range(humans)})
+            for sequence, judge in enumerate((BIEN, NORMAL, MAL, UY), 1):
+                for slot in range(humans - 1):
+                    self.assertEqual(self.nota(session, slot, judge, sequence=sequence), [], (humans, sequence))
+                drawn = client.receive(self.nota(session, humans - 1, judge, sequence=sequence))
+                self.assertEqual(sorted(drawn), [(slot, judge) for slot in range(humans)], (humans, sequence))
+            self.assertEqual(client.scores, {slot: 400 for slot in range(humans)})
 
     def test_el_180_lleva_los_campos_de_la_nota_en_su_sitio(self):
         session = self.empezar(self.sala(8))
-        (_, body), = session.handle(179, struct.pack("<IHhHBf", 700, 12, 34, 2, BIEN, 2.25), slot=1)
-        self.assertEqual(body[:12], struct.pack("<BIIBBB", 0, 0, 700, 0, 0, 1))
-        self.assertEqual(struct.unpack_from("<BIhhHBfB", body, 12), (1, 700, 12, 34, 2, BIEN, 2.25, 1))
+        self.assertEqual(session.handle(179, struct.pack("<IHhHBf", 700, 12, 34, 2, BIEN, 2.25), slot=1), [])
+        (_, body), = session.handle(179, struct.pack("<IHhHBf", 0, 0, 5, 2, MAL, 2.0), slot=0)
+        self.assertEqual(body[:12], struct.pack("<BIIBBB", 0, 0, 700, 0, 0, 2))
+        self.assertEqual(struct.unpack_from("<BIhhHBfB", body, 12 + 17), (1, 700, 12, 34, 2, BIEN, 2.25, 1))
 
-    def test_eliminado_cae_una_vez_y_no_vuelve_a_bailar(self):
-        session = self.empezar(self.sala(8, 4))
-        client = ClienteSobrevivencia(session.teams)
-        for _ in range(room_runtime.SURVIVAL_MISSES - 1):
-            self.assertEqual(client.receive(self.nota(session, 2, UY, 0)), [(2, UY)])
-        self.assertEqual(client.alive, {0, 1, 2, 3})
-        # La nota que lo elimina ensena su UY y lo tumba.
-        self.assertEqual(client.receive(self.nota(session, 2, UY, 0)), [(2, UY)])
-        self.assertEqual(client.alive, {0, 1, 3})
-        # Sigue mandando notas: ni baila ni sale su juicio; los puntos de su equipo siguen en la cabecera.
-        danced = len(client.danced)
-        packets = self.nota(session, 2, WOW, 250)
-        self.assertEqual(client.receive(packets), [])
-        self.assertEqual((len(client.danced), struct.unpack_from("<I", packets[0][1], 1)[0]), (danced, 250))
-        # Los demas siguen igual, y en la revancha vuelve a estar vivo.
-        self.assertEqual(client.receive(self.nota(session, 0, WOW)), [(0, WOW)])
-        session.finish()
-        self.empezar(session)
-        client = ClienteSobrevivencia(session.teams)
-        self.assertEqual(client.receive(self.nota(session, 2, MAL)), [(2, MAL)])
-
-    def test_fallos_no_seguidos_no_eliminan(self):
+    def test_los_fallos_ya_no_sientan(self):
+        # La eliminacion por 10 Miss seguidos era regla propia y no esta en el juego: solo sienta el WOW del rival.
         session = self.empezar(self.sala(8))
         client = ClienteSobrevivencia(session.teams)
-        for _ in range(3):
-            for _ in range(room_runtime.SURVIVAL_MISSES - 1):
-                client.receive(self.nota(session, 0, UY, 0))
-            client.receive(self.nota(session, 0, MAL))
-        self.assertEqual(client.alive, {0, 1})
+        for sequence in range(1, 31):
+            self.nota(session, 0, UY, 0, sequence=sequence)
+            client.receive(self.nota(session, 1, MAL, sequence=sequence))
+        self.assertEqual((client.alive, client.rounds), ({0, 1}, {1: 0, 2: 0}))
 
     def test_juicio_fuera_de_rango_no_llega_a_la_sala(self):
         session = self.empezar(self.sala(8))
@@ -146,14 +134,13 @@ class SobrevivenciaTests(SalaSinRed):
             with self.assertRaises(ValueError):
                 self.nota(session, 0, judge)
         self.assertEqual(session.scores[0], 0)
-        # Sin nota (juicio 255 y baile -1) el cliente no dibuja nada: solo cuentan los puntos, y no corta los fallos.
+        # Sin nota (juicio 255 y baile -1) el cliente no dibuja nada: solo cuentan los puntos, y no es un WOW.
         client = ClienteSobrevivencia(session.teams)
-        for _ in range(room_runtime.SURVIVAL_MISSES - 1):
-            client.receive(self.nota(session, 0, UY, 0))
-        self.assertEqual(client.receive(self.nota(session, 0, NADA, 50, dance=-1)), [])
+        self.assertEqual(self.nota(session, 0, NADA, 50, dance=-1), [])
         self.assertEqual(session.scores[0], 50)
-        self.assertEqual(client.receive(self.nota(session, 0, UY, 0)), [(0, UY)])
-        self.assertEqual(client.alive, {1})
+        # Su WOW sienta al rojo, que no toco nota: va con su ultimo baile para que el cliente no se salte el registro.
+        self.assertEqual(client.receive(self.nota(session, 1, WOW)), [(0, UY)])
+        self.assertEqual((client.alive, client.rounds), ({0, 1}, {1: 0, 2: 1}))
 
     def test_juicios_de_los_bots(self):
         session = self.empezar(self.sala(8, 1, bots=3))
