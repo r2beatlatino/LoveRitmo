@@ -73,6 +73,9 @@ COLLECT_MAX = 5000
 
 # --- premios --------------------------------------------------------------------------------------------------------
 BEAT, CLOTHES, GENERAL, COUPON, EXP = 0, 1, 8, 15, 101
+# Cupones retirados (20-dic): el cupón de un premio (el 195 de quest_reward) se da como SP_Corazón x10, el mismo
+# reemplazo que en la asistencia, los sellos y las cajas (shop.RETIRED_GENERAL_SNS). La ventana muestra su tabla.
+EN_LUGAR_DEL_CUPON = 336
 BOX_EXP, BOX_BEAT, BOX_EMOTION, BOX_GENERAL, BOX_CLOTHES = 214, 215, 216, 217, 218
 # eRelavieType de generalitemtable de cada sorpresa. Emoción: las de uno y las de a dos (las de pareja no: piden
 # pareja). General: solo cosas de ver (fondo, skin y pose del perfil, imagen de mensaje y salas VIP); nada que se use
@@ -513,8 +516,7 @@ class DailyQuests:
                 else:
                     objects.append(picked)
             elif kind == COUPON:
-                # owner 2 (solo en el cupón del premio 195): la opción de la tienda «semana» (I).
-                objects.append((COUPON, seq, owner if owner in (1, 2, 3, 4) else PRIZE_DURATION))
+                objects.append((GENERAL, EN_LUGAR_DEL_CUPON, PRIZE_DURATION))
             else:
                 objects.append((kind, seq, PRIZE_DURATION))
         if exp:
