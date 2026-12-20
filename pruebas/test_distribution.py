@@ -405,7 +405,7 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             # Al terminar la partida (>=30s), el paquete 81 y self.rewards[0] suman los Beat juntados en la cancion
             session.started_at -= 45.0
             res = session.finish()
-            base_exp, base_beat = song_rewards(session.scores[0], 1, 1)
+            base_exp, base_beat = song_rewards(session.scores[0], 1, 1, judges=session.judge_tally.get(0))
             self.assertEqual(session.rewards[0], (base_exp, base_beat + 3))
             self.assertEqual(struct.unpack_from("<hh", res, 27 + 5), session.rewards[0])
 

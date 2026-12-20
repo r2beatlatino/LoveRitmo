@@ -71,7 +71,7 @@ class MuchoBeatTests(sincronizacion.GameTests):
     def cancion(self, slot):
         """Beat que da la cancion por los puntos, sin la mecanica."""
         ranking = 1 + sum(points > self.puntos[slot] for points in self.puntos.values())
-        return song_rewards(self.puntos[slot], ranking, len(self.puntos), 13)[1]
+        return song_rewards(self.puntos[slot], ranking, len(self.puntos), 13, self.room.session.judge_tally.get(slot))[1]
 
     async def test_el_beat_solo_se_junta_en_hora_beat(self):
         clients = await self.waiting_room(2, mode=13)
