@@ -84,6 +84,7 @@ CATALOG = dict((
     item(1, 503, part="Head", avatar_class="Form_01_Male", gender="Male"),    # de un cuerpo que no tiene
     item(1, 504, part="Head", avatar_class="Form_00_Male", gender="Male", minimum_level=50),
     item(15, 2, currency="Cash", dates="ALL", condition="Default"),          # cupón del 30 %
+    item(8, 336, currency="Cash", dates="ALL", condition="Time"),            # SP_Corazón x10, en lugar del cupón
 ))
 MALE, FEMALE = (1, 2, 3, 4, 5), (11, 12, 13, 14, 15)
 PARTS = ("Head", "Face", "Tunic", "Pants", "Shoes")
@@ -435,10 +436,11 @@ class QuestServerTests(QuestServerMixin, base.ServerTestCase):
         self.assertEqual(struct.unpack_from("<BBIIBBQ", body)[1:], (1, 1, self.inventory_uid(500), 500, 0, 2, now + WEEK)[1:])
         # 214 + 216.
         await self.ask(game, ask(md.REWARD, 24))
-        # Cupón (tipo 15) al inventario, de 7 días; el 2006 no los mete en vivo: se ve al volver a entrar.
+        # El premio con cupón (tipo 15): los cupones están retirados y en su lugar va SP_Corazón x10 (8:336), 7 días.
         packets = await self.ask(game, ask(md.REWARD, 2))
-        self.assertEqual(packets, [ok(2)])
-        self.assertEqual(self.inventory(self.alice)[-1][:4], (15, 2, 2, now + WEEK))
+        self.assertEqual(packets[0], ok(2))
+        self.assertEqual(self.inventory(self.alice)[-1][:4], (8, md.EN_LUGAR_DEL_CUPON, 2, now + WEEK))
+        self.assertNotIn(15, [kind for kind, *_ in self.inventory(self.alice)])
         # 215 + 500 EXP.
         beat = self.profile(self.alice)["beat"]
         await self.ask(game, ask(md.REWARD, 7))
@@ -446,7 +448,7 @@ class QuestServerTests(QuestServerMixin, base.ServerTestCase):
         # Las cobradas salen de la lista (el cliente la vuelve a pedir tras cobrar).
         [(_, body)] = await self.ask(game, b"\x01")
         self.assertEqual([row[0] for row in listed(body)], [1, 21])    # 1 y 21 no se cobraron
-        self.assertEqual(sorted(sn for kind, sn, *_ in self.inventory(self.alice) if kind == 8), [74, 74, 150])
+        self.assertEqual(sorted(sn for kind, sn, *_ in self.inventory(self.alice) if kind == 8), [74, 74, 150, 336])
         game.close()
 
     def inventory_uid(self, sn):

@@ -4190,6 +4190,22 @@ class ShopSellTests(unittest.TestCase):
         self.assertEqual(self.sell(7)[1][0], 0)
         self.assertEqual(self.shop.sell(self.store, self.prices, struct.pack("<BI", 8, 1), 1)[0][1][:2], bytes((0, 8)))
 
+    def test_selling_never_gives_more_than_a_quarter_of_what_its_duration_costs(self):
+        # 20-dic: el dialogo usa siempre el precio permanente. Comprar por 1 dia a 100 y vender por 3600 // 4 = 900 daba
+        # Beat sin limite. Ahora: un cuarto del precio de la duracion que tiene el objeto.
+        self.prices["1:61"] = dict(self.prices["1:60"], sn=61, server_sn=61, currency="GMoney", prices=[100, 300, 900, 3600])
+        self.prices["1:62"] = dict(self.prices["1:60"], sn=62, server_sn=62, prices=[10, 30, 90, 360])
+        for uid, sn, duration in ((5000001, 61, 1), (5000002, 61, 3), (5000003, 61, 4), (5000004, 62, 2)):
+            self.store.connection.execute("INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                          (uid, 1, 1, sn, duration, 0, 0, 0, "beat", 1))
+        refund = lambda uid: self.shop.sell(self.store, self.prices, struct.pack("<BI", 1, uid), 1)[1]["refund"]
+        self.assertEqual(refund(5000001), 100 // 4)            # 1 dia: 25, no 900
+        self.assertEqual(refund(5000002), 900 // 4)            # 1 mes
+        self.assertEqual(refund(5000003), 3600 // 4)           # indefinido: como siempre
+        self.assertEqual(refund(5000004), 30 * 10 // 4)        # de Cash, una semana: en Beat x10, un cuarto
+        # el control al reves: el dialogo (precio permanente) da mas que lo que se devuelve por 1 dia
+        self.assertGreater(self.shop.sell_price(self.prices["1:61"]), 100)
+
     def test_bought_period_shows_in_the_game(self):
         # En la compra 1 = 1 dia y 4 = indefinido; en el objeto, 1 = sin caducidad y 2 = tiempo restante (como 0x00466c8d).
         from servidor.juego.avatar_inventory import purchased_inventory
@@ -5343,7 +5359,7 @@ class XmasBoxTests(ServerTestCase):
         for ev_type, stack_lsb, expected_sns in (
             (attendance.EVT_NEW_USER, 0x48, [621, 258, 639, 751, 2864, 265, 124]),
             (attendance.EVT_COMEBACK, 0xDC, [621, 243]),
-            (attendance.EVT_EVERYDAY, 0x04, [15, 246, 489, 389, 245, 1406, 1425]),
+            (attendance.EVT_EVERYDAY, 0x04, [15, 246, 489, 336, 245, 1406, 1425]),
         ):
             claim_pkts = att.handle_event(1, bytes((attendance.EVT_SEL_CLAIM, ev_type, stack_lsb)))
             self.assertEqual(claim_pkts[-1], (2032, bytes((attendance.EVT_SEL_CLAIM, ev_type, 1))))
@@ -5375,7 +5391,7 @@ class XmasBoxTests(ServerTestCase):
         )
         self.assertEqual(
             [att._resolve_event_reward(2, attendance.EVT_EVERYDAY, s) for s in range(1, 8)],
-            [(8, 15, 1), (8, 246, 1), (8, 489, 1), (8, 389, 1), (8, 245, 1), (8, 1406, 1), (8, 1422, 1)],
+            [(8, 15, 1), (8, 246, 1), (8, 489, 1), (8, 336, 1), (8, 245, 1), (8, 1406, 1), (8, 1422, 1)],
         )
         for acc in (1, 2):
             for ev_type, steps in attendance.EVENT_REWARDS.items():
@@ -5473,8 +5489,11 @@ class XmasBoxTests(ServerTestCase):
                 self.assertEqual(next(b for c, b in take_egg if c == 139)[0], mail.TAKEN)
 
         # Cupones y cajas de cupones retirados de la venta y del catalogo de cajas.
-        for retired_sn in (435, 460):
-            self.assertFalse(random_boxes.is_shop_box(retired_sn))
+        # (20-dic) Tambien los paquetes SP_ de descuento 389, 390, 491 y 492: se abren en un cupon y no se venden mas.
+        self.assertTrue({435, 460, 389, 390, 491, 492} <= shop.RETIRED_GENERAL_SNS)
+        for retired_sn in sorted(shop.RETIRED_GENERAL_SNS):
+            if retired_sn in (435, 460):
+                self.assertFalse(random_boxes.is_shop_box(retired_sn))
             retired_pay = 3 if cat[f"8:{retired_sn}"]["currency"] == "Cash" else 2
             await alice.send(104, shop.REQUEST.pack(retired_pay, 8, retired_sn, 1, 0, 0))
             buy_retired = await drain_until(alice, lambda pkts: any(cmd == 105 for cmd, _ in pkts))

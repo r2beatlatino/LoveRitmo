@@ -310,6 +310,8 @@ Estos valores no salen del juego; los decidimos nosotros:
 | Ranking de guerra | 3 por victoria y 1 por empate |
 | Objeto «Corazón» (8:37), sin número en el nombre | 50 corazones, por costar lo mismo que el «Corazón x50» |
 | Cajas de cupones «Random (Cupón de DC)» (8:435) y «Cofre al azar» (8:460) | Retiradas de la venta (`RETIRED_GENERAL_SNS` en `shop.py`) |
+| Paquetes de descuento SP_ (8:389, 8:390, 8:491 y 8:492) | Retirados de la venta. Ningún premio da cupones: asistencia diaria día 4 y sellos de 3 → SP_Corazón x10 (8:336); sellos de 10 → SP_Corazón x50 (8:337); cajas de nivel 470/471/985/986 → SP_Corazón x10. El calendario del juego sigue mostrando un cupón el día 4 (su tabla) |
+| Venta de ropa, accesorios y conjuntos (198) | Un cuarto del precio de la duración que tiene el objeto (de 1 día, semana, mes o indefinido), nunca el del permanente: el diálogo del juego muestra el del permanente (20-dic) |
 | EXP de la mascota evolutiva por canción | la EXP base de la canción; sin comida da el bono pero no crece |
 | Comida de la mascota | 1, 7 o 30 días por 24, 48 o 96 corazones (los corazones son de la tabla) |
 | «Evolución de mascota» (8:754) | solo por Beat, 120.000 |
