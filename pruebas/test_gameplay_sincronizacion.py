@@ -221,7 +221,8 @@ class DeliveryTests(GameTests):
         with mock.patch.object(main, "SEND_DRAIN_TIMEOUT_S", 0.5):
             alice, bob, carla = await self.playing(await self.waiting_room(3))
             await self.stop_reading(bob)
-            self.assertTrue(await base.wait_for_condition(lambda: self.room.seat_of(self.bob) is None))
+            # (20 s como las demas esperas de este archivo: en una maquina lenta, 5 no alcanzaban)
+            self.assertTrue(await base.wait_for_condition(lambda: self.room.seat_of(self.bob) is None, timeout=20))
         self.assertTrue(self.logged("send_stalled"))
         await alice.send(72, self.note(0))
         self.assertEqual(len(await self.only(carla, 73)), 1)

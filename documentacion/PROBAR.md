@@ -308,6 +308,7 @@ Estos valores no salen del juego; los decidimos nosotros:
 | Puntos de Fam | +10 por asistencia al día y +1 por canción de cada miembro |
 | Nivel de Fam en el premio | solo con 2 o más de la misma Fam en la sala |
 | Ranking de guerra | 3 por victoria y 1 por empate |
+| Sobrevivencia en equipo: espera por secuencia | 1 s (`SURVIVAL_WAIT_S`) a los de pie que faltan; después se decide sin ellos. Un sentado no abre ni cierra la secuencia de los de pie |
 | Objeto «Corazón» (8:37), sin número en el nombre | 50 corazones, por costar lo mismo que el «Corazón x50» |
 | Cajas de cupones «Random (Cupón de DC)» (8:435) y «Cofre al azar» (8:460) | Retiradas de la venta (`RETIRED_GENERAL_SNS` en `shop.py`) |
 | Paquetes de descuento SP_ (8:389, 8:390, 8:491 y 8:492) | Retirados de la venta. Ningún premio da cupones: asistencia diaria día 4 y sellos de 3 → SP_Corazón x10 (8:336); sellos de 10 → SP_Corazón x50 (8:337); cajas de nivel 470/471/985/986 → SP_Corazón x10. El calendario del juego sigue mostrando un cupón el día 4 (su tabla) |

@@ -8,7 +8,8 @@
 #   · /estado  (volumen, LR_ESTADO)        cuentas, personajes y sus copias (backups/). Es lo ÚNICO que hay que
 #                                          llevar al mudarse
 #   · /tablas  (solo lectura, LR_TABLAS)   tablas generadas del cliente: levels.json, avatar-items.json,
-#                                          shop-items.json (y .version), misiones.json, bots.json, music-catalog.json,
+#                                          shop-items.json (y .version), collections.json, misiones.json, bots.json,
+#                                          music-catalog.json,
 #                                          songs.json
 #   · las variables LR_*                   ver despliegue/ejemplo.env
 #   · los puertos                          LR_PUERTO_LOGIN y LR_PUERTO_JUEGO (TCP, abiertos) · LR_PUERTO_CANJE
