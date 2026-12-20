@@ -80,6 +80,9 @@ PANTALLAS = (
 VTABLES = (0xACC3D8, 0xACC4DC)          # CRndLogo_Brazil, CRndLogo_Latin
 DIBUJAR = 0x792E72                      # ranura 2: thiscall(float), dibuja [this+0x1c]
 RANURA = 2
+# Ranura 0 de cada vtable: el destructor (thiscall(flags), ret 4). Libera [this+0x18..0x24] con LIBERAR.
+DESTRUCTORES = (0x40B731, 0x40BCB3)
+LIBERAR = 0x4011B7                      # thiscall: --[ecx+4]; en 0 llama a su destructor (sin mirar si ecx es 0)
 DIRECTORIO = 0xACC450                   # "MediaPath\UI\Logo\" (lo usan los constructores, 0x40b9c2 / 0x40bf43)
 GESTOR_NOMBRE, GESTOR = 0xAC9598, 0x4048BC   # gestor de texturas: cdecl(nombre) (0x40bf14)
 CARGAR = 0x6BCB28                       # thiscall(directorio, nombre) -> textura o 0
@@ -151,8 +154,9 @@ def bloque(E, pantallas=PANTALLAS):
     return datos + codigo(E + CODIGO, E, pantallas)
 
 
-def codigo(a, E, pantallas=PANTALLAS):
-    """thiscall(float) en lugar de 0x792e72 en la ranura 2 de las dos vtables; ret 4."""
+def codigo(a, E, pantallas=PANTALLAS, etiquetas=None):
+    """thiscall(float) en lugar de 0x792e72 en la ranura 2 de las dos vtables; ret 4.
+    Despues, la liberacion para la ranura 0 (el destructor) de cada vtable: etiquetas["destructor0"/"destructor1"]."""
     c = X86(a)
     e = lambda desp: _a(E + desp)
     c.emit("55 8bec 53 56 57 8bf1")
@@ -219,13 +223,34 @@ def codigo(a, E, pantallas=PANTALLAS):
     c.emit("59 5f 5e 5b 5d c20400")
     c.label("original")
     c.emit("8bce 5f 5e 5b 5d"); c.jump("e9", DIBUJAR)
+    # Al destruirse la pantalla de logos, el juego suelta su billboard y su lista; estos billboards son nuestros y tambien
+    # hay que soltarlos: cada uno tiene una referencia a su textura, y sin esto el juego, al cerrar, avisa "The D3D device
+    # has a non-zero reference count" (18-dic). Un billboard nuevo nunca tiene [+0x44] en 0 (nace con la textura blanca).
+    # Las texturas de CARGAR no son nuestras (las guarda el gestor): solo se olvidan. Queda como antes de la primera vez.
+    c.label("liberar")
+    for i in range(sum(len(p) for p in pantallas)):
+        r = REGISTROS + TAM * i
+        c.emit("8b0d"); c.emit(e(r + R_BB)); c.emit("85c9"); c.jump("0f84", f"suelto{i}")
+        c.jump("e8", LIBERAR)
+        c.emit("c705"); c.emit(e(r + R_BB)); c.emit(_a(0))
+        c.label(f"suelto{i}")
+        c.emit("c705"); c.emit(e(r + R_TEX)); c.emit(_a(0))
+    for desp in (LISTO, LISTA, LISTA + 4, LISTA + 8):
+        c.emit("c705"); c.emit(e(desp)); c.emit(_a(0))
+    c.emit("c3")
+    # ranura 0: ecx = this y [esp+4] = flags quedan como llegaron para el destructor del juego
+    for j, destructor in enumerate(DESTRUCTORES):
+        c.label(f"destructor{j}")
+        c.emit("51"); c.jump("e8", "liberar"); c.emit("59"); c.jump("e9", destructor)
+    if etiquetas is not None:
+        etiquetas.update(c.labels)
     return c.finish()
 
 
 def install(source, pantallas=PANTALLAS):
     """(exe con el parche, cambios) como los demas parches: bytes originales verificados.
 
-    En el archivo solo cambian las dos ranuras. El bloque (capas, texturas, billboards y codigo) va en huecos.LOGO, la
+    En el archivo solo cambian cuatro ranuras: la 2 (dibujo) y la 0 (destructor) de las dos vtables. El bloque (capas, texturas, billboards y codigo) va en huecos.LOGO, la
     cola de .data que el cargador deja en cero y que no esta en el archivo: el cambio lo lleva en "bytes" y el lanzador lo
     escribe en memoria despues de darle lectura, escritura y ejecucion (lanzar_firmado.en_el_exe). Una copia parcheada
     en el disco no puede llevarlo: apply_lab_patch solo lo instala en memoria."""
@@ -244,15 +269,21 @@ def install(source, pantallas=PANTALLAS):
     output = bytearray(source)
     changes = [{"address": hex(inicio), "hueco": [inicio, len(payload)], "size": len(payload), "bytes": bytes(payload).hex(),
                 "meaning": "Pantallas del inicio: bloque (capas, texturas, billboards y codigo) en la cola de .data, solo en memoria"}]
-    for vtable in VTABLES:
-        ranura = vtable + 4 * RANURA
-        offset = image.get_offset_from_rva(ranura - IMAGE)
-        antes, despues = _a(DIBUJAR), _a(inicio + CODIGO)
-        if source[offset:offset + 4] != antes:
-            raise ValueError(f"Bytes no reconocidos en {ranura:#x}")
-        output[offset:offset + 4] = despues
-        changes.append({"address": hex(ranura), "file_offset": offset, "before": antes.hex(), "after": despues.hex(),
-                        "meaning": "Pantalla de logos (ranura 2 de la vtable): dibujo por capas a la medida de la pantalla"})
+    etiquetas = {}
+    codigo(inicio + CODIGO, inicio, pantallas, etiquetas)
+    for j, vtable in enumerate(VTABLES):
+        for ranura, antes, despues, que in (
+                (vtable + 4 * RANURA, DIBUJAR, inicio + CODIGO,
+                 "Pantalla de logos (ranura 2 de la vtable): dibujo por capas a la medida de la pantalla"),
+                (vtable, DESTRUCTORES[j], etiquetas[f"destructor{j}"],
+                 "Pantalla de logos (ranura 0, destructor): suelta los billboards propios y sigue con el del juego")):
+            offset = image.get_offset_from_rva(ranura - IMAGE)
+            antes, despues = _a(antes), _a(despues)
+            if source[offset:offset + 4] != antes:
+                raise ValueError(f"Bytes no reconocidos en {ranura:#x}")
+            output[offset:offset + 4] = despues
+            changes.append({"address": hex(ranura), "file_offset": offset, "before": antes.hex(), "after": despues.hex(),
+                            "meaning": que})
     return bytes(output), changes
 
 
