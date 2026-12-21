@@ -49,8 +49,10 @@ SC_ROOMLIST_DELETE = 97
 JOIN_OK, JOIN_MISSING, JOIN_PLAYING, JOIN_PASSWORD, JOIN_FULL, JOIN_ERROR = 1, 2, 3, 4, 5, 6
 # Las salas 301 y 302 son salas especiales del cliente (16 plazas, 0x00511d5a): nunca se asignan.
 CLUB_ROOMS = frozenset((301, 302))
-# Iconos de plaza de la lista (0x00512c02): 0 chico, 1 chica, 2 cerrada, otro valor vacia.
-ICON_BOY, ICON_GIRL, ICON_CLOSED, ICON_EMPTY = 0, 1, 2, 3
+# Iconos de plaza de la lista (0x00512fe4): 0 carita azul (chico), 1 rosa (chica), 2 gris (plaza libre); con otro
+# valor no se dibuja nada, y asi se ven las cerradas. Visto en el juego el 2026-12-21: con el 2 en las cerradas y
+# nada en las libres, la lista del lobby parecia no tener asientos.
+ICON_BOY, ICON_GIRL, ICON_OPEN, ICON_CLOSED = 0, 1, 2, 3
 # Estado de cada puesto en la sala (87 CS_REQ_SLOT / 88 SC_BROADCAST_SLOT, receptor 0x00531738):
 # [puesto][bloque de 8, 0 en salas normales][estado]. El cliente solo cuenta como libres (por ejemplo
 # "Cantidad posible de invitacion", 0x00401441) los puestos con estado 2; sin el 88 eran 0.
@@ -176,8 +178,11 @@ class Room:
     def __init__(self, room_id, session, owner, event=None):
         self.id = room_id
         self.session = session
-        owner.slot = 0
-        self.seats = {0: owner}
+        # Beat Lounge (301/302): siempre en la lista, aunque quede vacia; sin dueño hasta que entra alguien.
+        self.permanent = owner is None
+        if owner is not None:
+            owner.slot = 0
+        self.seats = {} if owner is None else {0: owner}
         # Espectadores (grupo 1), puestos 0..7 propios: reciben todo lo de la sala pero no juegan.
         self.watchers = {}
         # Cuentas expulsadas por el dueño: no pueden volver a esta sala.
@@ -251,7 +256,7 @@ class Room:
         return seat is not None and seat.slot == self.master and seat.group == self.master_group
 
     def master_seat(self):
-        return (self.watchers if self.master_group == 1 else self.seats)[self.master]
+        return (self.watchers if self.master_group == 1 else self.seats).get(self.master)
 
     def has_password(self):
         return any(self.session.password)
@@ -260,13 +265,13 @@ class Room:
         return {"id": self.id, "name": self.session.room_name, "mode": self.session.room_mode,
                 "players": len(self.seats), "watchers": len(self.watchers), "bots": self.session.bot_count, "capacity": self.session.CAPACITY,
                 "password": self.has_password(), "started": self.session.started,
-                "master": self.master_seat().account, "song": self.session.song_id}
+                "master": getattr(self.master_seat(), "account", None), "song": self.session.song_id}
 
     # --- paquetes -------------------------------------------------------------------------------
     def slot_bytes(self):
         """24 bytes de estado de puestos para SC_SEND_ROOMINFO (0..7 jugadores, 8..15 observadores)."""
         slots = bytearray(ROOM_SLOT_BYTES)
-        for slot in range(LIST_SLOTS):
+        for slot in self.player_slots():
             slots[slot] = SLOT_CLOSED if slot in self.closed else SLOT_OPEN
         if self.id not in NO_WATCHER_ROOMS:
             for slot in range(LIST_SLOTS):
@@ -282,6 +287,10 @@ class Room:
     def occupied(self):
         return set(self.session.occupied()) | set(self.seats)
 
+    def player_slots(self):
+        """Puestos de jugador: 0..7, o 0..15 en el Beat Lounge (grupo 0 forzado: sus claves 8..15 son puestos)."""
+        return range(max(LIST_SLOTS, self.session.CAPACITY))
+
     def open_slot(self):
         """Primer puesto libre y abierto, o None si la sala esta llena."""
         return next((slot for slot in range(self.session.CAPACITY) if slot not in self.occupied() and slot not in self.closed), None)
@@ -293,7 +302,7 @@ class Room:
         """88 por cada puesto vacio: abierto o cerrado."""
         occupied = self.occupied()
         packets = [(SC_BROADCAST_SLOT, bytes((slot, 0, SLOT_CLOSED if slot in self.closed else SLOT_OPEN)))
-                   for slot in range(LIST_SLOTS) if slot not in occupied]
+                   for slot in self.player_slots() if slot not in occupied]
         if self.id not in NO_WATCHER_ROOMS:
             packets += [(SC_BROADCAST_SLOT, bytes((slot, 1, SLOT_CLOSED if slot in self.closed_watchers else SLOT_OPEN)))
                         for slot in range(LIST_SLOTS) if slot not in self.watchers]
@@ -353,6 +362,11 @@ class Room:
             except (OSError, ValueError, KeyError):
                 gender = 0
             watchers.append(struct.pack("<BBBB20s", slot, gender, int(slot == self.master and self.master_group == 1), min(max(seat.level, 0), 255), bytes(seat.name).split(b"\0", 1)[0][:19]))
+        if self.id in CLUB_ROOMS:
+            # El panel del Beat Lounge (0x00529485) salta la primera lista y dibuja la segunda: puesto, genero, -, nivel y
+            # nombre, en dos columnas por puesto (0x005296af). Sus 16 puestos van ahi y la primera queda vacia.
+            body = body[:5] + b"\0" + body[6:]
+            return SC_SEND_VIEWROOM_DETAIL, body + bytes((len(records),)) + b"".join(records)
         return SC_SEND_VIEWROOM_DETAIL, body + b"".join(records) + bytes((len(watchers),)) + b"".join(watchers)
 
     def master_packet(self):
@@ -497,12 +511,12 @@ class Room:
 
     def list_entry(self):
         """SC_ROOMLIST_INFO (96), receptor 0x00516b8a: 73 bytes por sala."""
-        icons = bytearray([ICON_EMPTY] * 24)
+        # Jugadores (0-7) y espectadores (8-15); el tercer bloque de 8 no existe en estas salas.
+        icons = bytearray([ICON_OPEN] * (2 * LIST_SLOTS) + [ICON_CLOSED] * LIST_SLOTS)
         for slot in self.closed:
             icons[slot] = ICON_CLOSED
-        if self.id not in NO_WATCHER_ROOMS:
-            for slot in self.closed_watchers:
-                icons[LIST_SLOTS + slot] = ICON_CLOSED
+        for slot in range(LIST_SLOTS) if self.id in NO_WATCHER_ROOMS else self.closed_watchers:
+            icons[LIST_SLOTS + slot] = ICON_CLOSED
         occupied = self.occupied()
         for slot in occupied:
             icons[slot] = ICON_BOY
@@ -514,6 +528,17 @@ class Room:
                     # Sin el catalogo de ropa del juego (por ejemplo en GitHub) la plaza sale como chico.
                     female = False
                 icons[offset + slot] = ICON_GIRL if female else ICON_BOY
+        if self.id in CLUB_ROOMS:
+            # Las salas Club (Beat Lounge) dibujan las posiciones 8..23 (0x00512fc2): sus 16 puestos van ahi.
+            icons = bytearray([ICON_CLOSED] * (3 * LIST_SLOTS))
+            for slot in self.player_slots():
+                icons[LIST_SLOTS + slot] = ICON_CLOSED if slot in self.closed else ICON_OPEN
+            for slot, seat in self.seats.items():
+                try:
+                    female = character_gender(seat.appearance) == "Female"
+                except (OSError, ValueError, KeyError):
+                    female = False
+                icons[LIST_SLOTS + slot] = ICON_GIRL if female else ICON_BOY
         name = bytes(self.session.room_name).split(b"\0", 1)[0][:19]
         return struct.pack("<IBB20sBIBB24sIIII", self.id, int(bool(self.session.started)), int(self.has_password()),
                            name, self.session.room_mode, self.session.theme_id, len(occupied), self.open_count(), bytes(icons),
@@ -530,6 +555,7 @@ class Room:
             raise JoinRefused("expulsado", JOIN_ERROR)
         if self.has_password() and normalize_room_password(password) != normalize_room_password(self.session.password):
             raise JoinRefused("contrasena_incorrecta", JOIN_PASSWORD)
+        empty = not self.members()
         slot = self.open_slot()
         if slot is not None:
             self.session.add_human(slot, seat.account, seat.name, seat.level, seat.experience)
@@ -544,6 +570,9 @@ class Room:
                 raise JoinRefused("sala_llena", JOIN_FULL)
             seat.slot, seat.group = slot, 1
             self.watchers[slot] = seat
+        if empty:
+            # Sala permanente vacia: quien entra queda como dueño (el 86 no comprueba nulo, 0x806c8e).
+            self.master, self.master_group = seat.slot, seat.group
         newcomer = [self.info_packet()]
         for other in sorted(self.members(), key=lambda s: (s.group, s.slot)):
             newcomer.extend(self.player_packets(other))
@@ -574,6 +603,7 @@ class Room:
             del self.watchers[seat.slot]
             if not self.members():
                 self.close()
+                self.reset_permanent()
                 return []
             packets = [(SC_BROADCAST_LEAVE_ROOM, bytes((seat.slot, 1))),
                        (SC_BROADCAST_SLOT, bytes((seat.slot, 1, SLOT_CLOSED if seat.slot in self.closed_watchers else SLOT_OPEN)))]
@@ -596,6 +626,7 @@ class Room:
             self.trace.finish(self, "sin jugadores")
         if not self.members():
             self.close()
+            self.reset_permanent()
             return []
         promoted = []
         if not self.seats:
@@ -629,6 +660,15 @@ class Room:
             self.cancel_start_timer()
             self.start_task = asyncio.create_task(self.release_start())
         return packets
+
+    def reset_permanent(self):
+        """Beat Lounge que quedo vacio: sigue en la lista, sin dueño ni nada de la ultima partida."""
+        if self.permanent:
+            self.master, self.master_group = 0, 0
+            self.finished.clear()
+            self.activity.clear()
+            self.looks.clear()
+            self.start_waiting.clear()
 
     def close(self):
         for task in (self.bot_task, self.finish_task, self.pair_task, self.lucky_task, self.start_task):
@@ -810,6 +850,11 @@ class Room:
             await self.deliver(self.others(seat), replies)
             if self.session.pending and (self.pair_task is None or self.pair_task.done()):
                 self.pair_task = asyncio.create_task(self._flush_pairs())
+        elif identifier == 749:
+            # La latencia que acaba de reportar va a toda la sala de espera: el receptor del 750 (0x00531943) queda
+            # registrado al montarla (0x0054602e) y cada cliente solo pregunta al entrar, asi que sin esto nadie
+            # veia cambiar la barrita de los demas.
+            await self.deliver([seat, *(other for other in self.present() if other is not seat)], replies)
         elif identifier == 159:
             # El propio estado de carga va a todos; los estados de los bots solo a quien pregunta.
             await self.deliver([seat], replies)
@@ -1316,9 +1361,10 @@ class RoomRegistry:
         self.listeners = {}
         self.entries = {}
 
-    def create(self, session, owner):
+    def create(self, session, owner, room_id=None):
         # El identificador mas bajo libre: en modo local la sala siempre es la 1, como antes.
-        room_id = next((n for n in range(1, MAX_ROOMS + 1) if n not in self.rooms and n not in CLUB_ROOMS), None)
+        if room_id is None:
+            room_id = next((n for n in range(1, MAX_ROOMS + 1) if n not in self.rooms and n not in CLUB_ROOMS), None)
         if room_id is None:
             raise ValueError("No hay salas libres en el servidor")
         room = Room(room_id, session, owner, self.event)
@@ -1379,7 +1425,7 @@ class RoomRegistry:
 
     def leave(self, room, account):
         packets = room.leave(account)
-        if not room.members():
+        if not room.members() and not room.permanent:
             self.rooms.pop(room.id, None)
         if self.on_voice_change is not None:
             self.on_voice_change(room.id)

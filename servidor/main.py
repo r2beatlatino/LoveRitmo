@@ -231,6 +231,27 @@ class LabServer:
         """Fichas de los bots (bots.json o las de siempre) para los que pone un GM o el panel."""
         return load_bots(Path(__file__).resolve().parents[1])["profiles"]
 
+    def open_lounges(self):
+        """Beat Lounge: las salas 301 y 302 existen siempre, aunque esten vacias (como en el juego original).
+
+        El cliente las reconoce solo por el numero (0x00511d5a y 0x0040cd9d: 0x12d..0x12e): en la lista sale la tarjeta
+        rosa de Beat Lounge y adentro el escenario del lounge, sin boton de listo. Se crean la primera vez que alguien
+        mira la lista o entra a una sala (asi ya estan songs_path y la configuracion de las pruebas)."""
+        if not self.config.get("beat_lounge", 1):
+            return
+        for room_id in sorted(rooms.CLUB_ROOMS):
+            if self.rooms.get(room_id) is not None:
+                continue
+            session = RoomSession(self.music_catalog, 1, character_name=b"Beat Lounge", level=1, results=self.results, experience=1,
+                                  room_name=b"Beat Lounge", password=bytes(8), theme_id=0, bot_count=0, account=0,
+                                  songs_path=self.songs_path, beat_reward=(self.config.get("beat_reward_min", BEAT_REWARD_MIN), self.config.get("beat_reward_max", BEAT_REWARD_MAX)),
+                                  score_config=self.scoring, beat_good=(self.config.get("beat_good_min", BEAT_GOOD_MIN), self.config.get("beat_good_max", BEAT_GOOD_MAX)),
+                                  beat_cap=self.config.get("beat_song_cap", BONUS_BEAT_MAX))
+            session.remove_human(0)   # nace sin nadie: el creador "virtual" no ocupa el puesto 0
+            session.CAPACITY = 16     # la sala Club tiene 16 puestos (tarjeta de la lista 0x00512fc2)
+            self.rooms.create(session, None, room_id=room_id)
+            self.event("lounge_opened", room_id=room_id)
+
     def resolve_room_theme(self, account, requested=0):
         """Tema VIP elegido al crear o editar la sala (si el jugador posee ese objeto general)."""
         if self.room_theme is not None:
@@ -1629,6 +1650,7 @@ class LabServer:
                     # Entrar en la sala de otro jugador desde la lista, por numero o ingreso rapido.
                     try:
                         room_id, password = rooms.decode_join_request(body)
+                        self.open_lounges()
                         target = self.rooms.get(room_id)
                         if target is None:
                             raise JoinRefused("sala_inexistente", rooms.JOIN_MISSING)
@@ -1964,6 +1986,7 @@ class LabServer:
                 elif identifier == CS_REQ_HOTTIME and logged_in and body == b"\x01":
                     await send(SC_ANS_HOTTIME, encode_hottime_ignored())
                 elif identifier == rooms.CS_ROOMLIST_LISTEN and logged_in and room is None:
+                    self.open_lounges()
                     await self.rooms.listen(account, send)
                 elif identifier in (rooms.CS_ROOMLIST_LISTEN, 94) and logged_in:
                     await send(rooms.SC_ROOMLIST_RENEW, b"")
