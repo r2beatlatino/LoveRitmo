@@ -49,8 +49,10 @@ SC_ROOMLIST_DELETE = 97
 JOIN_OK, JOIN_MISSING, JOIN_PLAYING, JOIN_PASSWORD, JOIN_FULL, JOIN_ERROR = 1, 2, 3, 4, 5, 6
 # Las salas 301 y 302 son salas especiales del cliente (16 plazas, 0x00511d5a): nunca se asignan.
 CLUB_ROOMS = frozenset((301, 302))
-# Iconos de plaza de la lista (0x00512c02): 0 chico, 1 chica, 2 cerrada, otro valor vacia.
-ICON_BOY, ICON_GIRL, ICON_CLOSED, ICON_EMPTY = 0, 1, 2, 3
+# Iconos de plaza de la lista (0x00512fe4): 0 carita azul (chico), 1 rosa (chica), 2 gris (plaza libre); con otro
+# valor no se dibuja nada, y asi se ven las cerradas. Visto en el juego el 2026-12-21: con el 2 en las cerradas y
+# nada en las libres, la lista del lobby parecia no tener asientos.
+ICON_BOY, ICON_GIRL, ICON_OPEN, ICON_CLOSED = 0, 1, 2, 3
 # Estado de cada puesto en la sala (87 CS_REQ_SLOT / 88 SC_BROADCAST_SLOT, receptor 0x00531738):
 # [puesto][bloque de 8, 0 en salas normales][estado]. El cliente solo cuenta como libres (por ejemplo
 # "Cantidad posible de invitacion", 0x00401441) los puestos con estado 2; sin el 88 eran 0.
@@ -497,12 +499,12 @@ class Room:
 
     def list_entry(self):
         """SC_ROOMLIST_INFO (96), receptor 0x00516b8a: 73 bytes por sala."""
-        icons = bytearray([ICON_EMPTY] * 24)
+        # Jugadores (0-7) y espectadores (8-15); el tercer bloque de 8 no existe en estas salas.
+        icons = bytearray([ICON_OPEN] * (2 * LIST_SLOTS) + [ICON_CLOSED] * LIST_SLOTS)
         for slot in self.closed:
             icons[slot] = ICON_CLOSED
-        if self.id not in NO_WATCHER_ROOMS:
-            for slot in self.closed_watchers:
-                icons[LIST_SLOTS + slot] = ICON_CLOSED
+        for slot in range(LIST_SLOTS) if self.id in NO_WATCHER_ROOMS else self.closed_watchers:
+            icons[LIST_SLOTS + slot] = ICON_CLOSED
         occupied = self.occupied()
         for slot in occupied:
             icons[slot] = ICON_BOY
@@ -810,6 +812,11 @@ class Room:
             await self.deliver(self.others(seat), replies)
             if self.session.pending and (self.pair_task is None or self.pair_task.done()):
                 self.pair_task = asyncio.create_task(self._flush_pairs())
+        elif identifier == 749:
+            # La latencia que acaba de reportar va a toda la sala de espera: el receptor del 750 (0x00531943) queda
+            # registrado al montarla (0x0054602e) y cada cliente solo pregunta al entrar, asi que sin esto nadie
+            # veia cambiar la barrita de los demas.
+            await self.deliver([seat, *(other for other in self.present() if other is not seat)], replies)
         elif identifier == 159:
             # El propio estado de carga va a todos; los estados de los bots solo a quien pregunta.
             await self.deliver([seat], replies)
