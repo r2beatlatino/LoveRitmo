@@ -129,6 +129,20 @@ def inventory_packets(records, limit=8188):
     return [bytes((len(records[i:i+step]),))+b''.join(records[i:i+step]) for i in range(0,len(records),step)] or [b'\0']
 
 
+def creation_basic(entry):
+    """Si el cliente ofrece esta prenda al crear el personaje.
+
+    La pantalla de creacion (0x4f873b-0x4f88e4) recorre la ropa de SN mayor a menor y toma, por parte, las tres del
+    genero y cuerpo del jugador con condicion 0 (Basic; el cargador 0x7fd2c6 da Basic = 0, Default = 1, New = 2). El
+    parche Sin Cash de los lanzadores 3.0.5x deja en 0 las filas de Cash con Discount / Discount2 (cliente/sin_cash.py,
+    sin_descuento), asi que esas prendas tambien salen al crear: hay que aceptarlas o el personaje nunca se crea."""
+    from servidor.juego.shop import CASH_EN_BEAT
+    if entry.get("condition") == "Basic":
+        return True
+    return (entry.get("condition") in ("Discount", "Discount2") and entry.get("currency") == "Cash"
+            and entry.get("kind", 1) in CASH_EN_BEAT)
+
+
 def creation_problem(body, items=None):
     """Motivo por el que la ropa de un personaje nuevo no vale, o None.
 
@@ -140,7 +154,7 @@ def creation_problem(body, items=None):
         from servidor.juego.shop_catalog import catalog
         items = catalog()
     entries = [items.get(f"1:{sn}") for sn in struct.unpack_from("<5I", body, 20)]
-    if any(entry is None or entry.get("condition") != "Basic" for entry in entries):
+    if any(entry is None or not creation_basic(entry) for entry in entries):
         return "prenda_que_no_es_de_creacion"
     if [entry.get("part") for entry in entries] != list(SLOT_PARTS):
         return "ranuras_desordenadas"
