@@ -106,6 +106,8 @@ DEFAULTS = {
     "daily_quests_count": 5,
     "daily_quests_exp": 1000,
     "daily_quests_beat": 500,
+    # Beat Lounge (salas 301 y 302, servidor/main.py open_lounges): 1 = siempre en la lista de salas, aunque vacias.
+    "beat_lounge": 1,
 }
 
 # Variable de entorno -> (opcion, tipo). LR_CLAVE_PUBLICA gana a R2_CUENTAS_CLAVE_PUBLICA (el
@@ -155,6 +157,7 @@ ENVIRONMENT = (
     ("LR_MISIONES_CANTIDAD", "daily_quests_count", int),
     ("LR_MISIONES_EXP", "daily_quests_exp", int),
     ("LR_MISIONES_BEAT", "daily_quests_beat", int),
+    ("LR_BEAT_LOUNGE", "beat_lounge", int),
 )
 ENVIRONMENTS = ("", "prod", "prueba")
 # Audiencia del pase (aud) cuando no se elige con LR_PASE_JUEGO o enenos_game.
@@ -322,6 +325,7 @@ def validate(raw, environ=None):
     _integer(config["daily_quests_count"], "daily_quests_count (LR_MISIONES_CANTIDAD)", 1, 50)
     _integer(config["daily_quests_exp"], "daily_quests_exp (LR_MISIONES_EXP)", 0, 1000000)
     _integer(config["daily_quests_beat"], "daily_quests_beat (LR_MISIONES_BEAT)", 0, 1000000)
+    _integer(config["beat_lounge"], "beat_lounge (LR_BEAT_LOUNGE)", 0, 1)
     from servidor.juego import scoring
     points = scoring.from_config(config)
     config["score_mode_percent"], config["score_judge_points"] = points.mode_percent, points.judge_points

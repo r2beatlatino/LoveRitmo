@@ -49,7 +49,9 @@ class Clock:
 
 def public_config(**overrides):
     # Puntos sin aumento: estas pruebas miran los paquetes de cada modo (el aumento, en test_gameplay_motor).
-    return server_config.validate({"score_percent": 100, "mode": "public", "bind_address": "127.0.0.1", "public_address": "198.51.100.20", **overrides})
+    # Sin Beat Lounge: estas pruebas cuentan las salas de la lista (los lounges se prueban en test_beat_lounge.py).
+    return server_config.validate({"score_percent": 100, "mode": "public", "bind_address": "127.0.0.1", "public_address": "198.51.100.20",
+                                   "beat_lounge": 0, **overrides})
 
 
 class AccountTests(unittest.TestCase):
@@ -2390,7 +2392,7 @@ class RoomTests(LobbyTests):
         self.assertEqual(len(entry), 73)
         self.assertEqual(struct.unpack_from("<I", entry)[0], 1)
         self.assertEqual((entry[4], entry[5], entry[31], entry[32]), (0, 1, 1, 8))
-        self.assertEqual(entry[34:41], bytes((3,) * 7))
+        self.assertEqual(entry[34:41], bytes((2,) * 7))   # plazas libres: carita gris (rooms.ICON_OPEN)
         # Quien entra despues en el lobby recibe la lista entera tras 95.
         self.accounts.create("carol", "secret3")
         carol = await self.enter("carol", "secret3", "Carolina")

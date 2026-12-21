@@ -164,6 +164,24 @@ def star_groups(level):
     return groups
 
 
+PING_SCALE_MS = 500
+
+
+def room_ping_reply(body, pings):
+    """750 sub 2: la latencia de cada puesto, para sus barritas de senal (PingState/net01..05).
+
+    Cada cliente manda en su 749 [2][u16] su propia latencia en ms (en prod: 78, 88, 100, 188...). Receptor 0x00531943:
+    [2][u16 escala][n] y n pares (puesto, latencia); la entrada i se aplica al puesto i del grupo 0 (0x806ce4(0, i)) solo
+    si su byte de puesto es i, asi que van los ocho en orden (los vacios el cliente los salta). Guarda la latencia en
+    +0x11 y la escala en +0x13. 0x00549a2a dibuja k barras (1 roja .. 5 verdes) con la primera k tal que
+    latencia >= escala - k * (escala // 5), o ninguna. Con escala 500: 5 barras por debajo de 100 ms, 4 hasta 199,
+    3 hasta 299, 2 hasta 399 y 1 desde 400. Antes iba latencia 0 con la escala del pedido (104 en prod): no salia
+    ninguna barra. Mas de la escala lo trata aparte 0x00540601 (aviso de red al empezar): se corta en la escala. El
+    cliente acepta hasta 28 bytes (ocho puestos): en el Beat Lounge los puestos 8..15 no tienen barrita."""
+    return b"\x02" + struct.pack("<HB", PING_SCALE_MS, 8) + b"".join(
+        struct.pack("<BH", s, min(int(pings.get(s, 0)), PING_SCALE_MS)) for s in range(8))
+
+
 class RoomSession:
     def __init__(self, catalog, mode=1, songs_path=None, character_name=b"Jugador", level=1, results=None, experience=1, room_name=b"Sala local", password=bytes(8), theme_id=0, bot_count=0, bot_profiles=None, account=1, beat_reward=None, score_config=None, beat_good=None, beat_cap=None):
         self.account = account
@@ -2395,9 +2413,9 @@ class RoomSession:
             # El propio estado y el de los bots; el de los demas humanos llega por su conexion.
             return [(160, bytes((0, s)) + body) for s in [slot, *sorted(self.bots)]]
         if identifier == 749 and len(body) == 3 and body[0] == 2:
-            # 0x00531943: selector, tick, cantidad y pares (slot, ping).
-            slots = sorted(self.occupied())
-            return [(750, b"\x02" + body[1:3] + bytes((len(slots),)) + b"".join(struct.pack("<BH", s, 0) for s in slots))]
+            if slot in self.humans:
+                self.humans[slot]["ping"] = struct.unpack_from("<H", body, 1)[0]
+            return [(750, room_ping_reply(body, {s: human.get("ping", 0) for s, human in self.humans.items()}))]
         if identifier == 56 and len(body) == 12:
             # Receptor 0x0054170d: dos bytes (grupo y slot) y los tres uint32 del original.
             return [(57, bytes((0, slot)) + body)]
