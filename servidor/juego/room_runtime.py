@@ -176,7 +176,8 @@ def room_ping_reply(body, pings):
     +0x11 y la escala en +0x13. 0x00549a2a dibuja k barras (1 roja .. 5 verdes) con la primera k tal que
     latencia >= escala - k * (escala // 5), o ninguna. Con escala 500: 5 barras por debajo de 100 ms, 4 hasta 199,
     3 hasta 299, 2 hasta 399 y 1 desde 400. Antes iba latencia 0 con la escala del pedido (104 en prod): no salia
-    ninguna barra. Mas de la escala lo trata aparte 0x00540601 (aviso de red al empezar): se corta en la escala."""
+    ninguna barra. Mas de la escala lo trata aparte 0x00540601 (aviso de red al empezar): se corta en la escala. El
+    cliente acepta hasta 28 bytes (ocho puestos): en el Beat Lounge los puestos 8..15 no tienen barrita."""
     return b"\x02" + struct.pack("<HB", PING_SCALE_MS, 8) + b"".join(
         struct.pack("<BH", s, min(int(pings.get(s, 0)), PING_SCALE_MS)) for s in range(8))
 
