@@ -29,6 +29,11 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
     animaciones `FacialAni/Ani/fa_<rostro>_*`, la textura `<rostro>_normal*` también en `Avatar/Texture/<género>/` y las
     emociones de `Ani/Emotion`. El 20-dic se copiaron a mano del donador (y las emociones, desde un rostro viejo del
     mismo cuerpo).
+- **Sin Cash escribe Basic en vez de Default** (`cliente/sin_cash.py`, `sin_descuento`): en el exe Basic = 0, Default = 1
+  y New = 2 (cargador 0x7fd2c6), y el parche deja en 0 la condición de la ropa, los accesorios y los conjuntos de Cash
+  con descuento. La pantalla de crear personaje toma las 3 «Basic» de SN más alto por parte (0x4f873b), así que ofrece
+  prendas como M_Luna llena o M_Kobe. Desde el 21-dic el servidor las acepta al crear (`creation_basic`); falta
+  cambiar el 0 por 1 en el parche y regenerar el launcher, para que la creación vuelva a ofrecer solo la ropa básica.
 - **Otros:**
   - XIGNCODE y GameGuard: 167 y 267;
   - aviso de objetos raros en el chat: 2081 → 2082 (depende de la caja aleatoria).
