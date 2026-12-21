@@ -3636,6 +3636,19 @@ class CreationAndShopTests(unittest.TestCase):
         self.assertEqual(creation_problem(name + struct.pack("<5I", 6, 7, 624, 199, 13), self.ITEMS), "ranuras_desordenadas")
         self.assertEqual(creation_problem(name + struct.pack("<5I", 1, 2, 3, 4, 5), self.ITEMS), "prenda_que_no_es_de_creacion")
 
+    def test_creation_takes_the_discounted_cash_clothes_sin_cash_shows_as_basic(self):
+        # Sin Cash deja en 0 (Basic) la condicion de las filas de Cash con Discount: la pantalla de crear las ofrece
+        # (M_Luna llena, M_Kobe...) y el servidor las rechazaba, asi que nadie podia crear su personaje.
+        from servidor.juego.avatar_inventory import creation_problem
+        items = dict(self.ITEMS)
+        items["1:12398"] = {"condition": "Discount", "currency": "Cash", "kind": 1, "part": "Head", "avatar_class": "Form_00_Female"}
+        items["1:12414"] = {"condition": "Discount2", "currency": "Cash", "kind": 1, "part": "Shoes", "avatar_class": "Form_00_Female"}
+        items["1:500"] = {"condition": "Discount", "currency": "GMoney", "kind": 1, "part": "Head", "avatar_class": "Form_00_Female"}
+        name = b"maucito".ljust(20, b"\0")
+        self.assertIsNone(creation_problem(name + struct.pack("<5I", 12398, 6, 624, 199, 12414), items))
+        # Las de Beat con descuento el parche no las toca: el cliente no las ofrece.
+        self.assertEqual(creation_problem(name + struct.pack("<5I", 500, 6, 624, 199, 13), items), "prenda_que_no_es_de_creacion")
+
     def test_creation_rejects_names_the_profile_panel_cannot_use(self):
         from servidor.juego.characters import CharacterStore
         store = CharacterStore(":memory:")

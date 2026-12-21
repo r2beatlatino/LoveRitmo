@@ -648,6 +648,31 @@ class MusicPorterRepairTests(unittest.TestCase):
         self.assertEqual(self.ctx["catalog"]["entries"], {})
 
 
+    def test_imported_songs_take_the_source_of_their_own_audio(self):
+        # El SoundSourceSN del donador (999, 500) numera SU tabla: el cliente busca esa fila (0x00405ea9) y toma su
+        # audio (0x00819799). Las dos dificultades del tema nuevo apuntan a la primera de ellas.
+        self.install([(100, "Tema", "Autor", 1, 120, "a01", 100)], {"a01.snb": "h"},
+                     catalog={"0:100": {"filename": "a01.snb", "header_hex": "", "key_hex": ""}}, files=["a01.snb"])
+        results = self.mp._apply_ogg_songs_to_overlay(self.ctx, [self.item(300, "Nuevo", "Gente", 1, 120, "n01", 999),
+                                                                 self.item(301, "Nuevo", "Gente", 2, 120, "n01", 500)])
+        ids = [r["id"] for r in results]
+        rows = {r[1]: r for r in self.mp.sylk_rows(self.musictable())[1:]}
+        self.assertEqual([rows[str(i)][7] for i in ids], [str(ids[0])] * 2)
+        self.assertEqual(rows["100"][7], "100")
+        self.assertEqual(self.mp.fix_sound_sources(self.musictable())[1], [])
+
+    def test_fix_sound_sources_points_each_song_to_its_own_audio(self):
+        text = self.sylk([self.HEADER, (1, "A", "x", 1, 120, "a", 9), (2, "A", "x", 2, 120, "a", 1),
+                          (3, "B", "y", 1, 120, "b", 1), (4, "C", "z", 1, 120, "c", 4)])
+        fixed, changes = self.mp.fix_sound_sources(text)
+        # 1 apunta a una fila que no existe (cerraba el juego) y 3 a otra cancion (sonaba con otra musica).
+        self.assertEqual(changes, [(1, 9, 1), (3, 1, 3)])
+        rows = {r[1]: r[7] for r in self.mp.sylk_rows(fixed)[1:]}
+        self.assertEqual(rows, {"1": "1", "2": "1", "3": "3", "4": "4"})
+        self.assertEqual(sum(a != b for a, b in zip(text.split("\r\n"), fixed.split("\r\n"))), 2)
+        self.assertEqual(self.mp.fix_sound_sources(fixed), (fixed, []))
+
+
 class BotBalanceTests(unittest.TestCase):
     """Equilibrio con bots en Capturar WOW (23) y Torneo de batalla (27)."""
 
@@ -826,6 +851,38 @@ class ClothingPorterTests(unittest.TestCase):
                 )
                 self.assertEqual(gap_res[0]["sn"], 12)
                 self.assertTrue(gap_res[0]["reassigned"])
+
+
+    def test_single_clothes_keep_the_donor_number(self):
+        # Ropa suelta (1): el cliente indexa SN -> fila con una lista que crece hasta el SN mas alto (R 0x007FCCD9),
+        # asi que se conserva el SN del donador. Control al reves: los conjuntos (9) siguen contiguos (500 -> 12, arriba).
+        from herramientas import clothing_porter as cp
+        hdr = ["iItemSN", "strItemName", "strFileName", "strDesc", "eGender", "ePart", "byClass", "bSellEnable",
+               "byCondition", "byPriceType", "strBuyDate", "iPrice_Day", "iPrice_Week", "iPrice_Month",
+               "iPrice_Indefinite", "iFixedPrice", "Heart", "byDay", "byMonth", "wYear", "ePart_eGender_ePart_Style",
+               "MD_Recommend", "bMovementItem", "CollectionRare", "BoneFilename", "AniFilename"]
+
+        def fila(sn, fn):
+            return {1: str(sn), 2: f"N_{fn}", 3: fn, 4: "D", 5: "Female", 6: "Head", 7: "Form_01_Female", 8: "Yes",
+                    9: "Default", 10: "Cash", 11: "ALL", 12: "100", 13: "200", 14: "400", 15: "1200", 16: "100",
+                    17: "No", 18: "1", 19: "1", 20: "2020", 21: "F_Head_Long", 22: "MD_Default", 23: "No", 24: "No",
+                    25: "", 26: ""}
+
+        with tempfile.TemporaryDirectory() as d:
+            dst = Path(d)
+            (dst / "MediaPath/PARAM").mkdir(parents=True)
+            (dst / "LoveRitmo.exe").write_bytes(b"exe")
+            lines = ["ID;PWXL;N;E", "B;Y2;X26;D0 0 1 25"]
+            lines.extend(cp.format_sylk_row(1, {i: h for i, h in enumerate(hdr, 1)}, 26, set()))
+            lines.extend(cp.format_sylk_row(2, fila(10, "FHeadUno"), 26, cp.CLOTHING_KINDS[1]["numeric_cols"]))
+            (dst / "MediaPath/PARAM/itemtable.slk.spak").write_text("\r\n".join(lines) + "\r\nE\r\n", encoding="utf-8")
+            with patch.object(cp, "decode_spak_table", lambda p, e, use_cache=True: (bytearray(), Path(p).read_text(encoding="utf-8"), "utf-8")), \
+                 patch.object(cp, "encode_spak_table", lambda pfx, txt, e, enc="utf-8": txt.encode("utf-8")):
+                res = cp._apply_items_to_target(dst, 1, [
+                    {"sn": 500, "file": "FHeadDos", "name": "N_FHeadDos", "avatar_class": "Form_01_Female", "row": fila(500, "FHeadDos"), "files": []},
+                    {"sn": 10, "file": "FHeadTres", "name": "N_FHeadTres", "avatar_class": "Form_01_Female", "row": fila(10, "FHeadTres"), "files": []},
+                ], lambda _rel: None)
+                self.assertEqual([(r["sn"], r["reassigned"]) for r in res], [(500, False), (501, True)])
 
 
 class ChartCreatorTests(unittest.TestCase):

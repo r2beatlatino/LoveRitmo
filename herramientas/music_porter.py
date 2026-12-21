@@ -772,14 +772,15 @@ def _apply_ogg_songs_to_overlay(
     existing_ids = {int(r[1]) for r in dst_rows[1:] if r.get(1, "").isdigit()}
     existing_sn = {int(r[7]) for r in dst_rows[1:] if r.get(7, "").isdigit()}
     file_owners: dict[str, set[tuple[str, str]]] = {}
-    # SN de cada audio ya instalado, por cancion y archivo: otra dificultad del mismo tema lo comparte.
+    # Fila ya instalada de cada audio, por cancion y archivo: otra dificultad del mismo tema la usa de SoundSourceSN.
+    # Es el ID de la fila (no su SoundSourceSN, que en tablas viejas puede apuntar a otra cancion).
     installed_sn: dict[tuple[tuple[str, str], str], int] = {}
     for r in dst_rows[1:]:
         fn = r.get(6, "").strip().casefold()
         if fn:
             file_owners.setdefault(fn, set()).add(owner_of(r))
-            if r.get(7, "").isdigit():
-                installed_sn.setdefault((owner_of(r), fn), int(r[7]))
+            if r.get(1, "").isdigit():
+                installed_sn.setdefault((owner_of(r), fn), int(r[1]))
     existing_title_rows: dict[tuple[str, str, str], dict[int, str]] = {
         (*owner_of(r), r.get(4, "").strip()): r
         for r in dst_rows[1:]
@@ -888,14 +889,17 @@ def _apply_ogg_songs_to_overlay(
                 renamed[rename_key] = base_fn
             row[6] = base_fn
 
-            # Todas las dificultades que comparten audio comparten SoundSourceSN.
+            # SoundSourceSN es el ID de una fila de musictable con el MISMO audio: el cliente busca esa fila
+            # (0x00405ea9) y toma su Filename (0x00819799). Una fila que no existe cierra el juego; una de otra
+            # cancion la hace sonar con otra musica. El SN del donador numera SU tabla, no la nuestra: no sirve.
+            # Todas las dificultades que comparten audio apuntan a la primera.
             audio_key = (song_owner, base_fn.casefold())
             if audio_key in sn_map:
                 sn = sn_map[audio_key]
             elif audio_key in installed_sn:
                 sn = installed_sn[audio_key]
-            elif sn in existing_sn:
-                sn = next_free()
+            else:
+                sn = sid
             sn_map[audio_key] = sn
             row[7] = str(sn)
             existing_sn.add(sn)
@@ -1015,6 +1019,72 @@ def _apply_ogg_songs_to_overlay(
     repaired_count = sum(1 for r in results if r["status"] == "repaired")
     log(f"Listo: {imported_count} importadas, {repaired_count} reparadas.")
     return results
+
+
+def fix_sound_sources(sylk_text: str) -> tuple[str, list[tuple[int, int, int]]]:
+    """Corrige SoundSourceSN (columna 7) en el texto de musictable: cada fila que apunta a un ID que no existe, o a
+    una fila con otro Filename, pasa a apuntar a la primera fila (menor ID) con su mismo Filename. El cliente busca la
+    fila del SoundSourceSN (0x00405ea9) y toma de ahi el audio (0x00819799). Devuelve (texto, [(id, antes, despues)]).
+    Solo cambia esas celdas: el resto del texto queda byte a byte."""
+    partes = re.split(r"(\r?\n)", sylk_text)
+    celdas: dict[tuple[int, int], tuple[int, str]] = {}
+    y = x = 0
+    for i in range(0, len(partes), 2):
+        tipo, _, resto = partes[i].partition(";")
+        if tipo not in ("C", "F"):
+            continue
+        valor = None
+        while resto:
+            if resto.startswith("K"):
+                valor = resto[1:]
+                break
+            campo, _, resto = resto.partition(";")
+            if campo[:1] == "Y" and campo[1:].isdigit():
+                y = int(campo[1:])
+            elif campo[:1] == "X" and campo[1:].isdigit():
+                x = int(campo[1:])
+        if tipo == "C" and valor is not None:
+            celdas[(y, x)] = (i, valor.strip('"'))
+    filas = {}
+    for (fy, fx), (_, valor) in celdas.items():
+        if fy >= 2:
+            filas.setdefault(fy, {})[fx] = valor
+    por_id = {int(f[1]): f for f in filas.values() if f.get(1, "").isdigit()}
+    primero: dict[str, int] = {}
+    for sid in sorted(por_id):
+        primero.setdefault(por_id[sid].get(6, "").casefold(), sid)
+    cambios = []
+    for fy, f in filas.items():
+        if not f.get(1, "").isdigit() or not f.get(7, "").isdigit():
+            continue
+        sid, sn, audio = int(f[1]), int(f[7]), f.get(6, "").casefold()
+        destino = por_id.get(sn)
+        if destino is not None and destino.get(6, "").casefold() == audio:
+            continue
+        nuevo = primero[audio]
+        i, _ = celdas[(fy, 7)]
+        partes[i] = re.sub(r"K.*$", f"K{nuevo}", partes[i])
+        cambios.append((sid, sn, nuevo))
+    return "".join(partes), sorted(cambios)
+
+
+def repair_sound_sources(server_root: Path, log=lambda msg: None) -> list[tuple[int, int, int]]:
+    """reparar-origen: corrige SoundSourceSN en la musictable del overlay (con copia antes) y en evidence/tables."""
+    ctx = load_server_context(server_root)
+    overlay: Path = ctx["overlay"]
+    path = overlay / "PARAM" / "musictable.slk.spak"
+    prefix, texto, encoding = decode_spak_table(path, ctx["target_exe"])
+    nuevo, cambios = fix_sound_sources(texto)
+    if not cambios:
+        log("SoundSourceSN: todas las filas apuntan a una con su mismo audio")
+        return []
+    tables_dir = ctx["server_root"] / "evidence" / "tables"
+    backup_files(ctx["server_root"], [path, tables_dir / "musictable.slk"], "reparar-origen", overlay)
+    write_atomic(path, encode_spak_table(prefix, nuevo, ctx["target_exe"], encoding))
+    if (tables_dir / "musictable.slk").is_file():
+        write_atomic(tables_dir / "musictable.slk", encode_table_text(nuevo, encoding, "musictable"))
+    log(f"SoundSourceSN corregido en {len(cambios)} filas")
+    return cambios
 
 
 def import_from_client(
@@ -1696,6 +1766,9 @@ def main() -> int:
     inst_p.add_argument("--server", type=Path, default=default_server_root())
     inst_p.add_argument("--catalogo", type=Path, help="otro catalogo; con uno plano (mode: plana) el audio va sin cifrar (documentacion/MUSICA_SIN_LLAVES.md)")
 
+    rep_p = subparsers.add_parser("reparar-origen", help="Corrige SoundSourceSN: cada cancion apunta a una fila con su mismo audio")
+    rep_p.add_argument("--server", type=Path, default=default_server_root())
+
     args = parser.parse_args()
     log_stderr = lambda msg: print(msg, file=sys.stderr)
     if args.command in (None, "gui"):
@@ -1718,6 +1791,12 @@ def main() -> int:
             catalog_path=args.catalogo,
         )
         print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+    if args.command == "reparar-origen":
+        if args.server is None:
+            raise ValueError("Indica --server con la ruta a LoveRitmo-Server")
+        cambios = repair_sound_sources(args.server, log=log_stderr)
+        print(json.dumps([{"id": a, "antes": b, "despues": c} for a, b, c in cambios], indent=2))
         return 0
     if args.command == "import-pack":
         if args.server is None:

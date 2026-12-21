@@ -30,11 +30,27 @@ contra su sha256 antes de usarlo; si no coincide, no se usa.
 | `libvorbis-1.0.1/c1_44100_q40` | 1.0.1 (*vendor* `Xiph.Org libVorbis I 20030909`) | 1 · 44 100 Hz · 0,40 | `c1_44100_q40.id.bin` | 30 | `5e483f420175964261d842f280742f73ef62737072036a77e60b5571157add9e` | `tutorial_mission.snb` |
 | | | | `c1_44100_q40.cm.bin` | 45 | `86e64b1ec6c8bc2ceeedf0ce6881930e5936fc9052a837a8f3e2b001f449f830` | |
 | | | | `c1_44100_q40.setup.bin` | 3466 | `19dd62861dc39bd0a9f47b10f3fdd849056030fc033c997d3d571c312eeb933c` | |
+| `libvorbis-1.3.1/c2_44100_q80` | 1.3.1 (*vendor* `Xiph.Org libVorbis I 20100325 (Everywhere)`) | 2 · 44 100 Hz · 0,80 | `c2_44100_q80.id.bin` | 30 | `338ed8447f13a5512314a2d5f50f586abd5b3ff3dba6759068cc0c4d91c81962` | `lsg1003.snb` |
+| | | | `c2_44100_q80.cm.bin` | 58 | `d80cf159e4261e3df7ffbf12725c8448addecbc6f26e92a3b6d0e2454c5a9f87` | |
+| | | | `c2_44100_q80.setup.bin` | 3861 | `f165d6a6da436dba161b5ca0c6b9486dfb8dd802535daf28820a4159ab9d55f5` | |
+| `libvorbis-1.3.1/c2_44100_q60` | 1.3.1 (*vendor* `Xiph.Org libVorbis I 20100325 (Everywhere)`) | 2 · 44 100 Hz · 0,60 | `c2_44100_q60.id.bin` | 30 | `ae00316304139ef3ae76fb89f7ca91400dcc6373522daea9248a60c2a82597bd` | `lsg1008.snb` |
+| | | | `c2_44100_q60.cm.bin` | 58 | `d80cf159e4261e3df7ffbf12725c8448addecbc6f26e92a3b6d0e2454c5a9f87` | |
+| | | | `c2_44100_q60.setup.bin` | 3683 | `ef4463480c76349fb34e0496fad48ff3bda1f392503bcdec4b2c38ad242ac53e` | |
+| `libvorbis-1.3.1/c2_44100_q70` | 1.3.1 (*vendor* `Xiph.Org libVorbis I 20100325 (Everywhere)`) | 2 · 44 100 Hz · 0,70 | `c2_44100_q70.id.bin` | 30 | `8f34df76ae98bec22598f941b746a4cf2c3c143fc2fb96047d5335df4ee31974` | `lsg1050.snb` |
+| | | | `c2_44100_q70.cm.bin` | 58 | `d80cf159e4261e3df7ffbf12725c8448addecbc6f26e92a3b6d0e2454c5a9f87` | |
+| | | | `c2_44100_q70.setup.bin` | 3683 | `b008a4e42868daeb357e17a73e00bb11f98161ae009ef3abda2b02566090a901` | |
 
 - La libvorbis **1.0** da exactamente el mismo *setup* y la misma identificación; sólo cambia el *vendor* del
   comentario (`20020717`). Del 1.1.0 en adelante el *setup* es otro.
 - Su *setup* termina exactamente en los 2649 bytes que `tutorial_mission.snb` deja en claro. Con estos tres
   paquetes, `music_porter.rebuild_ogg` arma un Ogg que FFmpeg decodifica entero: 19,195 s, mono, 44,1 kHz.
+
+- Los tres de **libvorbis 1.3.1** (20-dic-2026) son de canciones de un cliente donador que traían el comienzo
+  cifrado: «Everlasting» (`lsg1003`), «Kitty Who» (`lsg1008`) y «Smile» (`lsg1050`). Se generaron con
+  `setup_dump2` (escribe las tres cabeceras) compilado contra la 1.3.1. Varias calidades dan el mismo *setup*; la
+  frecuencia se eligió con la proporción audio/`Second` de una canción que ya sonaba bien (1,09 en las cuatro).
+  `lsg1050` decodifica entero, pero FFmpeg avisa de marcas de tiempo no monótonas del propio archivo y la
+  validación estricta lo rechaza (pendiente en [PENDIENTES.md](../../documentacion/PENDIENTES.md)).
 
 ## Cómo se generaron (y cómo regenerarlos)
 

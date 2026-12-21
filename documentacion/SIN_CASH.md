@@ -56,6 +56,10 @@ en la fila y en la copia que el cargador ya hizo en el objeto (+0x18; +0x9a en g
 Cash: sin esto se leía «600 → 1200». Son casi todos los objetos de Cash (9655 de ropa, 2273 accesorios, 752 conjuntos y
 56 generales). Las demás condiciones (New, Hot, Time, VIP…) no cambian.
 
+> **Ojo (21-dic-2026):** en el exe el 0 no es `Default` sino `Basic` (cargador 0x7fd2c6: Basic = 0, Default = 1,
+> New = 2). Con el 0, la pantalla de crear personaje ofrece esa ropa como básica. El servidor la acepta al crear
+> (`avatar_inventory.creation_basic`); el cambio a 1 en el parche está en [PENDIENTES.md](PENDIENTES.md).
+
 En los **generales** pasa a `New` (2) y no a `Default`: la pestaña VIP › «Sala de espera» solo lista las salas con
 `Discount` o `New`, y con `Default` desaparecían las 21 salas en venta (visto en el juego el 2026-12-17; quedaba solo
 «Festival de Navidad», que ya viene `New`). Con `New` se ven todas, con un precio y la cinta «Nuevo».

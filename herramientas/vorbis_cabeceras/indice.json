@@ -25,6 +25,81 @@
       "usada_por": [
         "tutorial_mission.snb"
       ]
+    },
+    {
+      "nombre": "libvorbis-1.3.1/c2_44100_q80",
+      "libvorbis": "1.3.1",
+      "canales": 2,
+      "frecuencia": 44100,
+      "calidad": 0.8,
+      "identificacion": {
+        "archivo": "libvorbis-1.3.1/c2_44100_q80.id.bin",
+        "bytes": 30,
+        "sha256": "338ed8447f13a5512314a2d5f50f586abd5b3ff3dba6759068cc0c4d91c81962"
+      },
+      "comentario": {
+        "archivo": "libvorbis-1.3.1/c2_44100_q80.cm.bin",
+        "bytes": 58,
+        "sha256": "d80cf159e4261e3df7ffbf12725c8448addecbc6f26e92a3b6d0e2454c5a9f87"
+      },
+      "setup": {
+        "archivo": "libvorbis-1.3.1/c2_44100_q80.setup.bin",
+        "bytes": 3861,
+        "sha256": "f165d6a6da436dba161b5ca0c6b9486dfb8dd802535daf28820a4159ab9d55f5"
+      },
+      "usada_por": [
+        "lsg1003.snb"
+      ]
+    },
+    {
+      "nombre": "libvorbis-1.3.1/c2_44100_q60",
+      "libvorbis": "1.3.1",
+      "canales": 2,
+      "frecuencia": 44100,
+      "calidad": 0.6,
+      "identificacion": {
+        "archivo": "libvorbis-1.3.1/c2_44100_q60.id.bin",
+        "bytes": 30,
+        "sha256": "ae00316304139ef3ae76fb89f7ca91400dcc6373522daea9248a60c2a82597bd"
+      },
+      "comentario": {
+        "archivo": "libvorbis-1.3.1/c2_44100_q60.cm.bin",
+        "bytes": 58,
+        "sha256": "d80cf159e4261e3df7ffbf12725c8448addecbc6f26e92a3b6d0e2454c5a9f87"
+      },
+      "setup": {
+        "archivo": "libvorbis-1.3.1/c2_44100_q60.setup.bin",
+        "bytes": 3683,
+        "sha256": "ef4463480c76349fb34e0496fad48ff3bda1f392503bcdec4b2c38ad242ac53e"
+      },
+      "usada_por": [
+        "lsg1008.snb"
+      ]
+    },
+    {
+      "nombre": "libvorbis-1.3.1/c2_44100_q70",
+      "libvorbis": "1.3.1",
+      "canales": 2,
+      "frecuencia": 44100,
+      "calidad": 0.7,
+      "identificacion": {
+        "archivo": "libvorbis-1.3.1/c2_44100_q70.id.bin",
+        "bytes": 30,
+        "sha256": "8f34df76ae98bec22598f941b746a4cf2c3c143fc2fb96047d5335df4ee31974"
+      },
+      "comentario": {
+        "archivo": "libvorbis-1.3.1/c2_44100_q70.cm.bin",
+        "bytes": 58,
+        "sha256": "d80cf159e4261e3df7ffbf12725c8448addecbc6f26e92a3b6d0e2454c5a9f87"
+      },
+      "setup": {
+        "archivo": "libvorbis-1.3.1/c2_44100_q70.setup.bin",
+        "bytes": 3683,
+        "sha256": "b008a4e42868daeb357e17a73e00bb11f98161ae009ef3abda2b02566090a901"
+      },
+      "usada_por": [
+        "lsg1050.snb"
+      ]
     }
   ]
 }

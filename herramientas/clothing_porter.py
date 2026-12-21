@@ -1011,11 +1011,14 @@ def _apply_items_to_target(
             results.append({"sn": same_file["sn"], "orig_sn": orig_sn, "name": name, "status": "already_installed"})
             continue
 
-        # El ejecutable de LoveRitmo indexa un arreglo de tamano `row_count` directamente por iItemSN:
-        # cualquier salto de SN >= row_count corrompe memoria al iniciar el juego. Por eso asignamos SN contiguo.
+        # Ropa suelta (1): se conserva el SN del paquete (el del cliente donador). El cliente arma un indice SN -> fila
+        # que crece hasta el SN mas alto (R 0x007FCCD9: si el SN no entra, agranda a SN+1), asi que los huecos no rompen
+        # nada; renumerar en cambio desordena la ropa respecto del donador (20-dic-2026: 21 387 de 22 002 prendas).
+        # Conjuntos (9) y accesorios (7) siguen contiguos: los accesorios se leen por [SN-1] (R 0x5f27d2) y los
+        # conjuntos no estan verificados.
         new_sn = orig_sn
         collision = orig_sn in existing_sns
-        gap = orig_sn != next_free_sn
+        gap = orig_sn != next_free_sn and kind != 1
         if collision or (reassign_collisions and gap):
             if collision and not reassign_collisions:
                 log(f"Omitido por colision SN {orig_sn}: {name}")
