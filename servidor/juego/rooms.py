@@ -154,6 +154,10 @@ class Seat:
     previewing: bool = False
     # PRESENT en la sala de espera, PLAYING desde el 44 y LEAVING desde que cierra los resultados (84).
     away: int = 0
+    # Quien estaba en cada puesto (grupo, puesto) y el dueño cuando se fue a jugar: lo que su cliente tiene montado.
+    # Lo que cambie mientras juega (34, 35, 86) no le queda; al volver se le manda la diferencia (Room.settle).
+    known: dict | None = None
+    known_master: tuple | None = None
 
     def wear(self, store):
         """Lleva puesto lo que hay guardado: la misma ropa que ven el inventario, el 14 y el 34."""
@@ -414,16 +418,51 @@ class Room:
         if seat.away == PRESENT or self.session.started or self.seat_of(seat.account) is not seat:
             return
         seat.away = PRESENT
-        packets = [self.ready_packet(other) for _slot, other in sorted(self.seats.items()) if other.ready and other is not seat]
+        packets, fresh = self.catch_up(seat)
+        # Quien llega en un 34 ya trae su marca de listo (byte 8): un 41 encima la invertiria.
+        packets += [self.ready_packet(other) for _slot, other in sorted(self.seats.items())
+                    if other.ready and other is not seat and other.account not in fresh]
         packets += self.session.bot_ready_packets()
-        packets += [packet for account, packet in self.looks.items() if account != seat.account]
+        packets += [packet for account, packet in self.looks.items() if account != seat.account and account not in fresh]
         await self.deliver([seat], packets)
+
+    def roster(self):
+        return {(other.group, other.slot): other.account for other in self.members()}
+
+    def catch_up(self, seat):
+        """35/88 de quien se fue y 34 de quien entro mientras el jugador estaba en la partida o en los resultados.
+
+        Esos paquetes le llegan, pero su cliente no los guarda: al volver vuelve a montar la sala de espera con los
+        puestos que tenia. Un 41 de un puesto que no conoce lo cierra, porque el receptor no comprueba nulo
+        (0x00537fee, ACCESS_VIOLATION en prod el 2026-12-21: alguien entro a la sala durante los resultados y estaba
+        listo). Devuelve (paquetes, cuentas que llegan en un 34)."""
+        known, known_master = seat.known, seat.known_master
+        seat.known = seat.known_master = None
+        if known is None:
+            return [], set()
+        now = self.roster()
+        packets, fresh = [], set()
+        for (group, slot), account in sorted(known.items()):
+            if account != seat.account and now.get((group, slot)) != account:
+                packets.append((SC_BROADCAST_LEAVE_ROOM, bytes((slot, group))))
+                if (group, slot) not in now:
+                    closed = self.closed_watchers if group == 1 else self.closed
+                    packets.append((SC_BROADCAST_SLOT, bytes((slot, group, SLOT_CLOSED if slot in closed else SLOT_OPEN))))
+        for other in sorted(self.members(), key=lambda s: (s.group, s.slot)):
+            if other is not seat and known.get((other.group, other.slot)) != other.account:
+                packets += self.player_packets(other)
+                fresh.add(other.account)
+        if self.master_seat() is not None and known_master != (self.master_group, self.master):
+            packets.append(self.master_packet())
+        return packets, fresh
 
     def begin(self):
         """Empezo la partida: para la siguiente hay que volver a confirmar."""
         self.looks.clear()
+        roster, master = self.roster(), (self.master_group, self.master)
         for seat in self.members():
             seat.ready, seat.in_shop, seat.away = False, False, PLAYING
+            seat.known, seat.known_master = dict(roster), master
 
     def _apply_title_award(self, packets):
         """En Titulo arriba (14), guarda el titulo en BD y envia 34 antes del 187 sub 4."""
