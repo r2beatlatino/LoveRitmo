@@ -464,6 +464,42 @@ class ReadyTests(RoomCase):
             packets = await base.drain_until(alice, lambda packets: any(p[0] == 41 for p in packets))
             self.assertEqual([p for p in packets if p[0] == 41], [(41, struct.pack("<BBI", 1, 1, self.bob))])
 
+    async def test_who_joined_during_the_results_comes_again_with_the_mark(self):
+        # Prod, 2026-12-21: alguien entro a la sala mientras los demas estaban en los resultados y se puso listo. Su 34
+        # llega a quien sigue en los resultados, pero ese cliente no lo guarda, y el 41 de un puesto que no conoce lo
+        # cerraba (0x00537fee, ACCESS_VIOLATION).
+        alice, bob = await self.people(2)
+        await self.everyone_ready()
+        await self.play(results=False)
+        await self.newcomer()
+        carla = self.clients[-1]
+        await self.ready(carla)
+        await base.drain(alice)
+        await base.drain(bob)
+        await alice.send(84, b"")
+        await base.drain(alice)
+        await alice.send(87, bytes((7, 0, 3)))   # ya esta en la sala de espera
+        packets = await base.drain(alice)
+        seat = next(s for s in self.room.members() if s.name.startswith(b"Carla"))
+        joins = [body for identifier, body in packets if identifier == 34]
+        self.assertEqual([(struct.unpack_from("<I", body)[0], body[4], body[8]) for body in joins], [(seat.account, seat.slot, 1)])
+        # La marca ya va en el 34: un 41 la invertiria.
+        self.assertNotIn((41, struct.pack("<BBI", 1, seat.slot, seat.account)), packets)
+        self.assertLess([p[0] for p in packets].index(34), [p[0] for p in packets].index(88))
+
+    async def test_who_left_during_the_results_is_gone_when_back(self):
+        alice, _bob, carla = await self.people(3)
+        await self.everyone_ready()
+        await self.play(results=False)
+        carla.close()
+        await base.drain_until(alice, lambda packets: any(p[0] == 35 for p in packets))
+        await alice.send(84, b"")
+        await base.drain(alice)
+        await alice.send(87, bytes((7, 0, 3)))
+        packets = await base.drain(alice)
+        self.assertIn((35, bytes((2, 0))), packets)
+        self.assertNotIn(34, [identifier for identifier, _ in packets])
+
     async def test_disconnect_in_the_middle_of_a_match(self):
         alice, bob, carla = await self.people(3)
         await self.everyone_ready()
