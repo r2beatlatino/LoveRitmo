@@ -17,11 +17,18 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
 ## 2. Falta programar
 
 - **Caja de la suerte:** falta el premio de objeto (ITEM_GET), que depende de la caja aleatoria.
-- **Música:** el tutorial ya se recupera solo en los dos modos, con el donador fabricado y versionado (`herramientas/vorbis_cabeceras/`). La publicación sin llaves está preparada y sin ejecutar ([MUSICA.md](MUSICA.md), «Publicar música sin llaves (paso a paso)»). Falta:
-  - **decidir** cuándo publicarla (prueba primero, después prod);
-  - en el **launcher** (otro repositorio): leer `"musica"` de la lista firmada y, con `"plana"`, aplicar los 10 sitios de `cliente/musica_plana.py`;
-  - en **`loveritmo_lista.sh`** (repositorio del Coordinador): el campo `"musica"` (`LOVERITMO_MUSICA`) y la comprobación de que los `.snb` coinciden con él;
-  - probar en vivo la lista de [MUSICA_SIN_LLAVES.md](MUSICA_SIN_LLAVES.md) (lobby, sala, partida, Batalla Fam).
+- **Música:** publicada sin llaves en prueba y prod (20-dic-2026: launcher 3.0.55+, lista con `"musica": "plana"`). Falta:
+  - **«Smile» (`lsg1050`)** del cliente donador: se rearma con su cabecera de libvorbis 1.3.1 (`herramientas/vorbis_cabeceras/`)
+    y decodifica entera, pero el archivo trae marcas de tiempo no monótonas y la validación de FFmpeg la rechaza. Hay
+    que reescribir el granule de esas páginas (o aceptar ese aviso) e importarla con `music_porter import-client`.
+- **Rostros nuevos del cliente donador:**
+  - **la cara sale en blanco** al pasar de un rostro nuevo a la cara básica (`MFace1`) en el mismo cuerpo (preview de
+    la tienda e inventario). Con los rostros viejos no pasa; al cambiar de cuerpo se arregla. No es de archivos (están
+    las texturas, las tablas faciales y las emociones): hay que mirar en el exe qué hace el cambio de cara;
+  - `clothing_porter` no trae las piezas faciales de un rostro: tablas `PARAM/FacialAniTable/*_<rostro>*`,
+    animaciones `FacialAni/Ani/fa_<rostro>_*`, la textura `<rostro>_normal*` también en `Avatar/Texture/<género>/` y las
+    emociones de `Ani/Emotion`. El 20-dic se copiaron a mano del donador (y las emociones, desde un rostro viejo del
+    mismo cuerpo).
 - **Otros:**
   - XIGNCODE y GameGuard: 167 y 267;
   - aviso de objetos raros en el chat: 2081 → 2082 (depende de la caja aleatoria).
