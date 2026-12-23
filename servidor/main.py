@@ -1248,6 +1248,7 @@ class LabServer:
         prime, generator = 2147483647, 5
         exchange_sent = False
         logged_in = False
+        client_id = None   # el numero que el cliente cree suyo (primer entero del paquete 5, 0x005d5ce3)
         # El modo local usa siempre la cuenta 1; el publico la fija el login o la sesion.
         account = None if self.public else LOCAL_ACCOUNT
         in_room = False
@@ -1521,6 +1522,8 @@ class LabServer:
                             break
                         await self.replace_online(account, writer, event)
                     logged_in = True
+                    if is_game_login(body):
+                        client_id = struct.unpack_from("<I", body)[0]
                     # SC_GAMELOGIN: [1 ok][genero 0 chico / 1 chica][?] (0x5d5b51). El genero decide el
                     # personaje que ofrece la pantalla de crear; si ya hay personaje, manda el suyo.
                     await send(6, bytes((1, self.account_gender(account), 0)))
@@ -1718,7 +1721,7 @@ class LabServer:
                         await send(CS_REQ_HANDGRIP + 1, bytes(body))
                 elif identifier == garden.CS_REQ_FLOWERGARDEN and logged_in and body:
                     # El jardin de flores (y su tienda) se bloquea hasta recibir cualquier 2035 (0x005d566a).
-                    for packet in self.gardens.request(account, body):
+                    for packet in self.gardens.request(account, body, client_id):
                         await send(*packet)
                     if self.gardens.ultimo_error is not None:
                         # Se queda en blanco sin decir por que: que al menos quede en el registro.

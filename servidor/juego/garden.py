@@ -166,20 +166,24 @@ class GardenStore:
                 struct.pack_into("<4H4H", record, 44, *split_time(pot["grow_end"] - now), *split_time(pot["spoil_end"] - now))
         return bytes(record)
 
-    def open(self, owner):
-        """2035 sub 1: u32 dueño | u8 nivel | u32 exp | u32 SN piel | u8 ayudas | u8 n | n x maceta de 60 B.
+    def open(self, owner, shown=None):
+        """`shown`: numero de dueño que se le escribe al cliente (por defecto, la cuenta).
+        2035 sub 1: u32 dueño | u8 nivel | u32 exp | u32 SN piel | u8 ayudas | u8 n | n x maceta de 60 B.
         Siempre las 56: el cliente lee los huecos abiertos sin comprobar cuantos llegaron (0x006768c5)."""
         garden, pots, now = self.garden(owner), self.pots(owner), clock()
         skin = self.items(owner).get(garden["skin_uid"], BASIC_SKIN)
         # d = GARDEN_HELPER_COUNT: aqui las ayudas que le quedan hoy al dueño (I).
-        header = struct.pack("<BBIBIIBB", 1, 1, owner, min(garden["level"], 255), garden["exp"], skin, garden["helps_left"], POTS)
+        header = struct.pack("<BBIBIIBB", 1, 1, owner if shown is None else shown, min(garden["level"], 255), garden["exp"], skin, garden["helps_left"], POTS)
         return header + b"".join(self.pot_record(i, pots.get(i), now) for i in range(POTS))
 
-    def request(self, account, body):
-        """2034 -> lista de (id, cuerpo) para quien lo pidio. Lo no valido o sin hacer libera el candado."""
+    def request(self, account, body, client_id=None):
+        """2034 -> lista de (id, cuerpo) para quien lo pidio. Lo no valido o sin hacer libera el candado.
+
+        `client_id`: el numero que el cliente cree suyo ([0xd5c6c0]). Con el login directo lo lee del SN de
+        NetSetup.ini (1 para todos) y no de la cuenta: con el pide su propio jardin."""
         self.ultimo_error = None
         try:
-            return self._request(account, body)
+            return self._request(account, body, client_id)
         except (ValueError, struct.error, KeyError) as error:
             self.pushes = []
             # El candado se suelta igual, pero el jardin se queda en blanco: sin esto no queda rastro de
@@ -189,14 +193,16 @@ class GardenStore:
                                  "traza": traceback.format_exc()}
             return [(SC_ANS_FLOWERGARDEN, RELEASE)]
 
-    def _request(self, account, body):
+    def _request(self, account, body, client_id=None):
         sub = body[0]
         if sub == 1 and len(body) == 5:
-            owner, = struct.unpack_from("<I", body, 1)
+            asked, = struct.unpack_from("<I", body, 1)
+            owner = account if asked == client_id else asked
             if owner != account and self.characters.get(owner) is None:
-                return [(SC_ANS_FLOWERGARDEN, RELEASE)]
+                raise ValueError(f"jardin de una cuenta sin personaje: {asked}")
             self.opened[account] = owner
-            return [(SC_ANS_FLOWERGARDEN, self.open(owner))]
+            # Se devuelve el numero pedido: el cliente solo lo toma por su jardin si es el que cree suyo (0x00854115).
+            return [(SC_ANS_FLOWERGARDEN, self.open(owner, asked))]
         if sub == 8 and len(body) == 7:
             flag, owner, index = struct.unpack_from("<BIB", body, 1)
             if self.opened.get(account, account) == account:

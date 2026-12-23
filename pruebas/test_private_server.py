@@ -1755,6 +1755,36 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    async def test_flower_garden_own_with_the_netsetup_number(self):
+        # Con el login directo el cliente cree que su numero es el SN de NetSetup.ini (1 para todos) y pide su jardin
+        # con el. Antes salia vacio: el dueño 1 no existe (visto en prueba y en prod el 2026-12-23).
+        own_number = 1000001
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        await alice.send(2034, struct.pack("<BI", 1, own_number))
+        self.assertEqual(await drain(alice), [(2035, b"\x00")])   # sin el paquete 5 real no hay con que saberlo
+        bob.close()
+        alice.close()
+        await asyncio.sleep(0)
+        alice = FakeClient(self.server)
+        client, _ = await self.login_as("alice", "secret1")
+        client.close()
+        await alice.connect(self.ports[1])
+        await alice.send(5, struct.pack("<7I", own_number, 0, 0, 0, 0, 0, 0) + b"192.168.0.2".ljust(20, b"\0"))
+        self.assertEqual((await alice.receive())[0], 6)
+        await drain(alice)
+        await alice.send(2034, struct.pack("<BI", 1, own_number))
+        (identifier, body), = await drain(alice)
+        # Va con el numero que el cliente cree suyo: con otro lo guardaria como jardin visitado.
+        self.assertEqual((identifier, struct.unpack_from("<BBI", body)), (2035, (1, 1, own_number)))
+        self.assertEqual(len(body), 17 + 56 * 60)
+        self.assertEqual(self.server.gardens.opened[self.alice], self.alice)
+        # El de otra persona sigue siendo el suyo.
+        await alice.send(2034, struct.pack("<BI", 1, self.bob))
+        self.assertEqual(struct.unpack_from("<BBI", (await drain(alice))[0][1]), (1, 1, self.bob))
+        self.assertEqual(self.server.gardens.opened[self.alice], self.bob)
+        alice.close()
+
     async def test_flower_garden_failure_is_logged(self):
         # Una peticion que revienta solo suelta el candado: el jardin se queda en blanco. Sin registro no hay
         # forma de saber por que, y los datos que lo provocan solo salen en un servidor de verdad.
