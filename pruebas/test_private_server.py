@@ -1755,6 +1755,31 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    async def test_flower_garden_failure_is_logged(self):
+        # Una peticion que revienta solo suelta el candado: el jardin se queda en blanco. Sin registro no hay
+        # forma de saber por que, y los datos que lo provocan solo salen en un servidor de verdad.
+        alice = await self.enter("alice", "secret1", "Alicia")
+        eventos = []
+        anterior = self.server.event
+        self.server.event = lambda kind, **fields: eventos.append({"event": kind, **fields})
+        self.addCleanup(setattr, self.server, "event", anterior)
+
+        async def ask(payload):
+            await alice.send(2034, payload)
+            return await drain(alice)
+
+        # Hueco 4 con nivel 1: solo hay 4 huecos (0 a 3), asi que _request levanta ValueError.
+        self.assertEqual(await ask(struct.pack("<BBI", 2, 4, 123456)), [(2035, b"\x00")])
+        fallos = [e for e in eventos if e.get("event") == "flower_garden_failed"]
+        self.assertEqual(len(fallos), 1)
+        self.assertEqual((fallos[0]["sub"], fallos[0]["cuenta"]), (2, self.alice))
+        self.assertIn("ValueError", fallos[0]["detalle"])
+        self.assertIn("garden.py", fallos[0]["traza"])
+        # Y una peticion buena no deja rastro de error.
+        eventos.clear()
+        await ask(struct.pack("<BI", 1, self.alice))
+        self.assertEqual([e for e in eventos if e.get("event") == "flower_garden_failed"], [])
+
     async def test_ladder_of_destiny(self):
         # Escalera del destino (21): casillas al cargar, peldaños con WOW y resultado una vez por cliente.
         alice, bob = await self.started_room(21, 2)

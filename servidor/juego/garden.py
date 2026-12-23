@@ -13,6 +13,7 @@ import json
 import random
 import struct
 import time
+import traceback
 from datetime import datetime
 from pathlib import Path
 
@@ -82,6 +83,8 @@ class GardenStore:
         self.opened = {}
         # Paquetes para otros jugadores conectados: (cuenta, id, cuerpo). Los envia main.py.
         self.pushes = []
+        # Por que fallo la ultima peticion, para que main.py lo registre. None = la ultima salio bien.
+        self.ultimo_error = None
 
     # --- estado -----------------------------------------------------------------------------------
     def garden(self, account):
@@ -174,10 +177,16 @@ class GardenStore:
 
     def request(self, account, body):
         """2034 -> lista de (id, cuerpo) para quien lo pidio. Lo no valido o sin hacer libera el candado."""
+        self.ultimo_error = None
         try:
             return self._request(account, body)
-        except (ValueError, struct.error, KeyError):
+        except (ValueError, struct.error, KeyError) as error:
             self.pushes = []
+            # El candado se suelta igual, pero el jardin se queda en blanco: sin esto no queda rastro de
+            # por que, y los datos que lo provocan solo aparecen en un servidor de verdad.
+            self.ultimo_error = {"sub": body[0] if body else None, "cuenta": account,
+                                 "detalle": f"{type(error).__name__}: {error}",
+                                 "traza": traceback.format_exc()}
             return [(SC_ANS_FLOWERGARDEN, RELEASE)]
 
     def _request(self, account, body):
