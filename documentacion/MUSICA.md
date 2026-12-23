@@ -57,6 +57,60 @@ agente), empezá acá. El detalle técnico está en los documentos enlazados.
 4. Comprobar: `cliente/check_sound_hashes.py <media_root>` y probar en el juego (lobby, vista previa en sala, partida,
    contador de duración).
 
+## Canciones que suenan lentas (frecuencia mal declarada)
+
+**Síntoma:** la canción suena más lenta, dura un 8,8 % de más y se despega del chart. FFmpeg la decodifica sin errores.
+
+**Causa:** el donador se elige por el final del *setup*, y libvorbis genera el mismo *setup* para 44100 y 48000 Hz a
+igual calidad. Una canción de 48000 Hz puede quedar con un paquete de identificación que dice 44100 y sonar al
+91,875 %. Al importar, reconstruir o empaquetar, `music_porter.py` ahora **avisa** en el registro (`AVISO …`) cuando
+la duración no coincide con la columna `Second`; no rechaza nada. La preparación inicial
+(`cliente/prepare_audio_overlay.py`) todavía no avisa: para lo que ella reconstruye, pasar la revisión de abajo.
+
+**Revisar (en seco, no modifica nada del juego):**
+
+```
+.venv\Scripts\python.exe herramientas\arreglar_frecuencia.py --informe informe_frecuencia.json
+```
+
+Otras opciones: `--id 2062` (se puede repetir), `--catalogo data/music-catalog.plana.json`, `--media <MediaPath>`,
+`--exe <LoveRitmo.exe>`, `--servidor <carpeta>`, `--ffmpeg <ffmpeg.exe>`. Para revisar lo del servidor hay que usar
+**su** catálogo y **sus** archivos: la copia local puede no ser la misma. El informe conviene guardarlo fuera del
+repositorio (o borrarlo): `audit_release.py` rechaza archivos que no estén en la lista.
+
+Cada canción queda como:
+
+| Estado | Significa |
+|---|---|
+| `RALENTIZADA` | Declara 44100 y coinciden las dos señales: dura 1,088 veces `Second` (±2,5 %) y suena a 0,919 del `BPM` (±2 %) |
+| `BIEN` | La duración coincide con `Second` (±2,5 %) y el tempo no dice lo contrario |
+| `DUDOSO` | Solo una señal lo indica, o dos dificultades del mismo audio no coinciden. **No se toca** |
+| `NO SE SABE` | La duración no explica nada, otra frecuencia, o no se pudo leer |
+
+El tempo se estima del propio audio: en canciones sin un pulso claro queda sin medir y el resultado no pasa de
+`DUDOSO`. Antes de aplicar, conviene mirar el informe y escuchar alguna.
+
+**Cliente suelto (el juego instalado, sin catálogo):**
+
+```
+.venv\Scripts\python.exe herramientas\arreglar_frecuencia.py --informe informe_frecuencia.json --cliente <carpeta del juego>
+```
+
+Lee la lista de `MediaPath\PARAM\musictable.slk.spak` con el exe de esa carpeta y trata cada `.snb` como Ogg plano; si
+alguno está cifrado queda `NO SE SABE` («hace falta catálogo»). `--id` es el ID de esa musictable. Vale también
+con `--aplicar` (la copia queda en `backups\frecuencia\` del repositorio); después hay que regenerar SoundHashTable.
+
+**Aplicar:** el mismo comando con `--aplicar`. Antes copia en `backups\frecuencia\<fecha>\` lo que va a cambiar;
+después comprueba que decodifique y que la razón quede en ~1,0. Solo cambian la frecuencia y el CRC de la primera
+página, nunca el audio.
+
+- **Modo cifrado:** se corrige `header_hex` en el catálogo; el `.snb` y SoundHashTable no cambian. Hay que llevar el
+  catálogo al servidor y reiniciarlo.
+- **Modo plano:** cambian los `.snb` (y su `md5` en el catálogo). La herramienta **no** regenera SoundHashTable: hay
+  que regenerarla y publicar una versión nueva (ver «Publicar música sin llaves»). El informe trae el `md5` nuevo de
+  cada archivo.
+- Volver atrás: copiar de vuelta los archivos de la carpeta de respaldo.
+
 ## Recuperar una canción sin donador
 
 Si `prepare_audio_overlay` o el importador dicen «no hay cabecera donadora compatible», el *setup* de esa canción no
