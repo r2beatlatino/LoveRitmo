@@ -1106,6 +1106,23 @@ def _apply_items_to_target(
     return results
 
 
+def sns_que_faltan(target_root: Path, source_root: Path, kind: int, *, source_exe: Path | None = None) -> list[int]:
+    """Los SN que el cliente de origen tiene y la tabla del servidor no.
+
+    El overlay se queda atras cuando se reparte un cliente con ropa que nunca se instalo aca. La tienda la dibuja el
+    cliente con sus propias tablas, asi que esas prendas se ven igual, pero al comprarlas shop.check las rechaza con
+    'tipo_o_item_desconocido': no estan en data/shop-items.json (servidor/juego/shop.py). Devuelve la lista ordenada,
+    vacia si no falta ninguna."""
+    src_root = Path(source_root).resolve(strict=True)
+    src_exe = find_source_executable(src_root, source_exe)
+    src_media = (src_root / "MediaPath").resolve(strict=True)
+    ctx = load_target_context(target_root)
+    _, src_records, _, _, _ = load_clothing_catalog(src_media, src_exe, kind)
+    _, dst_records, _, _, _ = load_clothing_catalog(ctx["overlay"], ctx["target_exe"], kind)
+    ya_estan = {rec["sn"] for rec in dst_records}
+    return sorted({rec["sn"] for rec in src_records} - ya_estan)
+
+
 def import_clothing_from_client(
     target_root: Path,
     source_root: Path,
@@ -2151,7 +2168,14 @@ def main() -> int:
     p_imp.add_argument("--server", type=Path, required=True)
     p_imp.add_argument("--source", type=Path, required=True)
     p_imp.add_argument("--kind", type=int, choices=[1, 7, 9], required=True)
-    p_imp.add_argument("--sn", type=int, nargs="+", required=True)
+    p_imp.add_argument("--sn", type=int, nargs="+")
+    p_imp.add_argument("--faltantes", action="store_true",
+                       help="Importar las que al servidor le falten, en vez de dar los numeros con --sn")
+    p_imp.add_argument("--solo-ver", action="store_true",
+                       help="Decir cuales son y terminar, sin escribir nada")
+    p_imp.add_argument("--tanda", type=int, default=500, metavar="N",
+                       help="Cuantas prendas por pasada (500). Los archivos de cada pasada se juntan en memoria "
+                            "antes de escribirlos, asi que de golpe no caben miles")
     p_imp.add_argument("--no-reassign", action="store_true")
     p_imp.add_argument("--force-new", action="store_true")
 
@@ -2173,16 +2197,45 @@ def main() -> int:
     if args.command in (None, "gui"):
         return launch_gui(getattr(args, "server", None), getattr(args, "source", None))
     if args.command == "import-client":
-        res = import_clothing_from_client(
-            args.server,
-            args.source,
-            args.kind,
-            args.sn,
-            reassign_collisions=not args.no_reassign,
-            force_new_condition=args.force_new,
-            log=print,
-        )
-        print(json.dumps(res, ensure_ascii=False, indent=2))
+        if bool(args.sn) == bool(args.faltantes):
+            parser.error("import-client necesita --sn o --faltantes, y no las dos a la vez")
+        sns = args.sn or sns_que_faltan(args.server, args.source, args.kind)
+        if not sns:
+            print("Al servidor no le falta ninguna prenda de ese tipo: no hay nada que hacer.")
+            return 0
+        if args.faltantes:
+            print(f"Al servidor le faltan {len(sns)} prendas del tipo {args.kind}.")
+        if args.solo_ver:
+            print(json.dumps({"tipo": args.kind, "faltan": len(sns), "sn": sns}, ensure_ascii=False))
+            return 0
+        if args.tanda < 1:
+            parser.error("--tanda tiene que ser 1 o mas")
+        # Por tandas: _apply_items_to_target junta en memoria los archivos de todo lo que le pasen antes de escribir
+        # ninguno, y la ropa que le falta a un servidor puede pesar gigas (22 002 prendas = 2,7 GB medidos el
+        # 23-dic-2026). Cada tanda deja el overlay y el catalogo completos, asi que cortar a medias no rompe nada.
+        res = []
+        tandas = -(-len(sns) // args.tanda)
+        for numero, desde in enumerate(range(0, len(sns), args.tanda), 1):
+            trozo = sns[desde:desde + args.tanda]
+            if tandas > 1:
+                print(f"--- tanda {numero} de {tandas}: {len(trozo)} prendas (SN {trozo[0]} a {trozo[-1]}) ---")
+            res.extend(import_clothing_from_client(
+                args.server,
+                args.source,
+                args.kind,
+                trozo,
+                reassign_collisions=not args.no_reassign,
+                force_new_condition=args.force_new,
+                log=print,
+            ))
+        if len(res) > 50:
+            cuenta: dict[str, int] = {}
+            for r in res:
+                estado = r.get("status", "?")
+                cuenta[estado] = cuenta.get(estado, 0) + 1
+            print(json.dumps({"prendas": len(res), "por_estado": cuenta}, ensure_ascii=False, indent=2))
+        else:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
     if args.command == "export-zip":
         res = export_clothing_package(

@@ -29,11 +29,20 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
     animaciones `FacialAni/Ani/fa_<rostro>_*`, la textura `<rostro>_normal*` también en `Avatar/Texture/<género>/` y las
     emociones de `Ani/Emotion`. El 20-dic se copiaron a mano del donador (y las emociones, desde un rostro viejo del
     mismo cuerpo).
-- **Sin Cash escribe Basic en vez de Default** (`cliente/sin_cash.py`, `sin_descuento`): en el exe Basic = 0, Default = 1
-  y New = 2 (cargador 0x7fd2c6), y el parche deja en 0 la condición de la ropa, los accesorios y los conjuntos de Cash
-  con descuento. La pantalla de crear personaje toma las 3 «Basic» de SN más alto por parte (0x4f873b), así que ofrece
-  prendas como M_Luna llena o M_Kobe. Desde el 21-dic el servidor las acepta al crear (`creation_basic`); falta
-  cambiar el 0 por 1 en el parche y regenerar el launcher, para que la creación vuelva a ofrecer solo la ropa básica.
+- **Regenerar el launcher con el Sin Cash corregido** (23-dic-2026): el parche escribía 0 («Basic» en el exe) en vez
+  de 1 («Default») en la condición de la ropa, los accesorios y los conjuntos de Cash con descuento, así que 9655
+  prendas le quedaban al cliente marcadas como básicas y la creación de personaje las ofrecía. Ya está
+  arreglado en `cliente/sin_cash.py`; falta regenerar el launcher y repartirlo para que les llegue a los jugadores.
+- **Al catálogo del servidor le falta la ropa del cliente que se reparte** (medido el 23-dic-2026):
+  `data/shop-items.json` sale de las tablas del overlay, y al overlay le faltan 22 002 prendas de ropa suelta que el
+  cliente sí trae (SN 12514 a 35499; accesorios, generales y conjuntos están completos). Se ven en la tienda porque la
+  dibuja el cliente con sus propias tablas, pero al comprarlas `shop.check` las rechaza con `tipo_o_item_desconocido`.
+  Para contarlas sin tocar nada:
+  `python -X utf8 herramientas/clothing_porter.py import-client --server . --source <cliente> --kind 1 --faltantes --solo-ver`;
+  sin `--solo-ver` las instala, copiando filas y archivos al overlay y regenerando el catálogo; va de 500 en 500
+  (`--tanda`) porque los archivos de cada pasada se juntan en memoria y las 22 002 pesan 2,7 GB, y cada pasada
+  deja el overlay y el catálogo completos, así que cortarla a medias no rompe nada. El precio no hay que tocarlo:
+  las filas siguen diciendo Cash y el servidor cobra Beat con `shop.beat_price` (×10), igual que el parche.
 - **Otros:**
   - XIGNCODE y GameGuard: 167 y 267;
   - aviso de objetos raros en el chat: 2081 → 2082 (depende de la caja aleatoria).
