@@ -473,6 +473,68 @@ def format_sylk_row(y_index: int, row: dict[int, str], col_count: int, numeric_c
     return lines
 
 
+# Las condiciones que admite la columna byCondition, en el orden del enum del cliente (cargador 0x7fd2c6).
+SHOP_CONDITIONS = ("Basic", "Default", "New", "Hot", "SoldOut", "Plus", "Sale",
+                   "Discount", "Time", "Discount2", "VIP", "Limited")
+
+
+def sylk_cells(text: str) -> dict[int, dict[int, tuple[int, str]]]:
+    """Fila Y -> columna X -> (numero de linea, valor), en el mismo recorrido que sylk_rows.
+
+    sylk_rows devuelve los valores pero no donde estan: en SYLK las coordenadas X/Y solo aparecen cuando cambian,
+    asi que para reescribir una celda suelta hay que rehacer el recorrido guardando el numero de linea. Parte por LF
+    y no con splitlines(): las tablas del juego usan LF, traen relleno binario detras de la E final y splitlines()
+    cortaria tambien por otros caracteres, con lo que los numeros de linea ya no servirian para rejuntar."""
+    cells: dict[int, dict[int, tuple[int, str]]] = {}
+    y = x = 0
+    placed = False
+    for number, raw in enumerate(text.split("\n")):
+        line = raw[:-1] if raw.endswith("\r") else raw
+        if not line.startswith(("C;", "F;")):
+            continue
+        fields = list(_sylk_parts(line))[1:]
+        coordinates = {field[0]: int(field[1:]) for field in fields if re.fullmatch(r"[XY]\d+", field)}
+        if line.startswith("F;"):
+            if coordinates:
+                if "Y" in coordinates:
+                    y = coordinates["Y"]
+                x = coordinates.get("X", 1 if "Y" in coordinates else x)
+                placed = True
+            continue
+        if "Y" in coordinates:
+            y = coordinates["Y"]
+        if "X" in coordinates:
+            x = coordinates["X"]
+        elif "Y" in coordinates:
+            x = 1
+        elif not placed:
+            x += 1
+        placed = False
+        for field in fields:
+            if field.startswith("K"):
+                value = field[1:]
+                if len(value) >= 2 and value[0] == value[-1] == '"':
+                    value = value[1:-1].replace('""', '"')
+                cells.setdefault(y, {})[x] = (number, value)
+                break
+    return cells
+
+
+def sylk_replace_cell(line: str, value: str) -> str:
+    """Cambia el valor de una celda SYLK y deja igual el resto del registro (mismo escapado que format_sylk_row).
+
+    Conserva el CR final si lo hay: las tablas del juego usan LF, pero el importador escribe las filas nuevas con
+    CRLF, asi que una misma tabla puede traer de los dos."""
+    end = "\r" if line.endswith("\r") else ""
+    fields = list(_sylk_parts(line[:-1] if end else line))
+    for index, field in enumerate(fields):
+        if index and field.startswith("K"):
+            escaped = value.replace("\r", " ").replace("\n", " ").replace('"', '""').replace(";", ";;")
+            fields[index] = f'K"{escaped}"'
+            return ";".join(fields) + end
+    raise ValueError(f"el registro SYLK no tiene celda de valor: {line!r}")
+
+
 # ---------------------------------------------------------------------------
 # Contexto de servidor/cliente, overlays NTFS seguros y catalogo de tienda
 # ---------------------------------------------------------------------------
@@ -1121,6 +1183,112 @@ def sns_que_faltan(target_root: Path, source_root: Path, kind: int, *, source_ex
     _, dst_records, _, _, _ = load_clothing_catalog(ctx["overlay"], ctx["target_exe"], kind)
     ya_estan = {rec["sn"] for rec in dst_records}
     return sorted({rec["sn"] for rec in src_records} - ya_estan)
+
+
+def set_clothing_condition(
+    target_root: Path,
+    kind: int,
+    selected_sns: list[int],
+    condition: str,
+    *,
+    log=lambda msg: None,
+) -> dict:
+    """Cambia byCondition de esas prendas en la tabla del servidor, celda por celda.
+
+    La tienda del cliente no ordena: reparte las prendas en secciones por condicion y dentro de cada seccion las
+    deja en el orden de la tabla (analisis/pantalla/tienda_orden.md). Asi que la condicion es lo unico que mueve una
+    prenda de sitio, y por eso 22 002 prendas importadas todas con 'Default' caen juntas en un solo bloque.
+
+    Pisar la condicion que una prenda ya tenia tiene dos efectos en el servidor: 'SoldOut' la deja sin vender
+    (servidor/juego/shop.py, check) y los cupones filtran por condicion (Condition_Type). Como el catalogo tiene hoy
+    1098 prendas en 'SoldOut' a proposito, conviene mirar antes con --solo-ver, que dice cuantas de cada condicion
+    se pisarian.
+
+    Solo reescribe la celda byCondition de cada prenda: el resto del archivo queda byte a byte igual. Si alguna
+    prenda no tiene esa celda no escribe nada y avisa, para no dejar la tabla a medias. Que prendas merecen 'New' o
+    'Hot' es una decision de contenido, no un dato que se pueda deducir: esta funcion ejecuta la lista que le den."""
+    if condition not in SHOP_CONDITIONS:
+        raise ValueError(f"condicion desconocida: {condition!r}; las validas son {', '.join(SHOP_CONDITIONS)}")
+    if kind not in CLOTHING_KINDS:
+        raise ValueError(f"tipo de prenda desconocido: {kind}")
+
+    ctx = load_target_context(target_root)
+    overlay, target_exe, server_root = ctx["overlay"], ctx["target_exe"], ctx["server_root"]
+    table_name = CLOTHING_KINDS[kind]["table"]
+    hdr, _records, prefix, text, encoding = load_clothing_catalog(overlay, target_exe, kind)
+
+    by_label = {label: col for col, label in hdr.items()}
+    cond_col = by_label.get("byCondition")
+    sn_col = by_label.get("iItemSN")
+    if cond_col is None or sn_col is None:
+        raise ValueError(f"{table_name} no tiene columna iItemSN o byCondition")
+
+    cells = sylk_cells(text)
+    lines = text.split("\n")
+    by_sn: dict[int, dict[int, tuple[int, str]]] = {}
+    for row in cells.values():
+        cell = row.get(sn_col)
+        if cell and cell[1].isdecimal():
+            by_sn[int(cell[1])] = row
+
+    changed: list[int] = []
+    already: list[int] = []
+    missing: list[int] = []
+    without_cell: list[int] = []
+    for sn in sorted({int(s) for s in selected_sns}):
+        row = by_sn.get(sn)
+        if row is None:
+            missing.append(sn)
+            continue
+        cell = row.get(cond_col)
+        if cell is None:
+            without_cell.append(sn)
+            continue
+        number, current = cell
+        if current == condition:
+            already.append(sn)
+            continue
+        lines[number] = sylk_replace_cell(lines[number], condition)
+        changed.append(sn)
+
+    if without_cell:
+        raise ValueError(
+            f"{len(without_cell)} prendas no tienen celda byCondition (SN {without_cell[:5]}): no se toco nada")
+
+    summary = {
+        "tabla": table_name,
+        "condicion": condition,
+        "cambiadas": len(changed),
+        "ya_estaban": len(already),
+        "sin_fila": missing[:20],
+        "sin_fila_total": len(missing),
+    }
+    if missing:
+        log(f"Aviso: {len(missing)} SN no estan en {table_name} y se saltan (por ejemplo {missing[:5]}).")
+    if not changed:
+        log("Ninguna prenda que cambiar: ya estaban todas con esa condicion.")
+        return summary
+
+    new_text = "\n".join(lines)
+    spak_bytes = encode_spak_table(prefix, new_text, target_exe, encoding)
+    plain_bytes = encode_table_text(new_text, encoding, table_name)
+
+    backup_param_file(server_root, table_name, overlay)
+    param_dir = ensure_writable_overlay_dir(overlay, Path("PARAM"))
+    write_atomic(param_dir / f"{table_name}.slk.spak", spak_bytes)
+
+    tables_dir = server_root / "evidence" / "tables"
+    if tables_dir.is_dir():
+        write_atomic(tables_dir / f"{table_name}.slk", plain_bytes)
+
+    log(f"{len(changed)} prendas de {table_name} pasan a '{condition}' ({len(already)} ya lo estaban).")
+
+    if ctx["is_server"]:
+        cat_res = rebuild_shop_catalog(server_root, overlay, target_exe)
+        if cat_res:
+            log(f"Catalogo regenerado: {cat_res['total']} items en shop-items.json.")
+
+    return summary
 
 
 def import_clothing_from_client(
@@ -2179,6 +2347,19 @@ def main() -> int:
     p_imp.add_argument("--no-reassign", action="store_true")
     p_imp.add_argument("--force-new", action="store_true")
 
+    p_cond = sub.add_parser("condicion", help="Cambiar la condicion (seccion de la tienda) de unas prendas")
+    p_cond.add_argument("--server", type=Path, required=True)
+    p_cond.add_argument("--kind", type=int, choices=[1, 7, 9], required=True)
+    p_cond.add_argument("--poner", required=True, choices=list(SHOP_CONDITIONS),
+                        help="Condicion a escribir: es lo que decide en que seccion de la tienda sale la prenda")
+    cual = p_cond.add_mutually_exclusive_group(required=True)
+    cual.add_argument("--sn", type=int, nargs="+", help="Los numeros exactos")
+    cual.add_argument("--ultimos", type=int, metavar="N",
+                      help="Las N ultimas instaladas (las de SN mas alto): la tienda ya las deja al final de su "
+                           "seccion, asi que son las que tiene sentido marcar como novedad")
+    cual.add_argument("--desde-sn", type=int, metavar="SN", help="Todas de ese numero en adelante")
+    p_cond.add_argument("--solo-ver", action="store_true", help="Decir cuantas serian y terminar, sin escribir nada")
+
     p_exp = sub.add_parser("export-zip", help="Empaquetar items en un .zip")
     p_exp.add_argument("--out", type=Path, required=True)
     p_exp.add_argument("--kind", type=int, choices=[1, 7, 9], required=True)
@@ -2196,6 +2377,36 @@ def main() -> int:
     args = parser.parse_args()
     if args.command in (None, "gui"):
         return launch_gui(getattr(args, "server", None), getattr(args, "source", None))
+    if args.command == "condicion":
+        ctx = load_target_context(args.server)
+        _, records, _, _, _ = load_clothing_catalog(ctx["overlay"], ctx["target_exe"], args.kind)
+        actual = {rec["sn"]: rec["condition"] for rec in records}
+        if args.sn:
+            sns = sorted({int(s) for s in args.sn})
+        elif args.ultimos is not None:
+            if args.ultimos < 1:
+                parser.error("--ultimos tiene que ser 1 o mas")
+            sns = sorted(actual)[-args.ultimos:]
+        else:
+            sns = sorted(sn for sn in actual if sn >= args.desde_sn)
+        if not sns:
+            print("Ninguna prenda seleccionada: no hay nada que hacer.")
+            return 0
+        if args.solo_ver:
+            # Que condicion tienen ahora: 'SoldOut' significa que alguien las saco de la venta a proposito.
+            cuenta: dict[str, int] = {}
+            for sn in sns:
+                tiene = actual.get(sn, "(no esta en la tabla)")
+                cuenta[tiene] = cuenta.get(tiene, 0) + 1
+            print(json.dumps({"tipo": args.kind, "condicion": args.poner, "prendas": len(sns),
+                              "sn_primero": sns[0], "sn_ultimo": sns[-1],
+                              "condicion_actual": dict(sorted(cuenta.items(), key=lambda kv: -kv[1]))},
+                             ensure_ascii=False, indent=2))
+            return 0
+        res = set_clothing_condition(args.server, args.kind, sns, args.poner, log=print)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
     if args.command == "import-client":
         if bool(args.sn) == bool(args.faltantes):
             parser.error("import-client necesita --sn o --faltantes, y no las dos a la vez")

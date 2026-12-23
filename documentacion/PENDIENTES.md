@@ -43,6 +43,18 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
   (`--tanda`) porque los archivos de cada pasada se juntan en memoria y las 22 002 pesan 2,7 GB, y cada pasada
   deja el overlay y el catálogo completos, así que cortarla a medias no rompe nada. El precio no hay que tocarlo:
   las filas siguen diciendo Cash y el servidor cobra Beat con `shop.beat_price` (×10), igual que el parche.
+- **Repartir las condiciones de la ropa importada** (23-dic-2026): la tienda no ordena, ni por fecha ni por nada:
+  agrupa por `byCondition` y dentro de cada grupo respeta el orden de la tabla, que es el de instalación (el SN).
+  Está desarmado en [`analisis/pantalla/tienda_orden.md`](../analisis/pantalla/tienda_orden.md), con las
+  direcciones. Las prendas que se importan de un cliente donador llegan todas con `Default`, así que salen juntas
+  en un solo bloque. Para moverlas de sección:
+  `python -X utf8 herramientas/clothing_porter.py condicion --server . --kind 1 --poner New --ultimos 300 --solo-ver`;
+  sin `--solo-ver` las escribe, y solo toca esa celda de cada prenda (comprobado sobre la tabla real: 249 líneas
+  cambiadas de 303 595, ninguna prenda de fuera de la lista). Qué prendas merecen `New` o `Hot` es una decisión de
+  contenido y la herramienta no la toma: hay que darle la lista (`--sn`), las últimas instaladas (`--ultimos`) o un
+  tramo (`--desde-sn`). Dos avisos: va **después** de instalar las 22 002, y la tienda la dibuja el cliente con sus
+  propias tablas, así que no cambia nada para los jugadores hasta que se reparta `itemtable.slk.spak`, cosa que
+  `armar_version_cliente.py` hoy no hace.
 - **Otros:**
   - XIGNCODE y GameGuard: 167 y 267;
   - aviso de objetos raros en el chat: 2081 → 2082 (depende de la caja aleatoria).
