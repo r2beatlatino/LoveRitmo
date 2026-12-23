@@ -1720,6 +1720,10 @@ class LabServer:
                     # El jardin de flores (y su tienda) se bloquea hasta recibir cualquier 2035 (0x005d566a).
                     for packet in self.gardens.request(account, body):
                         await send(*packet)
+                    if self.gardens.ultimo_error is not None:
+                        # Se queda en blanco sin decir por que: que al menos quede en el registro.
+                        event("flower_garden_failed", **self.gardens.ultimo_error)
+                        self.gardens.ultimo_error = None
                     # Avisos a otros jugadores conectados (ayudantes: sub 13 al dueño, sub 15 al ayudante).
                     pushes, self.gardens.pushes = self.gardens.pushes, []
                     for target, *packet in pushes:
