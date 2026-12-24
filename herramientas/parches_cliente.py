@@ -64,12 +64,16 @@ def arreglos(tramos):
 
 
 def extras(exe, tramos=()):
-    from cliente import musica_plana, sin_cash
+    from cliente import musica_plana, paquetes, sin_cash
     _, cambios = sin_cash.install(exe, boton_tienda=False, en_disco=False)
     bloque, *sitios = cambios
     return [
         # Los arreglos de cliente/apply_lab_patch.py (mascotas, buzon, Mini tienda, cajas...): siempre.
         {"nombre": "arreglos", "bloques": [], "sitios": arreglos(tramos)},
+        # Carpetas repartidas en varios .PAK: siempre (sin trozos en PAK.cfg no cambia nada).
+        {"nombre": "paquetes",
+         "bloques": [{"va": paquetes.PAQUETES[0], "tamano": len(paquetes.BLOQUE), "hex": paquetes.BLOQUE.hex()}],
+         "sitios": [[va, antes, despues] for va, antes, despues, _ in paquetes.SITES]},
         {"nombre": "musica_plana", "si": {"musica": "plana"}, "bloques": [],
          "sitios": [[va, antes, despues] for va, antes, despues, _ in musica_plana.SITES]},
         {"nombre": "sin_cash", "si": {"tienda": "beat"},

@@ -55,7 +55,7 @@
     "cliente/first_run.py": "c4f015da00aa0a96b4f2078bec312b60ab456c69dc04a84e9357adebebc6ea34",
     "cliente/hud_wide_patch.py": "26554e1e4310bdb0dca6038fc421868eed88b2f6a751a646201bbb90de3f38b3",
     "cliente/hud_world_overlay.py": "1b3f7cdb710d0bf79b3f6c83eaf117bdca1b193b32610d5573a4322461862e1e",
-    "cliente/huecos.py": "ddba970d757b96289eef16a38c442525083e2d3af121e04da494c3544d7a3a2b",
+    "cliente/huecos.py": "fdff1b174e9e23902a14592bbdd123808f5dc0aec0df25aa1deae507b83110a4",
     "cliente/key_bindings.py": "5eb1fe5cd4a1874f91a2b55bb7419bdccc1932db3f06fc5882388298f5818e65",
     "cliente/lanzar_firmado.py": "8c4d99a394778624ed9cef7fcc9d87853a764ce6ef0de58e1f57f1adf847d82b",
     "cliente/launcher_app.py": "b5ddc26b856fb3d788fd47f6c2d8b5c20099ddad85c7ad02cecef6599e9b842f",
@@ -117,7 +117,7 @@
     "docs/correcciones-gameplay/reparacion-2/pelea_equipo.md": "8ae171ea8f86f3d61db2b7663f203d199e1b16188b77e37bd02447e8e7360ded",
     "docs/correcciones-gameplay/reparacion-2/ropa.md": "403d1c1f2e3e43fd109cf740be13df9daea5921788572f3ceed3a164d5aa1efe",
     "docs/correcciones-gameplay/reparacion-2/sin-parar-de-locura.md": "d97793d3483862e0d267f751b865b7619eb6867476da30349e30cab9312a2863",
-    "documentacion/ARREGLOS_CLIENTE.md": "44d58fe008117c4c2997fad0c809da98556122c3338102a9ac048ecfa7321145",
+    "documentacion/ARREGLOS_CLIENTE.md": "7b4c37fbc0c174f0cdb084ef067293197aa17819508679801a8335d07d46420d",
     "documentacion/BONOS.md": "ff5cf82ac9e83ea40687671b8d2441bbcaae90ae0bbf6c9cf4ae8c85fa7e2510",
     "documentacion/GUIA_TESTERS.md": "adb789822ce351d6adc8ead01a1750a4698ecb4e6897119c11d3856e62b2de72",
     "documentacion/HECHO.md": "dbd1b9a22408e76f7e799df68d947f0733ce1c0d02a07d6b3bc28ef16375f731",
@@ -172,7 +172,7 @@
     "herramientas/music_porter.py": "71ac0fca035815ac5f0c0f5e1b54fd1efca8eaca5e53d98cdeedbe9797381748",
     "herramientas/musica_plana.py": "a5600af6c14770b511878780eb4b1e61d279fb6ed5b33f42bbab659892ac58a7",
     "herramientas/otro_cliente_sandboxie.ps1": "e40e67089846178ddd0931659c39ee74a0d4f76159438df2d0d72bcb336e3272",
-    "herramientas/parches_cliente.py": "a73be6bdf501431d07fc68ce8d62f4a84ad0e994d153089c3e9ef344fe786f4c",
+    "herramientas/parches_cliente.py": "cea1062207e9175392012b5c4ced765252ed0d2622703a9441a5f2447b6c0554",
     "herramientas/vorbis_cabeceras/COPYING-libvorbis.txt": "d2ab5758336489da61c12cc5bb757da5339c4ae9001f9bb0562b4370249af814",
     "herramientas/vorbis_cabeceras/LEEME.md": "f36dfd5456f3c20d41d9c3cc4d48f0a0a4fb986cd25b95a54ce8028e86a2e38d",
     "herramientas/vorbis_cabeceras/compilar_setup_dump.bat": "c64de9ba420c89137a2b92591f67840213748e9bb5dac7c120f1f77069940b7c",
@@ -318,6 +318,8 @@
     "servidor/login/enenos_canje.py": "f599833e8b27df4c37845ee0e0db3efdf8f3fcdc2acdc90dd5e42886d483a2be",
     "servidor/login/enenos_pass.py": "b6f328031e00a07d2279158b3b03e5d6a688c0fc95ceebafda41c4e3916f29d2",
     "servidor/main.py": "1fb4de58e3bf7af8e6f4298702da489dbb5e8a3399c3f7ad1d91ff7376177fa2",
-    "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e"
+    "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e",
+    "cliente/paquetes.py": "55b976c72d34bde391b67b3e96c06e8ed06377570d162cc085dc32ab4633856d",
+    "pruebas/test_paquetes.py": "941476a9359430a09b609f84efd41ef626faab4ad7737ddc0a9c98a40fb74947"
   }
 }
