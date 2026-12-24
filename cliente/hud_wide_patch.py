@@ -1,6 +1,5 @@
 """Parche x86 del HUD logico 1024x768, limitado al cliente conocido."""
 import struct
-import pefile
 import json
 from pathlib import Path
 from math import gcd

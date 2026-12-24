@@ -53,7 +53,7 @@
     "cliente/display_adapter.py": "7578e76f521f6d7ec980269a70fded9f7e4c313be71393a3172cbc599063aa40",
     "cliente/file_hash.ps1": "acf8cdedea0656bbb91bb50759d9791f40ff31b1493e2d806148b78952275cc9",
     "cliente/first_run.py": "c4f015da00aa0a96b4f2078bec312b60ab456c69dc04a84e9357adebebc6ea34",
-    "cliente/hud_wide_patch.py": "6a00422f26527b3f0ffe91202ee4420cc0fddb2db15d94657370e87d9a4a7851",
+    "cliente/hud_wide_patch.py": "26554e1e4310bdb0dca6038fc421868eed88b2f6a751a646201bbb90de3f38b3",
     "cliente/hud_world_overlay.py": "1b3f7cdb710d0bf79b3f6c83eaf117bdca1b193b32610d5573a4322461862e1e",
     "cliente/huecos.py": "ddba970d757b96289eef16a38c442525083e2d3af121e04da494c3544d7a3a2b",
     "cliente/key_bindings.py": "5eb1fe5cd4a1874f91a2b55bb7419bdccc1932db3f06fc5882388298f5818e65",
