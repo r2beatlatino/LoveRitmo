@@ -21,7 +21,7 @@ Ni el cliente (regla 6) ni el servidor aplicaban el x3 que se muestra. El total 
 ## Incertidumbre / BLOQUEO parcial
 - Que el ×3 lo aplicara el servidor original es **inferido**: el cliente lo dibuja, no lo calcula, y su contador depende del 187. No hay capturas del servidor original.
 - El valor del 186 incluye el bono de combo, y el servidor no puede separarlo: el ×3 se aplica a todo el tramo. Si el original solo triplicaba los puntos del juicio, el total actual queda algo alto.
-- **Efecto en premios**: `song_rewards` crece con la puntuación, así que el 18 da más Exp y Beat que antes, dentro de los topes existentes.
+- **Efecto en premios**: la Exp crece con la puntuación, así que el 18 da el triple de Exp que el 17. El Beat no: su divisor es el triple (`rewards.BEAT_SCALE`), para que los dos paguen lo mismo por jugar igual de bien.
 
 ## Pruebas
 - `test_nonstop_crazy_applies_its_x3` (rama del 18): 900 → 2700, acumulado, tope u32, otro jugador, combo máximo y revancha.
