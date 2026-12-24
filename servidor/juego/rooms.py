@@ -13,14 +13,14 @@ import asyncio
 import random
 import struct
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from servidor.comun.protocol import CREATE_ROOM_PASSWORD_SIZE, ROOM_SLOT_BYTES, SC_SEND_CHANGEEQUIP, encode_change_equip, encode_room_info, encode_room_master, encode_room_player, normalize_room_password
 from servidor.comun.diagnostico import MatchTrace
 from servidor.comun.transport import write_packets
 from servidor.juego import lucky_box
 from servidor.juego.avatar_inventory import character_gender
-from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, NO_BOT_MODES, PAIR_FLUSH_S, TEAM_MODES, encode_chat
+from servidor.juego.room_runtime import BOT_MODES, MONSTER_COST, NONSTOP_FACTOR, NO_BOT_MODES, PAIR_FLUSH_S, TEAM_MODES, encode_chat
 
 CS_JOIN_ROOM = 27
 SC_JOIN_ROOM_RESULT = 29
@@ -79,6 +79,10 @@ TITLE_VOTE_GRACE_S = 6.0
 from servidor.juego.rewards import MIN_REWARD_S  # noqa: E402  (un solo umbral para todos los premios)
 # Quien toco una nota en este tiempo sigue jugando: no se le reinicia la partida.
 PLAYING_IDLE_S = 30.0
+# En Sin parar (17 y 18) el marcador de cada cliente se redibuja cuando llegaron los puntos de todos (0x008a3c5c): si uno
+# se cuelga sin salir, a los demas se les queda quieto hasta el final (prod, 2026-12-24). A quien lleva este tiempo
+# callado mientras otro sigue tocando se le repite su total.
+SILENT_S = 4.0
 BOT_TICK_S = 0.05
 
 # Listo: 40 <1> lo pone (0x005377d0) y 40 <2> lo quita (0x00533184); el cliente elige segun la marca que
@@ -91,6 +95,11 @@ CS_REQ_READY, SC_BROADCAST_READY = 40, 41
 # (regla propia: en los registros vuelve en 0,2-2,4 s).
 PRESENT, PLAYING, LEAVING = 0, 1, 2
 RETURN_SETTLE_S = 5.0
+# Mientras vuelve (LEAVING) no se sabe si su cliente ya monto la sala: quien entra, sale o cambia de puesto se le retiene
+# y le llega una sola vez al ponerlo al dia (Room.settle). Un 35 repetido lo cierra: WaitingRoomPlayer_Leave no
+# comprueba nulo (0x0058823b; en prod el 2026-12-24 salio uno tras los resultados y se cerro el juego de toda la sala).
+# Lo demas que nombre un puesto (chat, emociones, equipo, mini tienda) espera detras.
+AFTER_ROSTER = {48, SC_MULTI_EMOTION, 112, 2010}
 WAITING_ROOM_PACKETS = {CS_REQ_READY, 36, 42, 49, 56, 58, 60, 66, 68, 87, 108, 111, 175, 2004}
 
 # Respuestas que ven todos los jugadores de la sala (incluido quien hizo la peticion).
@@ -160,6 +169,8 @@ class Seat:
     # Lo que cambie mientras juega (34, 35, 86) no le queda; al volver se le manda la diferencia (Room.settle).
     known: dict | None = None
     known_master: tuple | None = None
+    # Lo retenido mientras vuelve (LEAVING), en orden. Vacio hasta que alguien entra, sale o cambia de puesto.
+    held: list = field(default_factory=list)
 
     def wear(self, store):
         """Lleva puesto lo que hay guardado: la misma ropa que ven el inventario, el 14 y el 34."""
@@ -433,12 +444,40 @@ class Room:
             return
         seat.away = PRESENT
         packets, fresh = self.catch_up(seat)
+        held, seat.held = seat.held, []
+        packets += self.release(held, fresh)
         # Quien llega en un 34 ya trae su marca de listo (byte 8): un 41 encima la invertiria.
         packets += [self.ready_packet(other) for _slot, other in sorted(self.seats.items())
                     if other.ready and other is not seat and other.account not in fresh]
         packets += self.session.bot_ready_packets()
         packets += [packet for account, packet in self.looks.items() if account != seat.account and account not in fresh]
         await self.deliver([seat], packets)
+
+    def hold(self, seat, packets):
+        """Lo que se le puede mandar ya a quien esta volviendo; el resto queda en seat.held. Los bots no estan en known
+        ni los repite catch_up: lo suyo pasa siempre."""
+        now = []
+        for packet in packets:
+            identifier, body = packet
+            if identifier == 34:
+                wait = self.seat_of(int.from_bytes(body[:4], "little")) is not None
+            elif identifier in (SC_BROADCAST_LEAVE_ROOM, SC_BROADCAST_SLOT):
+                wait = (body[1], body[0]) in seat.known or any(other == 34 and held[4] == body[0] for other, held in seat.held)
+            else:
+                wait = identifier == SC_TOGGLE_PLAYER_WATCHER or bool(seat.held) and identifier in AFTER_ROSTER
+            (seat.held if wait else now).append(packet)
+        return now
+
+    def release(self, held, fresh):
+        """Lo retenido que no cubre catch_up (que ya comparo quien esta en cada puesto): datos nuevos de quien seguia en
+        la sala, y lo que esperaba detras."""
+        packets = []
+        for account in dict.fromkeys(int.from_bytes(body[:4], "little") for identifier, body in held if identifier == 34):
+            other = self.seat_of(account)
+            if other is not None and account not in fresh:
+                packets += self.player_packets(other)
+                fresh.add(account)
+        return packets + [packet for packet in held if packet[0] in AFTER_ROSTER]
 
     def roster(self):
         return {(other.group, other.slot): other.account for other in self.members()}
@@ -475,7 +514,7 @@ class Room:
         self.looks.clear()
         roster, master = self.roster(), (self.master_group, self.master)
         for seat in self.members():
-            seat.ready, seat.in_shop, seat.away = False, False, PLAYING
+            seat.ready, seat.in_shop, seat.away, seat.held = False, False, PLAYING, []
             seat.known, seat.known_master = dict(roster), master
 
     def _apply_title_award(self, packets):
@@ -495,8 +534,11 @@ class Room:
             out.append((identifier, payload))
         return out
 
-    async def deliver(self, seats, packets):
+    async def deliver(self, seats, whole):
         for seat in list(seats):
+            packets = self.hold(seat, whole) if seat.away == LEAVING and seat.known is not None else whole
+            if not packets:
+                continue
             try:
                 # Un jugador lento o desconectado no detiene la sala de los demas.
                 await write_packets(seat.send, packets, SEND_TIMEOUT_S)
@@ -689,6 +731,10 @@ class Room:
             if identifier == 68 and self.session.info() is not None:
                 await self.deliver([seat], [(69, self.session.info())])
             return False
+        if identifier == 42 and not self.session.started:
+            for other in self.members():
+                if other.away == LEAVING:
+                    await self.settle(other)   # con lo retenido puesto: si no, entraria a la partida con quien ya se fue
         if identifier in (42, 68) and self.session.started:
             # Empezar o cambiar de cancion a mitad de partida le borraria la puntuacion a quien sigue
             # jugando. Si nadie mas toca notas, la partida quedo abandonada y se puede seguir.
@@ -830,6 +876,7 @@ class Room:
                 and (self.title_task is None or self.title_task.done())):
             self.title_task = asyncio.create_task(self._close_title_later(self.session.mode_state))
         if identifier in SCORES:
+            replies = replies + self.silent_totals(seat.slot)
             self.note_activity(seat.slot)
         if identifier == 42:
             # Antes de repartir el 44: el 45 de quien cargue primero puede llegar mientras se manda.
@@ -1256,6 +1303,15 @@ class Room:
         self.song_live = False
         self.start_waiting = {}
         self.cancel_start_timer()
+
+    def silent_totals(self, slot):
+        """El total de quien dejo de mandar notas mientras `slot` seguia. Se mide hasta la nota anterior de `slot`: una
+        pausa de la cancion no cuenta. Quien sale de la sala no hace falta: su 35 ya lo descuenta (0x008a44db)."""
+        if self.session.mode not in NONSTOP_FACTOR or slot not in self.activity:
+            return []
+        first = min(self.activity.values())   # de quien no llego a mandar ninguna
+        return [self.session.nonstop_total(other) for other in sorted(self.seats)
+                if other != slot and self.activity[slot] - self.activity.get(other, first) > SILENT_S]
 
     def note_activity(self, slot):
         self.activity[slot] = asyncio.get_running_loop().time()

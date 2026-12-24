@@ -40,6 +40,9 @@ from servidor.login.enenos_canje import CanjeServer
 REGISTRY = Path(__file__).resolve().parents[1] / "servidor" / "packet_contracts.json"
 
 
+ROOM_HANDLE = rooms.Room.handle
+
+
 class Clock:
     def __init__(self):
         self.now = 1_000_000.0
@@ -2403,6 +2406,96 @@ class RoomTests(LobbyTests):
             self.assertNotIn(81, [identifier for identifier, _ in await drain(alice, 0.05)])
         await bob.send(80, b"")
         self.assertIn(81, [identifier for identifier, _ in await drain(alice)])
+        alice.close()
+        bob.close()
+
+    async def back_from_a_song(self, *clients):
+        """Una partida hasta cerrar los resultados (84): todos quedan volviendo a la sala."""
+        await clients[0].send(42, b"")
+        for client in clients:
+            await drain(client)
+        for client in clients:
+            await client.send(80, b"")
+        for client in clients:
+            await drain(client)
+        for client in clients:
+            await client.send(84, b"")
+        for client in clients:
+            self.assertIn(85, [identifier for identifier, _ in await drain(client)])
+
+    async def test_leaving_after_the_results_is_told_only_once(self):
+        """En prod el 35 salia en vivo y otra vez al poner al dia: el segundo cierra el juego (0x0058823b)."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        await self.back_from_a_song(alice, bob)
+        await bob.send(30, b"")
+        got = await drain(alice)
+        room = self.server.rooms.rooms[1]
+        await room.settle(room.seat_of(self.alice))
+        got += await drain(alice)
+        self.assertEqual([body for identifier, body in got if identifier == 35], [b"\x01\x00"])
+        self.assertEqual([body for identifier, body in got if identifier == 88], [bytes((1, 0, rooms.SLOT_OPEN))])
+        await room.settle(room.seat_of(self.alice))
+        self.assertEqual(await drain(alice), [])
+        alice.close()
+        bob.close()
+
+    async def test_leaving_and_joining_while_others_return(self):
+        """Sale uno y entra de nuevo en el mismo puesto, y habla: 35, 34 y el chat, en ese orden y una vez."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        await self.back_from_a_song(alice, bob)
+        await bob.send(30, b"")
+        await drain(bob)
+        await bob.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        await drain(bob)
+        await bob.send(47, b"\x00\x04hola")
+        await drain(bob)
+        room = self.server.rooms.rooms[1]
+        self.assertEqual([i for i, _ in await drain(alice) if i in (34, 35, 48, 88)], [])
+        await room.settle(room.seat_of(self.alice))
+        got = [i for i, _ in await drain(alice) if i in (34, 35, 48)]
+        # Misma cuenta en el mismo puesto: para su cliente no cambio nadie, solo se refrescan sus datos.
+        self.assertEqual(got, [34, 48])
+        alice.close()
+        bob.close()
+
+    async def test_a_hung_player_does_not_freeze_the_scoreboard(self):
+        """Sin parar redibuja el marcador con los puntos de todos (0x008a3c5c): por quien se calla responde el servidor."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        room = self.server.rooms.rooms[1]
+        room.session.mode = 18
+        await alice.send(42, b"")
+        for client in (alice, bob):
+            await drain(client)
+        room.session.mode = 18
+        note = struct.pack("<HBI", 18, 1, 100) + bytes(9)
+        slots = lambda packets: [body[3] for identifier, body in packets if identifier == 187]
+        for client in (alice, bob, alice):
+            await client.send(186, note)
+        self.assertEqual(sorted(slots(await drain(alice))), [0, 0, 1])
+        total = room.session.scores[1]
+        for slot in room.activity:
+            room.activity[slot] -= 60   # una pausa de la cancion: nadie se quedo atras
+        await alice.send(186, note)
+        self.assertEqual(slots(await drain(alice)), [0])
+        room.activity[1] -= 60   # Roberto ya no manda nada
+        await alice.send(186, note)
+        got = [body for identifier, body in await drain(alice) if identifier == 187]
+        self.assertEqual([body[3] for body in got], [0, 1])
+        self.assertEqual(struct.unpack_from("<I", got[1], 4)[0], total)
+        alice.close()
+        bob.close()
+
+    async def test_the_next_song_starts_with_everyone_up_to_date(self):
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        await self.back_from_a_song(alice, bob)
+        await bob.send(30, b"")
+        await drain(bob)
+        self.server.rooms.rooms[1].session.song_drawn = True
+        with mock.patch.object(rooms.Room, "handle", ROOM_HANDLE):   # el de la clase da a todos por vueltos
+            await alice.send(42, b"")
+            got = [identifier for identifier, _ in await drain(alice)]
+        self.assertEqual(got.count(35), 1)
+        self.assertLess(got.index(35), got.index(44))
         alice.close()
         bob.close()
 
