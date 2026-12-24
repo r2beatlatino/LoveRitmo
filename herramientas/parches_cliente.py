@@ -6,7 +6,7 @@ Asi un parche nuevo sale con una version del cliente y no con un launcher nuevo.
 lovebit-<8 primeros del sha256>.json: prueba y produccion comparten carpeta y no se pisan.
 
 --base trae lo que ya hacia el launcher (seccion, tramos, ip, vsync, ventana, puerto, entrada, logo y teclas) y pasa
-igual, byte a byte. La musica sin llaves y el Sin Cash salen de cliente/ y van en "extras": bloques y sitios que el
+igual, byte a byte. Los CLIENT_FIXES de apply_lab_patch.py, la musica sin llaves y el Sin Cash salen de cliente/ y van en "extras": bloques y sitios que el
 launcher escribe si se cumple "si" ({"musica": "plana"}, {"tienda": "beat"}; sin "si", siempre). Un parche nuevo es un
 extra mas en extras().
 
@@ -47,11 +47,29 @@ class Imagen:
         return bytes(self.memoria[va - self.base:va - self.base + largo])
 
 
-def extras(exe):
+def arreglos(tramos):
+    """Los CLIENT_FIXES que los tramos de la base no escriben ya. Uno a medias o con otro valor es un error."""
+    from cliente.apply_lab_patch import CLIENT_FIXES
+    puestos = {va + i: b for va, despues, *_ in tramos for i, b in enumerate(bytes.fromhex(despues))}
+    sitios = []
+    for va, antes, despues, nombre in CLIENT_FIXES:
+        lugar = range(va, va + len(despues) // 2)
+        queda = bytes(puestos.get(donde, byte) for donde, byte in zip(lugar, bytes.fromhex(antes)))
+        if queda.hex() == despues.lower():
+            continue
+        if any(donde in puestos for donde in lugar):
+            raise ValueError(f"la base ya escribe otra cosa en {va:#x} ({nombre})")
+        sitios.append([va, antes, despues])
+    return sitios
+
+
+def extras(exe, tramos=()):
     from cliente import musica_plana, sin_cash
     _, cambios = sin_cash.install(exe, boton_tienda=False, en_disco=False)
     bloque, *sitios = cambios
     return [
+        # Los arreglos de cliente/apply_lab_patch.py (mascotas, buzon, Mini tienda, cajas...): siempre.
+        {"nombre": "arreglos", "bloques": [], "sitios": arreglos(tramos)},
         {"nombre": "musica_plana", "si": {"musica": "plana"}, "bloques": [],
          "sitios": [[va, antes, despues] for va, antes, despues, _ in musica_plana.SITES]},
         {"nombre": "sin_cash", "si": {"tienda": "beat"},
@@ -113,7 +131,7 @@ def armar(base, exe):
     datos = {"formato": FORMATO, "juego": "loveritmo", "exe_sha256": base["exe_sha256"], **{k: base[k] for k in DE_BASE}}
     # Tercer dato de cada tramo: los bytes de antes, sacados del exe original.
     datos["tramos"] = [[va, despues, imagen.leer(va, len(despues) // 2).hex()] for va, despues, *_ in base["tramos"]]
-    datos["extras"] = extras(exe)
+    datos["extras"] = extras(exe, datos["tramos"])
     comprobar(datos, exe)
     salida = (json.dumps(datos, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
     if len(salida) > TOPE:

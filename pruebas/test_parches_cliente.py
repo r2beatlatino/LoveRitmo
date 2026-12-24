@@ -43,7 +43,7 @@ def extra(**cambios):
 
 class ParchesClienteTests(unittest.TestCase):
     def setUp(self):
-        for nombre, valor in (("Imagen", ImagenFalsa), ("extras", lambda exe: [extra()])):
+        for nombre, valor in (("Imagen", ImagenFalsa), ("extras", lambda exe, tramos: [extra()])):
             parche = mock.patch.object(pc, nombre, valor)
             parche.start()
             self.addCleanup(parche.stop)
@@ -78,9 +78,9 @@ class ParchesClienteTests(unittest.TestCase):
             "se pisa con otro bloque": extra(bloques=[{"va": BASE + 0x208, "tamano": 8, "hex": "c3"}]),
         }
         for nombre, malo in casos.items():
-            with self.subTest(nombre), mock.patch.object(pc, "extras", lambda exe, malo=malo: [malo]):
+            with self.subTest(nombre), mock.patch.object(pc, "extras", lambda exe, tramos, malo=malo: [malo]):
                 self.assertRaises(ValueError, pc.armar, base(), EXE)
-        with mock.patch.object(pc, "extras", lambda exe: [extra(bloques=[], sitios=[]), extra()]):
+        with mock.patch.object(pc, "extras", lambda exe, tramos: [extra(bloques=[], sitios=[]), extra()]):
             self.assertRaises(ValueError, pc.armar, base(), EXE)
 
     def test_another_exe_is_refused(self):
@@ -88,6 +88,30 @@ class ParchesClienteTests(unittest.TestCase):
         otro = copy.deepcopy(base())
         otro["exe_sha256"] = "0" * 64
         self.assertRaises(ValueError, pc.armar, otro, EXE)
+
+
+class ArreglosTests(unittest.TestCase):
+    """Los CLIENT_FIXES llegan a los jugadores: salen todos en el archivo, menos lo que la base ya escribe."""
+
+    def arreglos(self, tramos, fixes):
+        with mock.patch("cliente.apply_lab_patch.CLIENT_FIXES", fixes):
+            return pc.arreglos(tramos)
+
+    def test_every_client_fix_goes_in_the_file(self):
+        from cliente.apply_lab_patch import CLIENT_FIXES
+        self.assertEqual(pc.arreglos([]), [[va, antes, despues] for va, antes, despues, _ in CLIENT_FIXES])
+
+    def test_what_the_base_already_writes_is_not_repeated(self):
+        fijo = (0x500000, "aabbcc", "11bb33", "uno")
+        otro = (0x500010, "00", "01", "dos")
+        # La base puede escribirlo entero o solo los bytes que cambian.
+        for tramos in ([[0x500000, "11bb33"]], [[0x500000, "11"], [0x500002, "33"]]):
+            self.assertEqual(self.arreglos(tramos, (fijo, otro)), [[0x500010, "00", "01"]])
+
+    def test_a_different_or_partial_write_in_the_base_is_refused(self):
+        for tramos in ([[0x500000, "11bb44"]], [[0x500000, "11"]]):
+            with self.assertRaisesRegex(ValueError, "uno"):
+                self.arreglos(tramos, ((0x500000, "aabbcc", "11bb33", "uno"),))
 
 
 if __name__ == "__main__":
