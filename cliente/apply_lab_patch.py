@@ -5,8 +5,6 @@ import hashlib
 import json
 from pathlib import Path
 
-import pefile
-
 
 ORIGINAL_SHA256 = "c9d6f39b0cd6d41cafea6f6cac479cdd3bc38b706c915c68a2adfa165e788803"
 
@@ -134,6 +132,7 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
     if hashlib.sha256(data).hexdigest() != ORIGINAL_SHA256:
         raise ValueError("Unsupported executable build")
     output = bytearray(data)
+    import pefile  # solo hace falta para parchear un exe
     image = pefile.PE(data=data, fast_load=True)
     address = 0x005db1bb
     offset = image.get_offset_from_rva(address - image.OPTIONAL_HEADER.ImageBase)
