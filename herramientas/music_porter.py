@@ -232,26 +232,71 @@ def rebuild_ogg(snb: bytes, identification: bytes, comment: bytes, setup: bytes)
     return result
 
 
+def _sylk_fields(line: str):
+    """Campos de un registro SYLK. Un ';' dentro de comillas no separa, y ';;' es un ';' escrito dentro del valor."""
+    field, quoted, index = "", False, 0
+    while index < len(line):
+        char = line[index]
+        if char == '"':
+            quoted = not quoted
+        if char == ";":
+            if line[index + 1:index + 2] == ";":
+                index += 1
+            elif not quoted:
+                yield field
+                field, index = "", index + 1
+                continue
+        field += char
+        index += 1
+    yield field
+
+
 def sylk_rows(text: str) -> list[dict[int, str]]:
-    """Extrae filas de celdas SYLK ordenadas por Y."""
+    """Extrae filas de celdas SYLK ordenadas por Y.
+
+    La celda de un registro C; puede no decir su columna: la fija el F; de antes. Sin leer los F;, las columnas 18 a 22
+    de 131 canciones de Love Space (baile y camaras) caian una tras otra sobre la 17, y el juego se cerraba al empezar.
+    """
     table: dict[int, dict[int, str]] = {}
     y = x = 0
+    placed = False
     for line in text.splitlines():
-        if not line.startswith("C;"):
+        if not line.startswith(("C;", "F;")):
             continue
-        value = None
-        # En SYLK un ';' dentro de un valor se escribe ';;'.
-        for part in line.replace(";;", "\0").split(";")[1:]:
-            part = part.replace("\0", ";")
-            if part.startswith("Y"):
-                y = int(part[1:])
-            elif part.startswith("X"):
-                x = int(part[1:])
-            elif part.startswith("K"):
-                value = part[1:].strip('"')
+        fields = list(_sylk_fields(line))[1:]
+        coordinates = {field[0]: int(field[1:]) for field in fields if re.fullmatch(r"[XY]\d+", field)}
+        if line.startswith("F;"):
+            if coordinates:
+                y = coordinates.get("Y", y)
+                x = coordinates.get("X", 1 if "Y" in coordinates else x)
+                placed = True
+            continue
+        y = coordinates.get("Y", y)
+        if "X" in coordinates:
+            x = coordinates["X"]
+        elif "Y" in coordinates:
+            x = 1
+        elif not placed:
+            x += 1
+        placed = False
+        value = next((field[1:] for field in fields if field.startswith("K")), None)
         if value is not None:
+            if len(value) >= 2 and value[0] == value[-1] == '"':
+                value = value[1:-1].replace('""', '"')
             table.setdefault(y, {})[x] = value
     return [row for _, row in sorted(table.items())]
+
+
+# Columnas de musictable con un valor por tramo: el juego se cierra al empezar si falta alguna (0x006d6f71).
+BAR_COLUMNS = ("Length", "KeyPatternID", "MissionID1", "MissionID2", "MissionDanceID", "MissionSuccessDanceID",
+               "MissionFailDanceID", "MissionCameraID", "DanceCameraID")
+
+
+def check_song_bars(header_row: dict[int, str], row: dict[int, str]) -> None:
+    """Rechaza una cancion a la que le falte la lista de tramos de alguna columna que la tabla tiene."""
+    missing = [label for col, label in sorted(header_row.items()) if label in BAR_COLUMNS and not row.get(col, "").strip()]
+    if missing:
+        raise ValueError(f"La cancion {row.get(1)} no trae {', '.join(missing)}: el juego se cerraria al empezarla")
 
 
 def client_md5(data: bytes) -> str:
@@ -916,6 +961,7 @@ def _apply_ogg_songs_to_overlay(
             sid = existing_sid
             is_repair = True
         else:
+            check_song_bars(src_hdr, row)
             sid = int(row[1])
             sn = int(row[7])
             if sid in existing_ids:

@@ -661,6 +661,18 @@ class MusicPorterRepairTests(unittest.TestCase):
         self.assertEqual(rows["100"][7], "100")
         self.assertEqual(self.mp.fix_sound_sources(self.musictable())[1], [])
 
+    def test_reads_cells_whose_column_comes_from_the_format_record(self):
+        # Asi vienen 131 canciones de Love Space: C;K sin X, detras de un F; que fija la columna.
+        text = "\r\n".join(['C;Y2;X1;K2744', 'C;X17;K"382,382"', 'F;SM39;X18', 'C;K"511,511"', 'F;SM39;X19',
+                            'C;K"611;;611"', 'C;X23;K7', 'F;Y3;X2', 'C;K"otra"', 'E'])
+        self.assertEqual(self.mp.sylk_rows(text), [{1: "2744", 17: "382,382", 18: "511,511", 19: "611;611", 23: "7"}, {2: "otra"}])
+
+    def test_a_song_without_choreography_is_not_imported(self):
+        header = {1: "ID", 13: "Length", 18: "MissionDanceID"}
+        self.mp.check_song_bars(header, {1: "5", 13: "16,16", 18: "501,501"})
+        with self.assertRaisesRegex(ValueError, "MissionDanceID"):
+            self.mp.check_song_bars(header, {1: "5", 13: "16,16", 18: ""})
+
     def test_fix_sound_sources_points_each_song_to_its_own_audio(self):
         text = self.sylk([self.HEADER, (1, "A", "x", 1, 120, "a", 9), (2, "A", "x", 2, 120, "a", 1),
                           (3, "B", "y", 1, 120, "b", 1), (4, "C", "z", 1, 120, "c", 4)])
