@@ -31,6 +31,12 @@ class BeatLoungeTests(base.ServerTestCase):
         # La tarjeta Club dibuja las posiciones 8..23: las 16 plazas libres, en gris.
         self.assertEqual(icons, [rooms.ICON_CLOSED] * 8 + [rooms.ICON_OPEN] * 16)
 
+    async def test_the_panel_lists_the_empty_lounges(self):
+        # Vacias no tienen dueño, y la lista de salas del panel de administracion daba error 500 entera.
+        self.server.open_lounges()
+        rows = self.server.gestion.salas()["filas"]
+        self.assertEqual([(r["sala"], r["jugadores"], r["libres"], r["dueno"]) for r in rows], [(301, 0, 16, ""), (302, 0, 16, "")])
+
     async def test_sixteen_people_fit_and_the_lounge_stays_when_they_leave(self):
         clients = []
         for number in range(10):
