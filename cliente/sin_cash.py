@@ -84,9 +84,14 @@ BOTON_TIENDA = (
 
 
 def sin_descuento(code, nombre, compara, en_fila, en_objeto):
-    """Condicion Discount (7) o Discount2 (9) -> Default (0), o New (2) en generales, en la fila y en la copia que el cargador ya hizo en el
+    """Condicion Discount (7) o Discount2 (9) -> Default (1), o New (2) en generales, en la fila y en la copia que el cargador ya hizo en el
     objeto: la tienda dibuja la banda y el "antes -> ahora" solo con 7 o 9 (R 0x5a9a03, 0x4bd7a9), y el "antes" es
-    iFixedPrice en Cash. Asi queda un solo precio."""
+    iFixedPrice en Cash. Asi queda un solo precio.
+
+    Default es 1 y no 0: en el exe 0 es Basic (cargador 0x7fd2c6, Basic=0 Default=1 New=2). Con 0 la ropa de Cash
+    con descuento quedaba marcada como basica, y la pantalla de crear personaje toma las 3 Basic de SN mas alto por
+    parte (0x4f873b), asi que ofrecia prendas como M_Luna llena. El servidor ya devuelve Default para estas filas
+    (servidor/juego/shop.py, condition), asi que con 1 el cliente y el servidor dicen lo mismo."""
     code.emit(compara + '07'); code.jump('0f84', 'quita_' + nombre)
     code.emit(compara + '09'); code.jump('0f85', 'deja_' + nombre)
     code.label('quita_' + nombre)
@@ -116,7 +121,7 @@ def codigo(direccion=HUECO[0]):
     code.label('fila_1b')
     code.emit('807f1b02'); code.jump('0f85', 'copia_1b')  # cmp byte [edi+0x1b], 2
     code.emit('c6471b01 51 8d4f20'); code.jump('e8', 'por10'); code.emit('59')
-    sin_descuento(code, 'ropa', '807f1a', 'c6471a00', 'c74618 00000000')
+    sin_descuento(code, 'ropa', '807f1a', 'c6471a01', 'c74618 01000000')
     code.label('copia_1b')
     code.emit('0fb6471b89461c c3')                         # lo que habia en el sitio
     # Accesorios: igual, y x20 si algun bono de fila+0x54..+0x68 no es 0.
@@ -130,14 +135,14 @@ def codigo(direccion=HUECO[0]):
     code.jump('e8', 'por20')
     code.label('acc_fin')
     code.emit('59')
-    sin_descuento(code, 'acc', '807f1a', 'c6471a00', 'c74618 00000000')
+    sin_descuento(code, 'acc', '807f1a', 'c6471a01', 'c74618 01000000')
     code.label('copia_acc')
     code.emit('0fb6471b89461c c3')
     # Conjuntos: tipo u8 en fila+0x1c, precios en fila+0x21. Sin columnas de bono.
     code.label('fila_1c')
     code.emit('807f1c02'); code.jump('0f85', 'copia_1c')
     code.emit('c6471c01 51 8d4f21'); code.jump('e8', 'por10'); code.emit('59')
-    sin_descuento(code, 'set', '807f1b', 'c6471b00', 'c74618 00000000')
+    sin_descuento(code, 'set', '807f1b', 'c6471b01', 'c74618 01000000')
     code.label('copia_1c')
     code.emit('0fb6471c89461c c3')
     # Generales: SN en fila+0, tipo u32 en fila+0x1b, precios en fila+0x23 (objeto = ebx). x20 si el SN esta en la lista.

@@ -29,11 +29,28 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
     animaciones `FacialAni/Ani/fa_<rostro>_*`, la textura `<rostro>_normal*` también en `Avatar/Texture/<género>/` y las
     emociones de `Ani/Emotion`. El 20-dic se copiaron a mano del donador (y las emociones, desde un rostro viejo del
     mismo cuerpo).
-- **Sin Cash escribe Basic en vez de Default** (`cliente/sin_cash.py`, `sin_descuento`): en el exe Basic = 0, Default = 1
-  y New = 2 (cargador 0x7fd2c6), y el parche deja en 0 la condición de la ropa, los accesorios y los conjuntos de Cash
-  con descuento. La pantalla de crear personaje toma las 3 «Basic» de SN más alto por parte (0x4f873b), así que ofrece
-  prendas como M_Luna llena o M_Kobe. Desde el 21-dic el servidor las acepta al crear (`creation_basic`); falta
-  cambiar el 0 por 1 en el parche y regenerar el launcher, para que la creación vuelva a ofrecer solo la ropa básica.
+- **Regenerar el launcher con el Sin Cash corregido** (23-dic-2026): el parche escribía 0 («Basic» en el exe) en vez
+  de 1 («Default») en la condición de la ropa, los accesorios y los conjuntos de Cash con descuento, así que 9655
+  prendas le quedaban al cliente marcadas como básicas y la creación de personaje las ofrecía. Ya está
+  arreglado en `cliente/sin_cash.py`; falta regenerar el launcher y repartirlo para que les llegue a los jugadores.
+- **Ropa que le falte al catálogo de una copia local** (revisado el 23-dic-2026): los servidores de prueba y de producción
+  están completos: `shop-items.json` tiene las mismas 34 515 prendas, 3992 accesorios y 918 conjuntos que el cliente
+  publicado (2026.12.23), así que **ahí no hay nada que instalar**. Las 22 002 que faltaban (SN 12514 a 35499) eran de una
+  copia de trabajo con el overlay viejo. Para contarlas en una copia propia, sin tocar nada:
+  `python -X utf8 herramientas/clothing_porter.py import-client --server . --source <cliente> --kind 1 --faltantes --solo-ver`;
+  sin `--solo-ver` las instala, de 500 en 500 (`--tanda`).
+- **Repartir las condiciones de la ropa importada** (23-dic-2026): la tienda no ordena, ni por fecha ni por nada:
+  agrupa por `byCondition` y dentro de cada grupo respeta el orden de la tabla, que es el de instalación (el SN).
+  Está desarmado en [`analisis/pantalla/tienda_orden.md`](../analisis/pantalla/tienda_orden.md), con las
+  direcciones. Las prendas que se importan de un cliente donador llegan todas con `Default`, así que salen juntas
+  en un solo bloque. Para moverlas de sección:
+  `python -X utf8 herramientas/clothing_porter.py condicion --server . --kind 1 --poner New --ultimos 300 --solo-ver`;
+  sin `--solo-ver` las escribe, y solo toca esa celda de cada prenda (comprobado sobre la tabla real: 249 líneas
+  cambiadas de 303 595, ninguna prenda de fuera de la lista). Qué prendas merecen `New` o `Hot` es una decisión de
+  contenido y la herramienta no la toma: hay que darle la lista (`--sn`), las últimas instaladas (`--ultimos`) o un
+  tramo (`--desde-sn`). Un aviso: la tienda la dibuja el cliente con sus
+  propias tablas, así que no cambia nada para los jugadores hasta que se reparta `itemtable.slk.spak`, cosa que
+  `armar_version_cliente.py` hoy no hace.
 - **Otros:**
   - XIGNCODE y GameGuard: 167 y 267;
   - aviso de objetos raros en el chat: 2081 → 2082 (depende de la caja aleatoria).

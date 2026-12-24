@@ -104,14 +104,14 @@ class SinCashTests(unittest.TestCase):
                 self.assertEqual(sn in GENERALES_CON_BONO, factor == 20)
 
     def test_sin_descuento_queda_un_solo_precio(self):
-        # Discount (7) o Discount2 (9) -> Default (0), New (2) en generales, en la fila y en la copia del objeto; las
+        # Discount (7) o Discount2 (9) -> Default (1), New (2) en generales, en la fila y en la copia del objeto; las
         # demas condiciones quedan.
         sitios = ((0x7FBB1B, 0x7FBB29, 0x1A, 0x1B, 0x20, "esi", 0x18, 1),    # ropa (desde la copia de la condicion)
                   (0x7FBC30, 0x7FBC3E, 0x1A, 0x1B, 0x20, "esi", 0x18, 1),    # accesorios
                   (0x7FBD5C, 0x7FBD6A, 0x1B, 0x1C, 0x21, "esi", 0x18, 1),    # conjuntos
                   (0x81C2DC, 0x81C31B, 0x17, 0x1B, 0x23, "ebx", 0x9A, 4))    # generales (u32)
         for inicio, fin, en_cond, en_tipo, en_precios, objeto_en, en_copia, ancho in sitios:
-            sin_banda = 2 if ancho == 4 else 0      # generales: New, para que la pestana de salas VIP las siga listando
+            sin_banda = 2 if ancho == 4 else 1      # generales: New, para que la pestana de salas VIP las siga listando
             for antes, despues in ((7, sin_banda), (9, sin_banda), (0, 0), (3, 3), (11, 11)):
                 with self.subTest(sitio=hex(inicio), condicion=antes):
                     fila = self.fila(2, (60, 120, 240, 720), en_tipo, en_precios, tipo_u32=ancho == 4)

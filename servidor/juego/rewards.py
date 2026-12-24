@@ -16,9 +16,17 @@ BASE_EXP, SCORE_PER_EXP = 20, 1000
 BASE_BEAT, SCORE_PER_BEAT = 100, 200
 WINNER_BONUS = 1.2  # primer puesto con dos o más personas en la sala
 FIELD_MAX = 32767   # int16 del paquete
-# Salta salta (19) puntua de 1 en 1: para el premio, cada punto vale lo que 100 de los demas modos (lo que valia
-# antes cada salto), asi la Exp y el Beat no se hunden.
-MODE_SCALE = {19: 100}
+# Cada modo puntua a su manera y de esos puntos salen la Exp y el Beat, asi que los que se salen de la norma llevan
+# su escala, como (multiplicar, dividir). Van por separado porque casi nunca hace falta la misma en las dos:
+#   Sin parar (17 y 18) encadena varias canciones, asi que su Exp alta esta bien y lo unico que sobra es el Beat:
+#   con los puntajes reales (676 465 y 1 427 897 medidos el 23-dic-2026) se iba siempre al tope, porque la formula
+#   por puntos llega a 1400 con solo 260 000. El 18 ya multiplica por 3 (room_runtime.NONSTOP_FACTOR), asi que su
+#   divisor es el triple y los dos pagan igual.
+#   Salta salta (19) puntua de 1 en 1 (1 o 2 por salto) y una cancion da unos 27 saltos (medido sobre las 237
+#   canciones), asi que se quedaba corto en las dos: pagaba menos que jugar mal en cualquier otro modo.
+# Solo tocan la formula por puntos: los modos que mandan juicios cobran el Beat por desempeno y no pasan por aqui.
+EXP_SCALE = {19: (5000, 1)}
+BEAT_SCALE = {17: (1, 7), 18: (1, 21), 19: (1800, 1)}
 # Beat por desempeño (regla propia, 20-dic-2026, pedida por Eñeños). Antes el Beat salía del puntaje (100 + puntos/200) y
 # con puntajes de millones daba ~20 000 por canción. El cliente no trae tabla de premio por canción (la del modo evento,
 # gamemode_eventmodereward, paga decenas o cientos de GM), así que se cuenta lo que hizo cada jugador:
@@ -28,6 +36,12 @@ MODE_SCALE = {19: 100}
 BEAT_BY_PERFORMANCE = {"bajo": 200, "medio": 600, "alto": 1000, "all_combo": 1400}
 HIGH_SHARE, MID_SHARE = 0.8, 0.5
 WOW, GOOD = 4, 3
+
+
+def scaled(score, scale, mode):
+    """Los puntos de un modo llevados a la escala comun, para que el premio no dependa de como puntue cada uno."""
+    multiply, divide = scale.get(mode, (1, 1))
+    return score * multiply // divide
 
 
 def performance(judges):
@@ -44,13 +58,14 @@ def performance(judges):
 
 def song_rewards(score, rank=1, humans=1, mode=None, judges=None):
     """(exp, beat) por una canción con esa puntuación. Sin puntuación no hay premio. La Exp sale de los puntos; el
-    Beat, del desempeño (judges). Los modos que no mandan juicios cobran por puntos, con el tope del all combo."""
+    Beat, del desempeño (judges). Los modos que no mandan juicios (17, 18 y 19) cobran por puntos, con el tope del
+    all combo y cada uno con su escala (EXP_SCALE, BEAT_SCALE)."""
     if score <= 0:
         return 0, 0
-    score *= MODE_SCALE.get(mode, 1)
-    exp = BASE_EXP + score // SCORE_PER_EXP
+    exp = BASE_EXP + scaled(score, EXP_SCALE, mode) // SCORE_PER_EXP
     level = performance(judges)
-    beat = BEAT_BY_PERFORMANCE[level] if level else min(BASE_BEAT + score // SCORE_PER_BEAT, BEAT_BY_PERFORMANCE["all_combo"])
+    beat = (BEAT_BY_PERFORMANCE[level] if level else
+            min(BASE_BEAT + scaled(score, BEAT_SCALE, mode) // SCORE_PER_BEAT, BEAT_BY_PERFORMANCE["all_combo"]))
     if humans > 1 and rank == 1:
         exp, beat = int(exp * WINNER_BONUS), int(beat * WINNER_BONUS)
     return min(exp, FIELD_MAX), min(beat, FIELD_MAX)

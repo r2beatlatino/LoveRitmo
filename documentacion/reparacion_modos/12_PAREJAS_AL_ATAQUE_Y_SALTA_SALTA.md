@@ -37,7 +37,7 @@ Estado: **[T]** (falta [V]: no se ha visto en el juego). Protocolo completo en `
 - `JUMP_POINTS`: 1, 1 y 2 por jugador según la misión, y el doble desde el sexto salto seguido.
 - Se junta el mismo salto de toda la sala (hasta 2 s). Quien llega tarde repite los movimientos de los demás.
 - Combo, una vez por salto: los dos bien, sube; uno de los dos, se mantiene; ninguno, vuelve a 0. Quien juega solo lo pierde al fallar. El cliente solo fija los 6 saltos y que el tiempo combo acabe cuando no acierta nadie; que uno solo lo mantenga es regla propia.
-- `rewards.MODE_SCALE`: para la EXP y el Beat, un punto del 19 vale 100, lo que valía antes cada salto. El premio solo sube en la misión 3, donde el salto vale ahora el doble.
+- `rewards.EXP_SCALE` y `rewards.BEAT_SCALE`: el 19 puntúa de 1 en 1 y una canción da unos 27 saltos, así que un punto vale 5.000 para la EXP y 1.800 para el Beat. Van por separado porque el Beat se tapa en 1.400 y la EXP no: con la escala vieja (100 para las dos) una canción típica pagaba 149 de Beat, menos que jugar mal en cualquier otro modo. El premio solo sube en la misión 3, donde el salto vale el doble.
 
 ## Pruebas
 `PairAttackTests` y `JumpTests` (`pruebas/test_gameplay_cooperativos.py`), con 1, 2, 4 y 6 jugadores, desfase, repetidos, salidas y partidas seguidas.
