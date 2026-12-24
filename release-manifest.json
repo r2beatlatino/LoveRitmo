@@ -38,7 +38,7 @@
     "analisis/paquetes/mensajero_gritos.md": "cd6035612ff11531d089501a7058c4178c849cf1ff31094bb4a399e542146fbb",
     "analisis/paquetes/ranking.md": "79c2cf71a787d73d1c049478588c7d99c507cb702a803b0915e1c1d39fe53ca4",
     "analisis/paquetes/sala_expulsar_emociones.md": "eedec5bd077580da3632df91c723268c6648727ff270519682fa3e1460685919",
-    "analisis/paquetes/vehiculos_mano_jardin_emociones.md": "da0d1c1a5e18c92661d2bd9bef24359ec784dd4b519811adf095075c6d6624e8",
+    "analisis/paquetes/vehiculos_mano_jardin_emociones.md": "171b0fc138ffe7597bd9daf4c2d05b7e93c482e130aaca34a2078dabe828999e",
     "analisis/paquetes/venta_y_deseos.md": "7edbb89a57140dad2319aa972c92a919609960af1f0d2aadcbdc383b58035abc",
     "cliente/__init__.py": "c0ea4b188e6ab92d4def94656782a857bb6c08b953664d32817a3a418e1e3c6c",
     "cliente/activate_audio_overlay.ps1": "8a73ad41c8314d3076e3104ca80930479582aa374262c560bdbeca59df7c1430",
@@ -223,7 +223,7 @@
     "pruebas/test_pantalla_libre.py": "534b606e1df9104a8345667b3a2f5830879143a43a9069558824ae00d10bb54b",
     "pruebas/test_pets_and_boxes.py": "7774927550dcf30bc7ce9e3011befc3b11a156a79c03c4122c82d5adb8ae508d",
     "pruebas/test_premio_desempeno.py": "5d86adb0e50b97f7abab655560f8dea7bc9f9c4bd94d6e380255432489193a6a",
-    "pruebas/test_private_server.py": "4687a83c0dceb4531da1fc002f579fc47e4a139e1212ba4ae3d2278d5894dffb",
+    "pruebas/test_private_server.py": "3bd7b328816a8314e788a397763bf98781be852012cdf73865de58fcbec00f3e",
     "pruebas/test_ranuras.py": "bf46fea5347e4e62e497dca4448e1c4cf23654dada6fb7329ce76004ddc9a66e",
     "pruebas/test_reparacion2_bomba.py": "5e45bed8a35cd58acec912d0b9dca2dc15826746985b73215fe338fc24c6fe65",
     "pruebas/test_reparacion2_escalera.py": "2d0d8cc7a0954f1f4fc3263d24c76c10fa990d1622151c0ce65f39db6f0b60f4",
@@ -275,7 +275,7 @@
     "servidor/juego/fam.py": "b92227cb3cbdc793b4ea09c5c15ec42add9dc38c8790e438c2bcb95616690b96",
     "servidor/juego/fam_quickmatch.py": "423911e7224231aa47eea746a3e1b622c55e7f51ee2db4ef9568e657bf57f152",
     "servidor/juego/fam_story.json": "4bd6fe25082d26ee5e66c089b0e61b23b007f588ff32a09f949004fadd3cca74",
-    "servidor/juego/garden.py": "ed0a44164f27b76e08a3fe1b15131b619b5d3b6f9e557937c82ce01cded1d412",
+    "servidor/juego/garden.py": "aa34be921098f72ea5f19c90516ebcf3a4eeba630f9b1de389c33986b7bfda94",
     "servidor/juego/garden_table.json": "857497057822ae803798ecaf969c1324421e22f1884499c18666400eb81cee4c",
     "servidor/juego/invites.py": "8654488c29a43af65594a82ad0b5429587888a800821040322fdc15ec4abe0cf",
     "servidor/juego/lobby.py": "68890d094bf3c4eef79fcf5318baa698aeee45edde8ff3f4dded0df54827a9a1",
@@ -312,7 +312,7 @@
     "servidor/login/bkg_http.py": "cf594e6f39b27eceef33184bccc68b6f4f730ffe0351cf7bf7535d93d48a822a",
     "servidor/login/enenos_canje.py": "f599833e8b27df4c37845ee0e0db3efdf8f3fcdc2acdc90dd5e42886d483a2be",
     "servidor/login/enenos_pass.py": "b6f328031e00a07d2279158b3b03e5d6a688c0fc95ceebafda41c4e3916f29d2",
-    "servidor/main.py": "bccc8ead3500e8681bf6e8a9dbff3ebf220f84288d80742a5bbb7ef5d2cedbbc",
+    "servidor/main.py": "102cdf883589eb0624a60cd40d983f0950bbf85d6c52938942fcb3c3c676887b",
     "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e"
   }
 }
