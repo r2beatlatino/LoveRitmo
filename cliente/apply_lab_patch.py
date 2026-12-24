@@ -30,6 +30,13 @@ CLIENT_FIXES = (
     # de CGameStage_Xigncode: con 0 no se carga nada de XIGNCODE. El unico otro uso, la prueba del
     # paquete SC_SEND_SOFTNYXXIGNCODE (0x00468cbc), ignora el resultado y este servidor no lo envia.
     (0x00d3fa2d, "01", "00", "Desactivar XIGNCODE (interruptor estatico del cliente: no carga x3.xem ni lanza xm.exe)"),
+    # NetComponent_LoginDirect::OnRecv_SC_LOGIN (0x005db20d): los modos 1 a 3 guardan la cuenta, la clave de
+    # sesion y el codigo de local que manda el servidor, y los repiten en CS_GAMELOGIN (asi se distinguian
+    # las PCs de un cibercafe). El modo 4 (login directo, el que usamos) los reemplazaba por el SN de
+    # NetSetup.ini y una clave en ceros: con varias personas detras de una IP se cruzaban las cuentas.
+    # cmp eax, 3 -> cmp eax, 4: el modo 4 sigue el mismo camino que los demas.
+    # OJO: el servidor tiene que mandar la clave (encode_login_accepted) ANTES de publicar este cliente.
+    (0x005db26e, "83f8037e4a", "83f8047e4a", "SC_LOGIN: guardar la clave de sesion tambien en el modo 4"),
     # 12-dic (Eñeños): el juego se llama «Love Bit». El titulo de la ventana es la cadena UTF-16 de .rdata
     # 0x00b86d64 (su unico uso: 0x0096cd48, al crear la ventana). Mismo largo, rellenado con ceros.
     (0x00b86d64, "4c006f007600650020005200690074006d006f000000", "4c006f00760065002000420069007400000000000000", "Titulo de la ventana: Love Bit"),

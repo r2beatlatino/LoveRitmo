@@ -90,7 +90,7 @@ CS_DESC_EVENT, CS_REQ_VEHICLES, CS_REQ_HANDGRIP = 98, 2011, 2038
 CS_REQ_MAKECOUPLE, SC_ANS_MAKECOUPLE = 239, 240
 from servidor.juego import rooms
 from servidor.juego.rooms import JoinRefused, RoomRegistry, Seat
-from servidor.login.auth_protocol import ConnectionGuard, PacketRate, extract_credentials, extract_username, parse_direct_login, is_game_login, record_layout, LOGIN_PACKETS, GAME_LOGIN_PACKET
+from servidor.login.auth_protocol import ConnectionGuard, PacketRate, extract_credentials, extract_username, parse_direct_login, is_game_login, game_login_key, encode_login_accepted, record_layout, LOGIN_PACKETS, GAME_LOGIN_PACKET
 from servidor.juego import shop
 
 
@@ -1439,8 +1439,7 @@ class LabServer:
                             self.lobby.join(account, send)
                             await self.fam_presence(account, fam.ONLINE)
                     logged_in = True
-                    response = b"\x01" + struct.pack("<I", account) + b"\0" * 16 + struct.pack("<I", int(time.time())) + b"\0" * 16
-                    await send(SC_LOGIN, response)
+                    await send(SC_LOGIN, encode_login_accepted(account, self.accounts.session_key(account) if self.public else b""))
                 elif identifier == CS_REQ_SVRLIST and logged_in:
                     await send(SC_SEND_SVRLIST, encode_server_list_body(default_channels(self.game_port, address=self.public_address, layout=self.layout)))
                     await send(SC_SEND_SVRLIST, encode_server_list_body([]))
@@ -1504,8 +1503,12 @@ class LabServer:
                         ttl = self.config["session_ttl_s"]
                         # Las cuentas ya conectadas nunca se reasignan (varios jugadores en la misma IP).
                         inside = tuple(key for key, other in self.online.items() if not other.is_closing())
-                        if is_game_login(body):
-                            # El cliente real solo permite reconocer la sesion por la IP.
+                        key = game_login_key(body) if is_game_login(body) else None
+                        if key is not None:
+                            # La clave que le dio SC_LOGIN: dice quien es aunque entren varios a la vez.
+                            account = self.accounts.claim_by_key(ip, key, ttl)
+                        elif is_game_login(body):
+                            # Juego sin actualizar: solo se lo puede reconocer por la IP.
                             account = self.accounts.claim_session(ip, ttl=ttl, exclude=inside)
                         else:
                             # Elegir la cuenta por su nombre solo se admite desde esta maquina: desde
@@ -1517,10 +1520,11 @@ class LabServer:
                             else:
                                 account = self.accounts.claim_session(ip, ttl=ttl, exclude=inside, login_id=claimed or "")
                         if account is None:
-                            event("game_login_rejected", reason="sin_sesion_de_login")
+                            event("game_login_rejected", reason="sin_sesion_de_login", by_key=key is not None)
                             await send(6, b"\x00\x00\x00")
                             await asyncio.sleep(1)
                             break
+                        event("game_login_accepted", account_id=account, by_key=key is not None)
                         await self.replace_online(account, writer, event)
                     logged_in = True
                     if is_game_login(body):

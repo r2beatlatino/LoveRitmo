@@ -147,6 +147,29 @@ class AccountTests(unittest.TestCase):
         self.store.open_session(bob, "10.0.0.1", 60)
         self.assertEqual(self.store.claim_session("10.0.0.1", exclude=(alice, bob)), bob)
 
+    def test_session_key_tells_apart_players_behind_one_ip(self):
+        alice = self.store.create("alice", "secret1")
+        bob = self.store.create("bob_2", "secret2")
+        self.store.open_session(alice, "10.0.0.1", 60)
+        self.store.open_session(bob, "10.0.0.1", 60)
+        a, b = self.store.session_key(alice), self.store.session_key(bob)
+        self.assertEqual((len(a), len(b)), (16, 16))
+        self.assertNotEqual(a, b)
+        # En cualquier orden y mas de una vez (cambio de canal).
+        for key, account in ((b, bob), (a, alice), (b, bob)):
+            self.assertEqual(self.store.claim_by_key("10.0.0.1", key, 60), account)
+        self.assertIsNone(self.store.claim_by_key("10.0.0.2", a, 60))
+        self.assertIsNone(self.store.claim_by_key("10.0.0.1", b"x" * 16, 60))
+        # Quien no manda clave no puede quedarse con una sesion que ya la mostro.
+        self.assertIsNone(self.store.claim_session("10.0.0.1", ttl=60))
+        # Un login nuevo cambia la clave; la vieja ya no sirve.
+        self.store.open_session(alice, "10.0.0.1", 60)
+        self.assertIsNone(self.store.claim_by_key("10.0.0.1", a, 60))
+        self.store.ban("bob_2", 3600, "prueba")
+        self.assertIsNone(self.store.claim_by_key("10.0.0.1", b, 60))
+        self.clock.now += 61
+        self.assertEqual(self.store.session_key(alice), b"")
+
     def test_session_expires(self):
         alice = self.store.create("alice", "secret1")
         self.store.open_session(alice, "10.0.0.1", 60)
@@ -4667,6 +4690,35 @@ class PasswordTicketTests(TicketGateTestCase):
         client, body = await self.direct_login(answer["ticket"])
         self.assertEqual(body[0], 5)
         client.close()
+
+    async def test_players_entering_together_get_their_own_account(self):
+        # Los dos pasan por el login antes de que ninguno llegue al canal, y llegan al reves.
+        keys = {}
+        for name, secret in (("alice", "secret1"), ("bob_2", "secret2")):
+            _, answer = await self.http("POST", "/entrar", {"usuario": name, "clave": secret})
+            client, body = await self.direct_login(answer["ticket"])
+            # [1][u32 cuenta][16 clave][u32 codigo de local = 0][16 sin uso]
+            self.assertEqual((len(body), body[0], body[21:]), (41, 1, bytes(20)))
+            keys[name] = body[1:21]
+            client.close()
+
+        async def enter(head):
+            game = FakeClient(self.server)
+            await game.connect(self.ports[1])
+            await game.send(5, head[:4] + struct.pack("<II", 196610, 285624614) + head[4:] + b"192.168.10.123" + bytes(6))
+            return game, await game.receive()
+
+        games = []
+        for name, account in (("bob_2", self.bob), ("alice", self.alice)):
+            before = set(self.server.online)
+            game, answer = await enter(keys[name])
+            self.assertEqual((answer[0], answer[1][0]), (6, 1))
+            self.assertEqual(set(self.server.online) - before, {account})
+            games.append(game)
+        game, answer = await enter(struct.pack("<I", self.alice) + b"\x07" * 16)
+        self.assertEqual(answer, (6, bytes(3)))
+        for each in (game, *games):
+            each.close()
 
     async def test_password_rejections(self):
         self.assertEqual(await self.http("POST", "/entrar", {"usuario": "alice", "clave": "mala"}), (401, {"error": "credenciales_incorrectas"}))
