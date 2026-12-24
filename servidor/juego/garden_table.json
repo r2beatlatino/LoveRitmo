@@ -566,7 +566,7 @@
   "16": {
    "type": 1,
    "name": "Maceta flor blanca",
-   "sell": false,
+   "sell": true,
    "condition": "",
    "currency": "GMoney",
    "prices": [
@@ -2885,7 +2885,7 @@
     2400,
     7200
    ],
-   "level": 0,
+   "level": 20,
    "growth": 0,
    "spoil": 0,
    "reward": [
@@ -2918,7 +2918,7 @@
     2800,
     2800
    ],
-   "level": 0,
+   "level": 15,
    "growth": 0,
    "spoil": 0,
    "reward": [
@@ -2928,14 +2928,14 @@
     0,
     0
    ],
-   "bonus": 0,
+   "bonus": 9,
    "helper_reward": [
     0,
     0,
     0
    ],
-   "helper_bonus": 0,
-   "random": 0,
+   "helper_bonus": 15,
+   "random": 3,
    "random_kind": 0,
    "random_sn": 0
   },
@@ -2951,7 +2951,7 @@
     5200,
     5200
    ],
-   "level": 0,
+   "level": 15,
    "growth": 1920,
    "spoil": 7680,
    "reward": [
@@ -3074,16 +3074,82 @@
   "92": {
    "type": 1,
    "name": "Maceta Bebé",
-   "sell": false,
+   "sell": true,
    "condition": "",
-   "currency": "",
+   "currency": "Cash",
    "prices": [
+    3400,
+    3400,
+    3400,
+    3400
+   ],
+   "level": 25,
+   "growth": 0,
+   "spoil": 0,
+   "reward": [
+    0,
     0,
     0,
     0,
     0
    ],
-   "level": 0,
+   "bonus": 15,
+   "helper_reward": [
+    0,
+    0,
+    0
+   ],
+   "helper_bonus": 15,
+   "random": 3,
+   "random_kind": 0,
+   "random_sn": 0
+  },
+  "93": {
+   "type": 2,
+   "name": "Semillas del lirio",
+   "sell": true,
+   "condition": "",
+   "currency": "Cash",
+   "prices": [
+    4700,
+    4700,
+    4700,
+    4700
+   ],
+   "level": 25,
+   "growth": 1440,
+   "spoil": 5670,
+   "reward": [
+    350,
+    525,
+    0,
+    0,
+    53
+   ],
+   "bonus": 0,
+   "helper_reward": [
+    175,
+    263,
+    0
+   ],
+   "helper_bonus": 0,
+   "random": 1,
+   "random_kind": 15,
+   "random_sn": 36
+  },
+  "94": {
+   "type": 0,
+   "name": "Skin de Invierno",
+   "sell": true,
+   "condition": "",
+   "currency": "Cash",
+   "prices": [
+    600,
+    1200,
+    2400,
+    7200
+   ],
+   "level": 13,
    "growth": 0,
    "spoil": 0,
    "reward": [
@@ -3104,38 +3170,38 @@
    "random_kind": 0,
    "random_sn": 0
   },
-  "93": {
+  "95": {
    "type": 2,
-   "name": "Semillas del lirio",
-   "sell": false,
+   "name": "Semilla de Invierno",
+   "sell": true,
    "condition": "",
-   "currency": "",
+   "currency": "Cash",
    "prices": [
-    0,
-    0,
-    0,
-    0
+    6300,
+    6300,
+    6300,
+    6300
    ],
-   "level": 0,
-   "growth": 0,
-   "spoil": 0,
+   "level": 13,
+   "growth": 2100,
+   "spoil": 8400,
    "reward": [
+    490,
+    735,
     0,
     0,
-    0,
-    0,
-    0
+    74
    ],
    "bonus": 0,
    "helper_reward": [
-    0,
-    0,
+    245,
+    368,
     0
    ],
    "helper_bonus": 0,
-   "random": 0,
-   "random_kind": 0,
-   "random_sn": 0
+   "random": 1,
+   "random_kind": 15,
+   "random_sn": 38
   },
   "96": {
    "type": 1,
@@ -3399,7 +3465,7 @@
    "helper_bonus": 0,
    "random": 1,
    "random_kind": 15,
-   "random_sn": 0
+   "random_sn": 38
   }
  }
 }

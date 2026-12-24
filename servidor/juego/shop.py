@@ -29,14 +29,15 @@ RETIRED_GENERAL_SNS = frozenset((435, 460, 389, 390, 491, 492))
 PET_EVOLUTION_SN = 754
 PET_EVOLUTION_PRICE = 120000
 # Sin Cash (documentacion/SIN_CASH.md): Love Bit es gratis y no se vende Cash. El parche del cliente
-# (cliente/sin_cash.py) muestra los objetos de Cash de ropa, accesorios, generales y conjuntos en Beat, a
+# (cliente/sin_cash.py) muestra los objetos de Cash de ropa, accesorios, generales, conjuntos, pareja y Fam en Beat, a
 # CASH_A_BEAT Beats por Cash, y manda pago 2. Aca se cobra lo mismo. Un cliente sin el parche sigue mandando
 # pago 3 y se le cobra Cash como antes (el servidor ya no da Cash, asi que en la practica no puede comprarlos).
 # Lo que da bonos va a CON_BONO Beats por Cash: los accesorios con columnas Bonus_* (catalogo: 'bonus') y los
-# generales de GENERALES_CON_BONO (la misma lista que cliente/sin_cash.py).
+# generales de GENERALES_CON_BONO y las joyas de pareja de JOYAS_CON_BONO (las mismas listas que cliente/sin_cash.py).
+# El jardin (tipo 0x11) tiene su propia compra: servidor/juego/garden.py.
 CASH_A_BEAT = 10
 CON_BONO = 20
-CASH_EN_BEAT = (1, 7, 8, 9)     # las tablas que convierte el parche
+CASH_EN_BEAT = (1, 7, 8, 9, 11, 12)     # las tablas que convierte el parche (11 pareja, 12 Fam)
 PRECIO_MAXIMO = 0x7FFFFFFF
 GENERALES_CON_BONO = frozenset((
     9, 10, 111, 115, 131, 157, 166, 167, 168, 176, 182, 183, 192, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
@@ -44,12 +45,15 @@ GENERALES_CON_BONO = frozenset((
     404, 405, 406, 407, 408, 409, 410, 420, 424, 444, 459, 479, 493, 494, 504, 567, 624, 631, 704, 705, 716, 753, 763,
     813, 979, 1133, 1134, 1406,
 ))
+# Joyas de pareja que dan % de EXP (bonuses.COUPLE_JEWELS).
+JOYAS_CON_BONO = frozenset((5, 32, 33, 34, 37, 50, 63, 64, 67, 68, 71, 74, 78, 79, 80, 81))
 
 
 def con_bono(entry):
     """Si el objeto da bonos de EXP, Beat, Amor, Fam, VIP o superpoder (se cobra a CON_BONO)."""
     kind = entry.get('kind') if entry else None
-    return bool(kind == 7 and entry.get('bonus') or kind == 8 and entry.get('sn') in GENERALES_CON_BONO)
+    return bool(kind == 7 and entry.get('bonus') or kind == 8 and entry.get('sn') in GENERALES_CON_BONO
+                or kind == 11 and entry.get('sn') in JOYAS_CON_BONO)
 
 
 def condition(entry):
@@ -57,7 +61,8 @@ def condition(entry):
     solo precio, sin la banda de descuento); en los generales (8) a New, porque la pestana de salas VIP esconde las
     Default. La usan los cupones (Condition_Type)."""
     value = entry.get('condition')
-    if value in ('Discount', 'Discount2') and entry.get('currency') == 'Cash' and entry.get('kind') in CASH_EN_BEAT:
+    # Pareja y Fam (11, 12) no tienen filas con descuento y su parche no toca la condicion.
+    if value in ('Discount', 'Discount2') and entry.get('currency') == 'Cash' and entry.get('kind') in (1, 7, 8, 9):
         return 'New' if entry.get('kind') == 8 else 'Default'
     return value
 

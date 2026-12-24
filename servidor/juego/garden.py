@@ -26,11 +26,13 @@ BASIC_SKIN = 1                # byCondition Basic: el cliente la busca si la pie
 BASIC_SKIN_UID = 0x7F000000   # + cuenta: fuera del rango de uids de la tienda (3 000 000 en adelante)
 RELEASE = b"\x00"             # cualquier resultado distinto de 1, fc, fd, fb, ff: solo libera el candado
 IN_USE, FREE = 1, 2           # byte de estado del registro del 2033
-SELL_REFUND = 0.5             # venta: la mitad del precio en Beat (regla propia; lo de Cash no devuelve)
+SELL_REFUND = 0.25            # venta: lo que muestra el cliente, un cuarto del precio permanente en Beat (sell_price)
 # Ayudantes (reglas propias): ayudas gratis por dia; despues el juego ofrece pagar 3 corazones (0x0085308e).
 HELPS_PER_DAY = 3
 HELP_HEARTS = 3
-COMPLETE_HEARTS_PER_HOUR = 1  # "completar ya" en el jardin propio: 1 corazon por hora que falta (minimo 1)
+# "completar ya" en el jardin propio: lo que muestra el cliente (0x0067bb95): 1 corazon cada 90 minutos que faltan si
+# la semilla es de Beat y cada 60 si es de Cash. Con el parche sin Cash todas son de Beat; minimo 1.
+COMPLETE_SECONDS_PER_HEART = 5400
 GROWING, ASKED, HELPED = 1, 2, 0   # byte 1 de la maceta: creciendo, ayuda pedida, ayudante aceptado
 HEART_SHORTAGE, ASK_HEARTS = b"\xfb", 0xFF
 
@@ -56,6 +58,16 @@ def split_time(seconds):
     days, rest = divmod(seconds, 86400)
     hours, rest = divmod(rest, 3600)
     return (min(days, 0xFFFF), hours, *divmod(rest, 60))
+
+
+def sell_price(item):
+    """Lo que muestra el dialogo de venta del jardin: un cuarto del precio permanente en Beat. Con el parche sin Cash,
+    lo de Cash ya se ve en Beat x10 (shop.beat_price): un cuarto de eso."""
+    from servidor.juego import shop
+    price = item["prices"][3]
+    if item["currency"] == "Cash":
+        price = shop.beat_price(price)
+    return max(0, int(price * SELL_REFUND))
 
 
 class GardenStore:
@@ -271,7 +283,7 @@ class GardenStore:
         pot, now = self.pots(account).get(index), clock()
         if pot is None or not pot["grow_end"] or pot["grow_end"] <= now:
             raise ValueError("no esta creciendo")
-        hearts = max(1, -(-int(pot["grow_end"] - now) // 3600)) * COMPLETE_HEARTS_PER_HOUR
+        hearts = max(1, -(-int(pot["grow_end"] - now) // COMPLETE_SECONDS_PER_HEART))
         if not self.spend_hearts(account, hearts):
             return [(SC_ANS_FLOWERGARDEN, HEART_SHORTAGE)]
         spoil_end = max(pot["spoil_end"], now + 60)
@@ -425,9 +437,12 @@ class GardenStore:
         if item["level"] > self.garden(account)["level"]:
             return fail("nivel_de_jardin_insuficiente")
         field = {2: "beat", 3: "cash"}.get(request["payment"])
-        if field is None or {"GMoney": "beat", "Cash": "cash"}.get(item["currency"]) != field:
-            return fail("moneda_incompatible")
+        currency = {"GMoney": "beat", "Cash": "cash"}.get(item["currency"])
         price = item["prices"][duration - 1]
+        if (currency, field) == ("cash", "beat"):
+            price = shop.beat_price(price)   # Sin Cash: el parche muestra lo de Cash en Beat x10 y manda pago 2
+        elif field is None or currency != field:
+            return fail("moneda_incompatible")
         # Solo las pieles caducan (dia, semana, mes o permanente); macetas y semillas tienen un precio unico.
         days = {1: 1, 2: 7, 3: 30, 4: 0}[duration] if item["type"] == SKIN else 0
         expires = now + days * 86400 if days else 0
@@ -458,7 +473,8 @@ class GardenStore:
             return [refused]
         row = self.connection.execute("SELECT price, currency FROM character_shop_items WHERE uid = ? AND account = ?",
                                       (uid, account)).fetchone()
-        refund = int(row[0] * SELL_REFUND) if row and row[1] == "beat" else 0
+        # Nunca mas de un cuarto de lo pagado: una piel por un dia no devuelve el cuarto de la permanente.
+        refund = min(sell_price(ITEMS[sn]), int(row[0] * SELL_REFUND)) if row and row[1] == "beat" else 0
         with self.connection:
             self.connection.execute("DELETE FROM character_shop_items WHERE uid = ? AND account = ?", (uid, account))
         profile = self.characters.profile(account)
