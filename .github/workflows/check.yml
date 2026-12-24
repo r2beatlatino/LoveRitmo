@@ -1,5 +1,9 @@
 name: Validate clean source package
-on: [push, pull_request]
+# En una rama con PR alcanza con la vuelta del PR: el push repetia lo mismo.
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
 jobs:
   validate:
     runs-on: windows-latest

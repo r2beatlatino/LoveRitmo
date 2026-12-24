@@ -26,6 +26,7 @@ if "servidor.juego.progression" not in sys.modules:
     stub.experience_for_level = lambda level, experience: max(experience, 0)
     sys.modules["servidor.juego.progression"] = stub
 
+from pruebas import reloj
 from servidor.comun import server_config
 from servidor.login.accounts import AccountStore, client_secret
 from servidor.login.auth_protocol import ConnectionGuard, PacketRate, extract_credentials, layout_summary
@@ -277,6 +278,11 @@ class FakeClient:
 
 class ServerTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        reloj.adelantar(self)
+        # Contraseñas de prueba con un scrypt barato: el de verdad se comprueba en AccountTests.
+        cheap = mock.patch.dict("servidor.login.accounts.SCRYPT", {"n": 16})
+        cheap.start()
+        self.addCleanup(cheap.stop)
         self.directory = tempfile.TemporaryDirectory()
         self.config = public_config()
         self.accounts = AccountStore(transform=self.config["password_transform"])
