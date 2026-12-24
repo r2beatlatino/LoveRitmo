@@ -51,6 +51,10 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
   tramo (`--desde-sn`). Un aviso: la tienda la dibuja el cliente con sus
   propias tablas, así que no cambia nada para los jugadores hasta que se reparta `itemtable.slk.spak`, cosa que
   `armar_version_cliente.py` hoy no hace.
+- **Batalla Fam (modo 22):** no arranca. El cliente manda 186 `{22, 1}` para pedir los nombres de las dos Fam y el
+  servidor lo rechaza; falta contestar 187 `{22, 1, char[20], char[20]}` (0x008cf5c3).
+- **Sin parar con alguien colgado (17 y 18):** el servidor ya repite su total para que el marcador de los demás no se
+  congele (24-dic-2026), pero solo está probado con prueba automática; falta verlo con clientes reales.
 - **Otros:**
   - XIGNCODE y GameGuard: 167 y 267;
   - aviso de objetos raros en el chat: 2081 → 2082 (depende de la caja aleatoria).

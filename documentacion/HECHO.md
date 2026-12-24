@@ -32,6 +32,11 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
   - 16:9 de 1280×720 a 4K, además de 1366×768;
   - 16:10 y 21:9;
   - el lanzador solo ofrece las que caben en la pantalla.
+- **Cliente en paquetes** (publicado en prueba y prod el 24-dic-2026, versión 2026.12.26): de 241.956 archivos a 5.110.
+  - El juego lee sus propios `.PAK`, uno por carpeta y partidos en trozos de hasta 300 MB por el tope de la CDN
+    ([ARREGLOS_CLIENTE.md](ARREGLOS_CLIENTE.md)). El launcher no comprime ni une nada.
+  - Un `.spak` suelto le gana al paquete: los parches chicos siguen yendo sueltos.
+  - Se instala en una carpeta nueva y el launcher borra la vieja cuando la nueva está completa. *Probado con el juego.*
 - **FPS** sin límite o sincronizados con el monitor.
 - **Pantalla panorámica centrada.** Funciona en:
   - la barra de notas, la onda azul y la cuenta atrás;
