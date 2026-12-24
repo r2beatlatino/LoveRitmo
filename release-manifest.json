@@ -313,7 +313,7 @@
     "servidor/juego/wedding_tables.json": "9734025c9e21f1944ed28373da9ca5bf805d1bcd8624b5883d3a01d2b4b424a1",
     "servidor/login/__init__.py": "cc52e60fdd8e4f905157f0a7138fab9515c7c16a400098fc604444f53fe2fd30",
     "servidor/login/accounts.py": "d8001a5d39148b8fd8dd607b691dba19a351f3ce41c19f09bf6665e389954ef5",
-    "servidor/login/auth_protocol.py": "86630c889b09211435ee2eb5403e82ac96b7e1c964cf03490336aaeab82e4b58",
+    "servidor/login/auth_protocol.py": "a92ffb809b8eb36877dd87e57e4e0a06ffb77b3395155ff546be96fe89bc0355",
     "servidor/login/bkg_http.py": "cf594e6f39b27eceef33184bccc68b6f4f730ffe0351cf7bf7535d93d48a822a",
     "servidor/login/enenos_canje.py": "f599833e8b27df4c37845ee0e0db3efdf8f3fcdc2acdc90dd5e42886d483a2be",
     "servidor/login/enenos_pass.py": "b6f328031e00a07d2279158b3b03e5d6a688c0fc95ceebafda41c4e3916f29d2",
