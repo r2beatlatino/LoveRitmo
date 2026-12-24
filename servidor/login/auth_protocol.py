@@ -51,14 +51,32 @@ GAME_LOGIN_SIZE = 48
 
 
 def is_game_login(body):
-    """Paquete 5 del cliente real (48 bytes, capturado 9-dic-2026).
+    """Paquete 5 del cliente real (48 bytes, armado en 0x005d5c3b).
 
-    No trae cuenta, usuario ni ticket: siete enteros que no cambian entre conexiones (el primero es el
-    SN=1 de NetSetup.ini) y, en el byte 28, la IP local del PC como texto. La sesion solo puede
-    reconocerse por la IP de la conexion. El cliente se reconecta al game server al cambiar de canal,
-    asi que la misma sesion debe poder usarse varias veces.
+    u32 numero de cuenta, 8 bytes de version, 16 de clave de sesion, 16 con la IP local del PC como
+    texto y u32 codigo de local. La cuenta, la clave y el codigo son los que mando SC_LOGIN. El cliente
+    se reconecta al game server al cambiar de canal, asi que la misma clave se usa varias veces.
     """
     return len(body) == GAME_LOGIN_SIZE
+
+
+def game_login_key(body):
+    """La clave de sesion del paquete 5, o None si va en ceros.
+
+    En ceros llega de los juegos sin el arreglo de 0x005db26e: con el login directo (modo 4) el cliente
+    no leia la clave de SC_LOGIN.
+    """
+    key = bytes(body[12:28])
+    return key if any(key) else None
+
+
+def encode_login_accepted(account, key):
+    """SC_LOGIN de exito (0x005db20d): [1][u32 cuenta][16 clave de sesion][u32 codigo de local].
+
+    El juego los repite en el paquete 5. El codigo de local (5 y 9 son cibercafes) va en 0. El cliente
+    no lee los ultimos 16 bytes.
+    """
+    return b"\x01" + account.to_bytes(4, "little") + key.ljust(16, b"\0") + bytes(20)
 
 
 def extract_credentials(body):
@@ -86,9 +104,10 @@ def record_layout(base, identifier, body):
     path.parent.mkdir(parents=True, exist_ok=True)
     summary = layout_summary(identifier, body)
     if identifier == GAME_LOGIN_PACKET and len(body) == GAME_LOGIN_SIZE:
-        # Cabecera numerica del paquete 5 (identificadores y fechas, sin texto) y solo la clase de
-        # caracteres de su cadena de 14 bytes, para saber que campo identifica la sesion.
-        summary["header_u32"] = [int.from_bytes(body[i:i + 4], "little") for i in range(0, 28, 4)]
+        # Cuenta y version del paquete 5, si trae clave de sesion (nunca la clave) y solo la clase de
+        # caracteres de la IP local.
+        summary["header_u32"] = [int.from_bytes(body[i:i + 4], "little") for i in range(0, 12, 4)]
+        summary["session_key"] = game_login_key(body) is not None
         text = body[28:48].split(bytes(1), 1)[0]
         summary["text_classes"] = "".join("9" if 48 <= c <= 57 else "a" if chr(c).isalpha() else chr(c) if chr(c) in ".-_:" else "?" for c in text)
     with path.open("a", encoding="utf-8") as stream:

@@ -115,6 +115,9 @@ class AccountStore:
             # encontrar la sesion si el paquete 5 repite ese ID en lugar del usuario.
             if "login_id" not in {row[1] for row in self.connection.execute("PRAGMA table_info(sessions)")}:
                 self.connection.execute("ALTER TABLE sessions ADD COLUMN login_id TEXT NOT NULL DEFAULT ''")
+            # con_clave: el juego de esta sesion ya mostro su clave, asi que por la IP no se entrega mas.
+            if "con_clave" not in {row[1] for row in self.connection.execute("PRAGMA table_info(sessions)")}:
+                self.connection.execute("ALTER TABLE sessions ADD COLUMN con_clave INTEGER NOT NULL DEFAULT 0")
             # Genero de la cuenta (0 chico, 1 chica): el juego lo recibe en SC_GAMELOGIN y con el
             # decide que personaje se puede crear.
             if "gender" not in {row[1] for row in self.connection.execute("PRAGMA table_info(accounts)")}:
@@ -292,10 +295,29 @@ class AccountStore:
         return token
 
     @serialized
+    def session_key(self, account):
+        """Clave de la sesion abierta de una cuenta: los 16 bytes que el juego repite en el paquete 5."""
+        row = self.connection.execute("SELECT token FROM sessions WHERE account = ? AND expires >= ?", (account, self.clock())).fetchone()
+        return bytes.fromhex(row[0]) if row else b""
+
+    @serialized
+    def claim_by_key(self, ip, key, ttl):
+        """La cuenta duena de esa clave de sesion, o None. No mira quien mas esta en esa IP."""
+        now, token = self.clock(), bytes(key).hex()
+        row = self.connection.execute(
+            "SELECT s.account FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ? AND s.ip = ? AND s.expires >= ? AND a.banned_until <= ?",
+            (token, ip, now, now)).fetchone()
+        if row is None:
+            return None
+        with self.connection:
+            self.connection.execute("UPDATE sessions SET claimed = claimed + 1, con_clave = 1, expires = MAX(expires, ?) WHERE token = ?", (now + ttl, token))
+        return row[0]
+
+    @serialized
     def claim_session(self, ip, username=None, account=None, ttl=None, exclude=(), login_id=None):
         """El game server identifica la cuenta por la sesion abierta en el login server.
 
-        El cliente real no envia nada que identifique la cuenta (ver auth_protocol.is_game_login): solo
+        Es el camino de los juegos que no mandan la clave de sesion (ver claim_by_key): solo se tiene
         la IP. La sesion puede reutilizarse mientras siga vigente (el cliente vuelve a entrar al cambiar
         de canal); con ttl se renueva al usarla. Con varios jugadores detras de la misma IP:
           - una reconexion nunca toma la sesion de una cuenta que ya esta dentro (exclude); un login
@@ -304,7 +326,7 @@ class AccountStore:
           - despues las reconexiones, empezando por la cuenta que salio mas recientemente.
         """
         now = self.clock()
-        query = "SELECT s.token, s.account FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.ip = ? AND s.expires >= ? AND a.banned_until <= ?"
+        query = "SELECT s.token, s.account FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.ip = ? AND s.expires >= ? AND a.banned_until <= ? AND s.con_clave = 0"
         params = [ip, now, now]
         excluded = [int(value) for value in exclude]
         if excluded:

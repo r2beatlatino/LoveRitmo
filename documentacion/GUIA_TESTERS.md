@@ -54,7 +54,7 @@ Para probar cosas de dos o más jugadores tú solo, puedes abrir más copias del
    - Cada copia necesita **otra cuenta** y **otra caja de Sandboxie** (`-Caja Caja2`, `-Caja Caja3`…). Las cajas se crean antes en Sandboxie-Plus.
    - Si el servidor está en tu mismo PC, quita `-Servidor`.
 
-**Entrad de uno en uno.** Todas las copias de un PC (o de una misma casa) salen por la misma IP, y el servidor solo las distingue si cada una llega al lobby antes de que entre la siguiente.
+**Con un cliente sin actualizar, entrad de uno en uno.** El cliente actual manda su clave de sesión y no hace falta. En los anteriores, todas las copias de un PC (o de una misma casa) salen por la misma IP, y el servidor solo las distingue si cada una llega al lobby antes de que entre la siguiente.
 
 ## 5. Avisar de un fallo
 

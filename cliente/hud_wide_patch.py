@@ -1,6 +1,5 @@
 """Parche x86 del HUD logico 1024x768, limitado al cliente conocido."""
 import struct
-import pefile
 import json
 from pathlib import Path
 from math import gcd
@@ -329,6 +328,7 @@ def install(source, resolution, section_rva=None, layout='wide'):
     # En 4:3 grande (1440x1080...) el ancho logico es 1024: nada se recoloca, todo se escala parejo.
     if not (width * 3 >= height * 4 and width * 5 <= height * 12 and 720 <= height <= 2160):
         raise ValueError('Resolucion panoramica no admitida: entre 4:3 y 21:9 (2,4:1), de 720 a 2160 pixeles de alto')
+    import pefile  # solo hace falta para parchear un exe
     image = pefile.PE(data=source, fast_load=True)
     if image.OPTIONAL_HEADER.ImageBase != 0x400000 or image.OPTIONAL_HEADER.DllCharacteristics & 0x40:
         raise ValueError('La imagen no tiene la base fija esperada')
