@@ -1039,6 +1039,10 @@ class RoomSession:
             return self.queue_jump(slot, struct.unpack_from("<H", body, 3)[0], body[7], body[12])
         raise ValueError(f"Puntuación aún no reconstruida para modo {mode}")
 
+    def nonstop_total(self, slot):
+        """187 de Sin parar con el total de un puesto."""
+        return 187, struct.pack("<HBBI", self.mode, 1, slot, self.scores[slot]) + bytes(12)
+
     def round_mode_score(self, mode, sub, body, slot):
         """Modos cuyo 187 es el 186 con el puesto delante y el total en lugar de los puntos de la nota
         (el cliente asigna ese total, 0x00802606), mas sus mensajes de carga, rondas y final."""
@@ -1053,8 +1057,8 @@ class RoomSession:
             if sub == 1 and len(body) == 16:
                 # Puntos de un tramo de notas, con el bono de combo (0x009029b7); el combo sigue entre rondas.
                 value = struct.unpack_from("<I", body, 3)[0] * NONSTOP_FACTOR[mode]
-                total = self.add_score(slot, value)
-                return [(187, struct.pack("<HBBI", mode, 1, slot, total) + bytes(12))]
+                self.add_score(slot, value)
+                return [self.nonstop_total(slot)]
             if sub == 2 and len(body) == 5:
                 # Combo maximo de toda la cadena (0x008a533f), para los resultados (0x008a3d49). El cliente lo lee
                 # con signo (i16): se guarda el mayor visto y se manda hasta 32767.
