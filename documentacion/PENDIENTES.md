@@ -33,16 +33,12 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
   de 1 («Default») en la condición de la ropa, los accesorios y los conjuntos de Cash con descuento, así que 9655
   prendas le quedaban al cliente marcadas como básicas y la creación de personaje las ofrecía. Ya está
   arreglado en `cliente/sin_cash.py`; falta regenerar el launcher y repartirlo para que les llegue a los jugadores.
-- **Al catálogo del servidor le falta la ropa del cliente que se reparte** (medido el 23-dic-2026):
-  `data/shop-items.json` sale de las tablas del overlay, y al overlay le faltan 22 002 prendas de ropa suelta que el
-  cliente sí trae (SN 12514 a 35499; accesorios, generales y conjuntos están completos). Se ven en la tienda porque la
-  dibuja el cliente con sus propias tablas, pero al comprarlas `shop.check` las rechaza con `tipo_o_item_desconocido`.
-  Para contarlas sin tocar nada:
+- **Ropa que le falte al catálogo de una copia local** (revisado el 23-dic-2026): los servidores de prueba y de producción
+  están completos: `shop-items.json` tiene las mismas 34 515 prendas, 3992 accesorios y 918 conjuntos que el cliente
+  publicado (2026.12.23), así que **ahí no hay nada que instalar**. Las 22 002 que faltaban (SN 12514 a 35499) eran de una
+  copia de trabajo con el overlay viejo. Para contarlas en una copia propia, sin tocar nada:
   `python -X utf8 herramientas/clothing_porter.py import-client --server . --source <cliente> --kind 1 --faltantes --solo-ver`;
-  sin `--solo-ver` las instala, copiando filas y archivos al overlay y regenerando el catálogo; va de 500 en 500
-  (`--tanda`) porque los archivos de cada pasada se juntan en memoria y las 22 002 pesan 2,7 GB, y cada pasada
-  deja el overlay y el catálogo completos, así que cortarla a medias no rompe nada. El precio no hay que tocarlo:
-  las filas siguen diciendo Cash y el servidor cobra Beat con `shop.beat_price` (×10), igual que el parche.
+  sin `--solo-ver` las instala, de 500 en 500 (`--tanda`).
 - **Repartir las condiciones de la ropa importada** (23-dic-2026): la tienda no ordena, ni por fecha ni por nada:
   agrupa por `byCondition` y dentro de cada grupo respeta el orden de la tabla, que es el de instalación (el SN).
   Está desarmado en [`analisis/pantalla/tienda_orden.md`](../analisis/pantalla/tienda_orden.md), con las
@@ -52,7 +48,7 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
   sin `--solo-ver` las escribe, y solo toca esa celda de cada prenda (comprobado sobre la tabla real: 249 líneas
   cambiadas de 303 595, ninguna prenda de fuera de la lista). Qué prendas merecen `New` o `Hot` es una decisión de
   contenido y la herramienta no la toma: hay que darle la lista (`--sn`), las últimas instaladas (`--ultimos`) o un
-  tramo (`--desde-sn`). Dos avisos: va **después** de instalar las 22 002, y la tienda la dibuja el cliente con sus
+  tramo (`--desde-sn`). Un aviso: la tienda la dibuja el cliente con sus
   propias tablas, así que no cambia nada para los jugadores hasta que se reparta `itemtable.slk.spak`, cosa que
   `armar_version_cliente.py` hoy no hace.
 - **Otros:**
