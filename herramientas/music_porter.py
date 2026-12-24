@@ -232,26 +232,71 @@ def rebuild_ogg(snb: bytes, identification: bytes, comment: bytes, setup: bytes)
     return result
 
 
+def _sylk_fields(line: str):
+    """Campos de un registro SYLK. Un ';' dentro de comillas no separa, y ';;' es un ';' escrito dentro del valor."""
+    field, quoted, index = "", False, 0
+    while index < len(line):
+        char = line[index]
+        if char == '"':
+            quoted = not quoted
+        if char == ";":
+            if line[index + 1:index + 2] == ";":
+                index += 1
+            elif not quoted:
+                yield field
+                field, index = "", index + 1
+                continue
+        field += char
+        index += 1
+    yield field
+
+
 def sylk_rows(text: str) -> list[dict[int, str]]:
-    """Extrae filas de celdas SYLK ordenadas por Y."""
+    """Extrae filas de celdas SYLK ordenadas por Y.
+
+    La celda de un registro C; puede no decir su columna: la fija el F; de antes. Sin leer los F;, las columnas 18 a 22
+    de 131 canciones de Love Space (baile y camaras) caian una tras otra sobre la 17, y el juego se cerraba al empezar.
+    """
     table: dict[int, dict[int, str]] = {}
     y = x = 0
+    placed = False
     for line in text.splitlines():
-        if not line.startswith("C;"):
+        if not line.startswith(("C;", "F;")):
             continue
-        value = None
-        # En SYLK un ';' dentro de un valor se escribe ';;'.
-        for part in line.replace(";;", "\0").split(";")[1:]:
-            part = part.replace("\0", ";")
-            if part.startswith("Y"):
-                y = int(part[1:])
-            elif part.startswith("X"):
-                x = int(part[1:])
-            elif part.startswith("K"):
-                value = part[1:].strip('"')
+        fields = list(_sylk_fields(line))[1:]
+        coordinates = {field[0]: int(field[1:]) for field in fields if re.fullmatch(r"[XY]\d+", field)}
+        if line.startswith("F;"):
+            if coordinates:
+                y = coordinates.get("Y", y)
+                x = coordinates.get("X", 1 if "Y" in coordinates else x)
+                placed = True
+            continue
+        y = coordinates.get("Y", y)
+        if "X" in coordinates:
+            x = coordinates["X"]
+        elif "Y" in coordinates:
+            x = 1
+        elif not placed:
+            x += 1
+        placed = False
+        value = next((field[1:] for field in fields if field.startswith("K")), None)
         if value is not None:
+            if len(value) >= 2 and value[0] == value[-1] == '"':
+                value = value[1:-1].replace('""', '"')
             table.setdefault(y, {})[x] = value
     return [row for _, row in sorted(table.items())]
+
+
+# Columnas de musictable con un valor por tramo: el juego se cierra al empezar si falta alguna (0x006d6f71).
+BAR_COLUMNS = ("Length", "KeyPatternID", "MissionID1", "MissionID2", "MissionDanceID", "MissionSuccessDanceID",
+               "MissionFailDanceID", "MissionCameraID", "DanceCameraID")
+
+
+def check_song_bars(header_row: dict[int, str], row: dict[int, str]) -> None:
+    """Rechaza una cancion a la que le falte la lista de tramos de alguna columna que la tabla tiene."""
+    missing = [label for col, label in sorted(header_row.items()) if label in BAR_COLUMNS and not row.get(col, "").strip()]
+    if missing:
+        raise ValueError(f"La cancion {row.get(1)} no trae {', '.join(missing)}: el juego se cerraria al empezarla")
 
 
 def client_md5(data: bytes) -> str:
@@ -267,6 +312,58 @@ def write_atomic(path: Path, payload: bytes | str, encoding: str = "utf-8") -> N
     else:
         temp.write_text(payload, encoding=encoding, newline="")
     os.replace(temp, path)
+
+
+# ---------------------------------------------------------------------------
+# Guarda de la frecuencia de muestreo (documentacion/MUSICA.md, "Canciones que suenan lentas")
+# ---------------------------------------------------------------------------
+# El donador se elige por el final del setup, y libvorbis genera el mismo setup para 44100 y 48000 Hz a igual
+# calidad: una cancion de 48000 Hz puede quedar con una cabecera que dice 44100 y sonar al 91,875 %.
+
+FRECUENCIAS_POSIBLES = (44100, 48000)
+# Cuanto puede alejarse la duracion real de la columna Second (que es un entero) y seguir "coincidiendo".
+# 44100 y 48000 estan separadas un 8,8 %, asi que las dos franjas no se tocan.
+MARGEN_DURACION = 0.025
+
+
+def muestras_y_frecuencia(ogg: bytes) -> tuple[int, int]:
+    """(granule de la ultima pagina, frecuencia declarada en el paquete de identificacion) de un Ogg Vorbis."""
+    pages = ogg_pages(ogg)
+    if not pages or not page_body(pages[0]).startswith(b"\x01vorbis") or len(page_body(pages[0])) < 30:
+        raise ValueError("No es un Ogg Vorbis con paquete de identificacion")
+    rate = struct.unpack_from("<I", page_body(pages[0]), 12)[0]
+    granules = [struct.unpack_from("<q", page, 6)[0] for page in pages]
+    return max((g for g in granules if g >= 0), default=0), rate
+
+
+def comprobar_frecuencia(muestras: int, frecuencia_declarada: int, segundos_tabla: float) -> dict:
+    """Compara la duracion por granule con la columna Second de la musictable.
+
+    Devuelve "duracion" (con la frecuencia declarada), "razon" (duracion / Second), "coherente" (44100, 48000 o
+    None si ninguna explica el Second) y "discordancia" (la coherente no es la declarada)."""
+    duracion = muestras / frecuencia_declarada if frecuencia_declarada > 0 else 0.0
+    razon = duracion / segundos_tabla if segundos_tabla > 0 else None
+    coherente = None
+    if muestras > 0 and segundos_tabla > 0:
+        for frecuencia in FRECUENCIAS_POSIBLES:
+            if abs(muestras / frecuencia / segundos_tabla - 1) <= MARGEN_DURACION:
+                coherente = frecuencia
+    discordancia = (coherente is not None and frecuencia_declarada in FRECUENCIAS_POSIBLES
+                    and coherente != frecuencia_declarada)
+    return {"duracion": duracion, "razon": razon, "coherente": coherente, "discordancia": discordancia}
+
+
+def avisar_frecuencia(ogg: bytes, segundos_tabla, nombre: str, log) -> None:
+    """Solo avisa por el registro: nunca rechaza ni cambia la cancion."""
+    try:
+        muestras, declarada = muestras_y_frecuencia(ogg)
+        resultado = comprobar_frecuencia(muestras, declarada, float(segundos_tabla or 0))
+    except (ValueError, TypeError, IndexError, struct.error):
+        return
+    if resultado["discordancia"]:
+        log(f"  AVISO {nombre}: la cabecera dice {declarada} Hz y dura {resultado['duracion']:.1f} s, pero la tabla "
+            f"dice {segundos_tabla} s: lo coherente es {resultado['coherente']} Hz. Revisala con "
+            f"herramientas/arreglar_frecuencia.py.")
 
 
 # ---------------------------------------------------------------------------
@@ -823,6 +920,7 @@ def _apply_ogg_songs_to_overlay(
     catalog_dirty = False
     songs_dirty = False
     audio_info: dict[str, tuple[str | None, str | None, str]] = {}  # clave -> (header_hex, key_hex, md5); None en modo plano
+    frecuencias_revisadas: set[tuple[str, str]] = set()
     renamed: dict[tuple[tuple[str, str], str], str] = {}  # (cancion, archivo original) -> archivo final
     sn_map: dict[tuple[tuple[str, str], str], int] = {}  # (cancion, archivo final) -> SoundSourceSN
     results: list[dict] = []
@@ -863,6 +961,7 @@ def _apply_ogg_songs_to_overlay(
             sid = existing_sid
             is_repair = True
         else:
+            check_song_bars(src_hdr, row)
             sid = int(row[1])
             sn = int(row[7])
             if sid in existing_ids:
@@ -906,6 +1005,10 @@ def _apply_ogg_songs_to_overlay(
 
         snb_filename = f"{base_fn}.snb"
         snb_key = snb_filename.casefold()
+        segundos = next((row.get(col, "") for col, nombre in dst_hdr.items() if nombre == "Second"), "")
+        if (snb_key, segundos) not in frecuencias_revisadas:
+            frecuencias_revisadas.add((snb_key, segundos))
+            avisar_frecuencia(ogg_bytes, segundos, snb_filename, log)
         dst_snb = (bkg / snb_filename).resolve()
         if dst_snb.parent != bkg:
             raise ValueError(f"Ruta de audio fuera de Sound/BKG: {snb_filename}")
@@ -1185,6 +1288,8 @@ def export_song_package(
                 log(f"Reconstruyendo {fn}.snb...")
                 ogg_bytes, donor_name, method = reconstruct_ogg_from_snb(src_bkg / f"{fn}.snb", donors, ffmpeg)
                 log(f"  Validado {fn}.ogg (donador {donor_name}, {method})")
+                segundos = next((row.get(col, "") for col, nombre in hdr.items() if nombre == "Second"), "")
+                avisar_frecuencia(ogg_bytes, segundos, f"{fn}.snb", log)
                 ogg_files[ogg_rel] = ogg_bytes
             packaged_rows.append({"row": {str(c): row.get(c, "") for c in sorted(hdr)}, "audio": ogg_rel})
     elif source_mode == "overlay":

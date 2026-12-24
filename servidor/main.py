@@ -90,7 +90,7 @@ CS_DESC_EVENT, CS_REQ_VEHICLES, CS_REQ_HANDGRIP = 98, 2011, 2038
 CS_REQ_MAKECOUPLE, SC_ANS_MAKECOUPLE = 239, 240
 from servidor.juego import rooms
 from servidor.juego.rooms import JoinRefused, RoomRegistry, Seat
-from servidor.login.auth_protocol import ConnectionGuard, PacketRate, extract_credentials, extract_username, parse_direct_login, is_game_login, record_layout, LOGIN_PACKETS, GAME_LOGIN_PACKET
+from servidor.login.auth_protocol import ConnectionGuard, PacketRate, extract_credentials, extract_username, parse_direct_login, is_game_login, game_login_key, encode_login_accepted, record_layout, LOGIN_PACKETS, GAME_LOGIN_PACKET
 from servidor.juego import shop
 
 
@@ -643,10 +643,11 @@ class LabServer:
             return fail("cupon_pendiente")
         if duration not in shop.buy_durations(entry["dates"]):
             return fail("duracion_invalida")
-        field = {2: "beat", 3: "cash"}.get(request["payment"])
-        if field is None or {"GMoney": "beat", "Cash": "cash"}.get(entry["currency"]) != field:
+        # Sin Cash: lo de Cash se paga en Beat (pago 2) al precio que muestra el parche (shop.currency_and_price).
+        paid = shop.currency_and_price(entry, request["payment"], duration)
+        if paid is None:
             return fail("moneda_incompatible")
-        price = entry["prices"][duration - 1]
+        field, price = paid
         if price <= 0:
             return fail("precio_no_disponible")
         days = shop.DAYS[duration]
@@ -1248,6 +1249,7 @@ class LabServer:
         prime, generator = 2147483647, 5
         exchange_sent = False
         logged_in = False
+        client_id = None   # el numero que el cliente cree suyo (primer entero del paquete 5, 0x005d5ce3)
         # El modo local usa siempre la cuenta 1; el publico la fija el login o la sesion.
         account = None if self.public else LOCAL_ACCOUNT
         in_room = False
@@ -1437,8 +1439,7 @@ class LabServer:
                             self.lobby.join(account, send)
                             await self.fam_presence(account, fam.ONLINE)
                     logged_in = True
-                    response = b"\x01" + struct.pack("<I", account) + b"\0" * 16 + struct.pack("<I", int(time.time())) + b"\0" * 16
-                    await send(SC_LOGIN, response)
+                    await send(SC_LOGIN, encode_login_accepted(account, self.accounts.session_key(account) if self.public else b""))
                 elif identifier == CS_REQ_SVRLIST and logged_in:
                     await send(SC_SEND_SVRLIST, encode_server_list_body(default_channels(self.game_port, address=self.public_address, layout=self.layout)))
                     await send(SC_SEND_SVRLIST, encode_server_list_body([]))
@@ -1502,8 +1503,12 @@ class LabServer:
                         ttl = self.config["session_ttl_s"]
                         # Las cuentas ya conectadas nunca se reasignan (varios jugadores en la misma IP).
                         inside = tuple(key for key, other in self.online.items() if not other.is_closing())
-                        if is_game_login(body):
-                            # El cliente real solo permite reconocer la sesion por la IP.
+                        key = game_login_key(body) if is_game_login(body) else None
+                        if key is not None:
+                            # La clave que le dio SC_LOGIN: dice quien es aunque entren varios a la vez.
+                            account = self.accounts.claim_by_key(ip, key, ttl)
+                        elif is_game_login(body):
+                            # Juego sin actualizar: solo se lo puede reconocer por la IP.
                             account = self.accounts.claim_session(ip, ttl=ttl, exclude=inside)
                         else:
                             # Elegir la cuenta por su nombre solo se admite desde esta maquina: desde
@@ -1515,12 +1520,15 @@ class LabServer:
                             else:
                                 account = self.accounts.claim_session(ip, ttl=ttl, exclude=inside, login_id=claimed or "")
                         if account is None:
-                            event("game_login_rejected", reason="sin_sesion_de_login")
+                            event("game_login_rejected", reason="sin_sesion_de_login", by_key=key is not None)
                             await send(6, b"\x00\x00\x00")
                             await asyncio.sleep(1)
                             break
+                        event("game_login_accepted", account_id=account, by_key=key is not None)
                         await self.replace_online(account, writer, event)
                     logged_in = True
+                    if is_game_login(body):
+                        client_id = struct.unpack_from("<I", body)[0]
                     # SC_GAMELOGIN: [1 ok][genero 0 chico / 1 chica][?] (0x5d5b51). El genero decide el
                     # personaje que ofrece la pantalla de crear; si ya hay personaje, manda el suyo.
                     await send(6, bytes((1, self.account_gender(account), 0)))
@@ -1718,8 +1726,12 @@ class LabServer:
                         await send(CS_REQ_HANDGRIP + 1, bytes(body))
                 elif identifier == garden.CS_REQ_FLOWERGARDEN and logged_in and body:
                     # El jardin de flores (y su tienda) se bloquea hasta recibir cualquier 2035 (0x005d566a).
-                    for packet in self.gardens.request(account, body):
+                    for packet in self.gardens.request(account, body, client_id):
                         await send(*packet)
+                    if self.gardens.ultimo_error is not None:
+                        # Se queda en blanco sin decir por que: que al menos quede en el registro.
+                        event("flower_garden_failed", **self.gardens.ultimo_error)
+                        self.gardens.ultimo_error = None
                     # Avisos a otros jugadores conectados (ayudantes: sub 13 al dueño, sub 15 al ayudante).
                     pushes, self.gardens.pushes = self.gardens.pushes, []
                     for target, *packet in pushes:

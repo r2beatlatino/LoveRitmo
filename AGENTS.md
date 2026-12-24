@@ -36,7 +36,7 @@ plataforma Eñeños (Cuenta Eñeños, launcher, panel del Coordinador); también
 | `servidor/` | `main.py` (login + game server), `login/` (cuentas, tickets, Cuenta Eñeños), `juego/` (lobby, salas, modos, tienda, mensajero, parejas, Fam, música), `comun/` (protocolo, configuración, rutas), `gestion/` (puerta interna del panel y comandos de GM) |
 | `cliente/` | lanzadores y **parches en memoria**: `lanzar_firmado.py` (abre el exe original suspendido, escribe los parches y lo reanuda), `apply_lab_patch.py` (arma la lista de cambios), `pantalla_libre.py`, `teclas.py`, `musica_plana.py`, `lrmarco/` (franja para mover la ventana sin bordes) |
 | `herramientas/` | `music_porter.py` + `Abrir_Gestor_Musicas.bat` (importar música), `musica_plana.py`, `fabricar_setup.py` + `vorbis_cabeceras/` (donadores fabricados con libvorbis), `armar_version_cliente.py` (publicar la música plana), `live_console.py` (paquetes en vivo), `manejar_juego.py` (abrir y manejar un juego de prueba fuera de la pantalla, sin usar el mouse), `audit_release.py` |
-| `analisis/` | lo leído del ejecutable: paquetes, modos, render (`analisis/pantalla/mapa_render.md`) |
+| `analisis/` | lo leído del ejecutable: paquetes, modos, render (`analisis/pantalla/mapa_render.md`), orden de la tienda (`analisis/pantalla/tienda_orden.md`) |
 | `pruebas/` | pruebas automáticas, con clientes simulados |
 | `despliegue/` | Docker, compose y `LEEME.md` de la plataforma |
 | `documentacion/` | toda la documentación por tema (tabla de abajo) |

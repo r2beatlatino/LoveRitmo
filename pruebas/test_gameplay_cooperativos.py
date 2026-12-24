@@ -470,7 +470,11 @@ class JumpTests(ClockTestCase):
         self.assertEqual(self.both(session, (1, 1)), (2, 2, 1))
 
     def test_prize_does_not_shrink_with_the_small_score(self):
-        self.assertEqual(rewards.song_rewards(50, 1, 2, 19), rewards.song_rewards(5000, 1, 2))
+        # Una cancion tipica son unos 27 saltos: 49 puntos en la mision 1 y 98 en la 3 (medido sobre las 237
+        # canciones el 23-dic-2026). Con la escala vieja pagaba menos que jugar mal en cualquier otro modo.
+        low = rewards.BEAT_BY_PERFORMANCE["bajo"]
+        for score in (49, 98):
+            self.assertGreater(rewards.song_rewards(score, 1, 1, 19)[1], low, score)
 
 
 class FriendshipTests(SessionTestCase):

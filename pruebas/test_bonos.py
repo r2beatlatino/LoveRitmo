@@ -46,6 +46,39 @@ class BoostTests(unittest.TestCase):
                     server_config.validate({name: value})
 
 
+class ModeScaleTests(unittest.TestCase):
+    """La escala de los tres modos que cobran el Beat por puntos y no por desempeno (17, 18 y 19)."""
+
+    REAL_17 = (676465, 1427897)   # los dos puntajes de Sin parar guardados en match_results
+
+    def test_nonstop_no_longer_always_pays_the_cap(self):
+        # Antes los dos puntajes reales pagaban 1400 jugara como jugara: la formula por puntos llega al tope con
+        # 260.000 y Sin parar encadena varias canciones.
+        beats = [rewards.song_rewards(score, mode=17)[1] for score in self.REAL_17]
+        self.assertTrue(all(beat < rewards.BEAT_BY_PERFORMANCE["all_combo"] for beat in beats), beats)
+        self.assertGreater(beats[1], beats[0])      # el doble de puntos paga mas, que es lo que faltaba
+
+    def test_nonstop_keeps_its_experience(self):
+        # La Exp alta esta bien, son varias canciones seguidas: solo sobraba el Beat (por eso las escalas van
+        # separadas).
+        for score in self.REAL_17:
+            self.assertEqual(rewards.song_rewards(score, mode=17)[0], rewards.song_rewards(score)[0])
+
+    def test_crazy_pays_like_nonstop_because_it_already_triples(self):
+        # El 18 multiplica por 3 (room_runtime.NONSTOP_FACTOR), asi que su divisor es el triple y pagan igual.
+        for score in self.REAL_17:
+            self.assertEqual(rewards.song_rewards(score * 3, mode=18)[1],
+                             rewards.song_rewards(score, mode=17)[1])
+
+    def test_jump_jump_lands_in_the_same_band_as_the_rest(self):
+        # 27 saltos: 49 puntos en la mision 1, 98 en la 3. Ni por debajo de jugar mal, ni el tope siempre.
+        low, high = rewards.BEAT_BY_PERFORMANCE["bajo"], rewards.BEAT_BY_PERFORMANCE["all_combo"]
+        for score in (49, 98):
+            exp, beat = rewards.song_rewards(score, mode=19)
+            self.assertTrue(low < beat < high, (score, beat))
+            self.assertGreater(exp, 200)            # la Exp tampoco se hunde
+
+
 class BonusRoomTests(base.RoomTests):
     async def asyncSetUp(self):
         await super().asyncSetUp()

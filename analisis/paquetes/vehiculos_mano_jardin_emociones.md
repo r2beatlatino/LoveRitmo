@@ -75,6 +75,10 @@ Scripts en esta carpeta: `regs.py` (todas las parejas `push handler / push id` �
   - Nivel y exp se cruzan con `GardenLevel.slk` (nivel 1 = 0 … 39 = 2495000). Los candados de maceta se pintan por nivel (R 0x676852 y 0x676929). La piel se busca en `GardenItemTable` (0x8301a1, R 0x6765b8). `d`: significado desconocido.
   - Maceta (60 B): `u8, u8, u8 (bool), u32×5, u8, char[20], u16×8`.
   - Si el dueño es mi id → se guarda en mi jardín (`mgr+0x40`); si no, en el de visita (`mgr+0x64`) (R 0x85411f).
+  - **`[0xd5c6c0]` no siempre es la cuenta.** Con el login directo (modo 4) sale del `SN` de `NetSetup.ini` (R 0x5db27c–0x5db28c),
+    que el launcher escribe `1` para todos; el del SC_LOGIN solo vale en los modos 1 a 3. El cliente lo repite en el primer
+    u32 del paquete 5 (R 0x5d5ce3): con ese número el servidor reconoce el jardín propio y contesta con el mismo número
+    (visto en el juego el 2026-12-23).
 * Los subs 2–15 tocan **mi** vector de macetas (`mgr+0x58`, paso de 0x5d) **sin comprobar el índice** (R 0x851db9, 0x851e28, 0x851e74, 0x851eff). Buscan el objeto en el inventario del jardín (0x80b6b6) y escriben `[eax+0x18]` **sin comprobar nulo** (R 0x851dd2, 0x851e2b, 0x851e8d).
   - Disposición de los subs: 2 = u8,u32; 3 = u8; 4 = u8,u32; 5 = u8,u32; 6 = u8 + 8×u16; 7 = u8 + 5×u32 + u8 + u32 + u8; 8 = u8,u32; 9 = u8,u8; 10 = u32; 11 = nada (vuelve a pedir el propio); 12 = nada; 13 = u8,u32,u8,char[20]; 14 = u8 + 8×u16 + u32; 15 = u8,u8,u32,(1 B saltado),char[20] (R).
 * **Riesgo al abrir el jardín propio** (R 0x854150–0x85418d):

@@ -51,6 +51,12 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Regalar uno desde la tienda y comprar un anillo de pareja: se cobran en Beat.
 - [ ] El botón «Cargar Cash» (tienda y jardín) no abre el navegador ni minimiza el juego.
 - [ ] La caja «Abrir todo» sigue funcionando (su código está junto al de sin Cash en el exe).
+- [ ] General › Pareja: los objetos de Cash se ven en Beat ×10 y las joyas con EXP ×20; comprar uno descuenta eso.
+- [ ] General › Fam: las skins de Cash se ven en Beat ×10; comprar una descuenta eso.
+- [ ] Jardín: macetas, semillas y fondos de Cash se ven en Beat ×10; comprar descuenta eso; vender suma lo que dice el
+      cartel; «completar ya» cobra los corazones que muestra (1 cada 90 minutos).
+- [ ] Altavoz con la opción de pago que era Cash: revisa y descuenta Beat (8800 servidor, 2400 canal). La compra rápida
+      del ticket desde el chat también pide Beat.
 
 ### Bonos ([BONOS.md](BONOS.md))
 - [ ] Comprar «Dobla tu EXP»: el inventario muestra 100 usos. Tras una canción de más de 30 s, la EXP sale doble y al
@@ -136,8 +142,8 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 ### Mensajero
 - [ ] **Gritar** gratis. Lo ve todo el mundo conectado, también quien grita, y el segundo grito antes de 2 minutos no sale.
 - [ ] **Altavoz**, una vez con cada forma de pago:
-  - Cash: 880 Cash para el servidor y 240 para el canal.
-  - Corazones: 88 y 24, una regla propia.
+  - El pago que era Cash, ahora en Beat: 8800 para el servidor y 2400 para el canal.
+  - Corazones: 11 para el servidor y 3 para el canal, como en el juego original (la ventana muestra lo mismo).
   - Cupón.
 
   En los tres casos el mensaje sale para todos y se descuenta el saldo o el cupón. Sin saldo, sale el aviso de «sin Cash».

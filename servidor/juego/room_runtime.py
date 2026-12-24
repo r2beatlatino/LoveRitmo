@@ -11,7 +11,7 @@ import struct
 import uuid
 from pathlib import Path
 
-from servidor.juego import scoring
+from servidor.juego import scoring, semilla
 
 GAMEINFO = struct.Struct("<BBI6BHHBBI")
 # Modos con los botones de dos equipos (rojo 1 y azul 2, tabla 0x00d5d084): batalla en equipos (2),
@@ -215,7 +215,7 @@ class RoomSession:
         # dentro de la lista n-2. La sala nace al azar entre todas, con una cancion real ya sorteada.
         self.song_id = self.draw_song()
         self.song_drawn = True
-        self.seed = secrets.randbelow(0x7ffffffe) + 1
+        self.seed = semilla.nueva()
         self.started = False
         from servidor.comun.protocol import normalize_room_password
         self.room_mode = mode
@@ -483,7 +483,7 @@ class RoomSession:
         if self.mode == 30:
             # Vida del jefe: solo la escribe el 2025 sub 3 (0x0053c3c4); sin el queda sin iniciar.
             extra = [(2025, struct.pack("<BII", 3, self.mode_state["hp"], 0))]
-        self.seed = secrets.randbelow(0x7ffffffe) + 1
+        self.seed = semilla.nueva()
         self.bot_scores = dict.fromkeys(self.bot_scores, 0)
         self.bot_clock = None
         self.bot_step = 0

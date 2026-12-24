@@ -274,12 +274,13 @@ class Gestion(Ropa, Ranuras):
         filas = []
         for room in sorted(self.server.rooms.rooms.values(), key=lambda r: r.id):
             session = room.session
+            dueno = room.master_seat()   # None en un Beat Lounge vacio (salas 301 y 302)
             filas.append({"sala": room.id, "nombre": bytes(session.room_name).decode("cp1252", errors="replace"),
                           "modo": session.mode, "jugadores": len(room.seats), "espectadores": len(room.watchers),
                           "bots": session.bot_count, "libres": sum(1 for s in range(session.CAPACITY)
                                                                     if s not in room.occupied() and s not in room.closed),
                           "en_partida": bool(session.started), "con_clave": room.has_password(),
-                          "dueno": self.nick(room.master_seat().account),
+                          "dueno": self.nick(dueno.account) if dueno is not None else "",
                           "precision": sorted({p["accuracy"] for p in session.bots.values()})})
         return {"filas": filas}
 

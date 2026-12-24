@@ -26,6 +26,7 @@ if "servidor.juego.progression" not in sys.modules:
     stub.experience_for_level = lambda level, experience: max(experience, 0)
     sys.modules["servidor.juego.progression"] = stub
 
+from pruebas import reloj
 from servidor.comun import server_config
 from servidor.login.accounts import AccountStore, client_secret
 from servidor.login.auth_protocol import ConnectionGuard, PacketRate, extract_credentials, layout_summary
@@ -145,6 +146,29 @@ class AccountTests(unittest.TestCase):
         # ...pero un login nuevo de Bob (su juego anterior se colgo) si entra.
         self.store.open_session(bob, "10.0.0.1", 60)
         self.assertEqual(self.store.claim_session("10.0.0.1", exclude=(alice, bob)), bob)
+
+    def test_session_key_tells_apart_players_behind_one_ip(self):
+        alice = self.store.create("alice", "secret1")
+        bob = self.store.create("bob_2", "secret2")
+        self.store.open_session(alice, "10.0.0.1", 60)
+        self.store.open_session(bob, "10.0.0.1", 60)
+        a, b = self.store.session_key(alice), self.store.session_key(bob)
+        self.assertEqual((len(a), len(b)), (16, 16))
+        self.assertNotEqual(a, b)
+        # En cualquier orden y mas de una vez (cambio de canal).
+        for key, account in ((b, bob), (a, alice), (b, bob)):
+            self.assertEqual(self.store.claim_by_key("10.0.0.1", key, 60), account)
+        self.assertIsNone(self.store.claim_by_key("10.0.0.2", a, 60))
+        self.assertIsNone(self.store.claim_by_key("10.0.0.1", b"x" * 16, 60))
+        # Quien no manda clave no puede quedarse con una sesion que ya la mostro.
+        self.assertIsNone(self.store.claim_session("10.0.0.1", ttl=60))
+        # Un login nuevo cambia la clave; la vieja ya no sirve.
+        self.store.open_session(alice, "10.0.0.1", 60)
+        self.assertIsNone(self.store.claim_by_key("10.0.0.1", a, 60))
+        self.store.ban("bob_2", 3600, "prueba")
+        self.assertIsNone(self.store.claim_by_key("10.0.0.1", b, 60))
+        self.clock.now += 61
+        self.assertEqual(self.store.session_key(alice), b"")
 
     def test_session_expires(self):
         alice = self.store.create("alice", "secret1")
@@ -277,6 +301,11 @@ class FakeClient:
 
 class ServerTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        reloj.adelantar(self)
+        # Contraseñas de prueba con un scrypt barato: el de verdad se comprueba en AccountTests.
+        cheap = mock.patch.dict("servidor.login.accounts.SCRYPT", {"n": 16})
+        cheap.start()
+        self.addCleanup(cheap.stop)
         self.directory = tempfile.TemporaryDirectory()
         self.config = public_config()
         self.accounts = AccountStore(transform=self.config["password_transform"])
@@ -1711,13 +1740,13 @@ class RoomTests(LobbyTests):
         self.assertEqual(packets[2], (2035, bytes((1, 11))))
         opened = (await ask(struct.pack("<BI", 1, self.alice)))[0][1]
         self.assertEqual(struct.unpack_from("<IIII", opened, 17 + 3), (6, pot, 0, 0))
-        # Vender: no lo que esta en uso; la maceta guardada devuelve la mitad.
+        # Vender: no lo que esta en uso; la maceta guardada devuelve lo que dice el cartel (un cuarto: 1300 -> 325).
         await alice.send(198, struct.pack("<BI", 0x11, pot))
         self.assertEqual((await drain(alice))[0][1][0], 0)
         self.assertEqual(await ask(bytes((3, 0))), [(2035, bytes((1, 3, 0)))])
         await alice.send(198, struct.pack("<BI", 0x11, pot))
         packets = await drain(alice)
-        self.assertEqual(packets[0], (199, struct.pack("<BBII", 1, 0x11, pot, 100000 - 1300 - 5000 + 4 + 650)))
+        self.assertEqual(packets[0], (199, struct.pack("<BBII", 1, 0x11, pot, 100000 - 1300 - 5000 + 4 + 325)))
         self.assertEqual(await ask(struct.pack("<BI", 10, basic)), [(2035, bytes((1, 10)) + struct.pack("<I", basic))])
         self.assertEqual(await ask(bytes((8, 0)) + bytes(5)), [(2035, b"\x00")])  # ayudantes: sin hacer
         alice.close()
@@ -1754,6 +1783,61 @@ class RoomTests(LobbyTests):
         self.assertEqual(self.server.gardens.garden(self.bob)["exp"], 2)
         alice.close()
         bob.close()
+
+    async def test_flower_garden_own_with_the_netsetup_number(self):
+        # Con el login directo el cliente cree que su numero es el SN de NetSetup.ini (1 para todos) y pide su jardin
+        # con el. Antes salia vacio: el dueño 1 no existe (visto en prueba y en prod el 2026-12-23).
+        own_number = 1000001
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        await alice.send(2034, struct.pack("<BI", 1, own_number))
+        self.assertEqual(await drain(alice), [(2035, b"\x00")])   # sin el paquete 5 real no hay con que saberlo
+        bob.close()
+        alice.close()
+        await asyncio.sleep(0)
+        alice = FakeClient(self.server)
+        client, _ = await self.login_as("alice", "secret1")
+        client.close()
+        await alice.connect(self.ports[1])
+        await alice.send(5, struct.pack("<7I", own_number, 0, 0, 0, 0, 0, 0) + b"192.168.0.2".ljust(20, b"\0"))
+        self.assertEqual((await alice.receive())[0], 6)
+        await drain(alice)
+        await alice.send(2034, struct.pack("<BI", 1, own_number))
+        (identifier, body), = await drain(alice)
+        # Va con el numero que el cliente cree suyo: con otro lo guardaria como jardin visitado.
+        self.assertEqual((identifier, struct.unpack_from("<BBI", body)), (2035, (1, 1, own_number)))
+        self.assertEqual(len(body), 17 + 56 * 60)
+        self.assertEqual(self.server.gardens.opened[self.alice], self.alice)
+        # El de otra persona sigue siendo el suyo.
+        await alice.send(2034, struct.pack("<BI", 1, self.bob))
+        self.assertEqual(struct.unpack_from("<BBI", (await drain(alice))[0][1]), (1, 1, self.bob))
+        self.assertEqual(self.server.gardens.opened[self.alice], self.bob)
+        alice.close()
+
+    async def test_flower_garden_failure_is_logged(self):
+        # Una peticion que revienta solo suelta el candado: el jardin se queda en blanco. Sin registro no hay
+        # forma de saber por que, y los datos que lo provocan solo salen en un servidor de verdad.
+        alice = await self.enter("alice", "secret1", "Alicia")
+        eventos = []
+        anterior = self.server.event
+        self.server.event = lambda kind, **fields: eventos.append({"event": kind, **fields})
+        self.addCleanup(setattr, self.server, "event", anterior)
+
+        async def ask(payload):
+            await alice.send(2034, payload)
+            return await drain(alice)
+
+        # Hueco 4 con nivel 1: solo hay 4 huecos (0 a 3), asi que _request levanta ValueError.
+        self.assertEqual(await ask(struct.pack("<BBI", 2, 4, 123456)), [(2035, b"\x00")])
+        fallos = [e for e in eventos if e.get("event") == "flower_garden_failed"]
+        self.assertEqual(len(fallos), 1)
+        self.assertEqual((fallos[0]["sub"], fallos[0]["cuenta"]), (2, self.alice))
+        self.assertIn("ValueError", fallos[0]["detalle"])
+        self.assertIn("garden.py", fallos[0]["traza"])
+        # Y una peticion buena no deja rastro de error.
+        eventos.clear()
+        await ask(struct.pack("<BI", 1, self.alice))
+        self.assertEqual([e for e in eventos if e.get("event") == "flower_garden_failed"], [])
 
     async def test_ladder_of_destiny(self):
         # Escalera del destino (21): casillas al cargar, peldaños con WOW y resultado una vez por cliente.
@@ -2826,6 +2910,13 @@ class RoomTests(LobbyTests):
         couples.marry(self.alice, 2)
         await alice.send(104, buy(37, 4))
         self.assertEqual((await drain(alice))[0][1][0], 5)
+        # Sin Cash: con el parche llega pago 2 y se cobra en Beat; la joya 37 da EXP, asi que x20 (1200 -> 24000).
+        profile = self.server.characters.profile(self.alice)
+        profile["beat"] = 30000
+        self.server.characters.update_profile(profile, self.alice)
+        await alice.send(104, b"\x02" + buy(37, 4)[1:])
+        self.assertEqual((await drain(alice))[0][1][0], 1)
+        self.assertEqual(self.server.characters.profile(self.alice)["beat"], 6000)
         # El diario usa la pose comprada; cuando la pareja ya no la tiene vuelve a la basica.
         message = b"Juntos".ljust(250, b"\0")
         await alice.send(272, b"\x06" + struct.pack("<8I", 22, uid, 3, 3, 4, 4, 1, 1) + struct.pack("<IB", 0, 0) + message)
@@ -3275,20 +3366,20 @@ class RoomTests(LobbyTests):
         self.assertEqual((await alice.receive(), await bob.receive()), (expected, expected))
         await alice.send(539, b"\x04otra")
         self.assertEqual(await drain(bob), [])
-        # Altavoz con Cash: sin saldo, 07; con saldo, 01 + 136 y el FF a todos.
+        # Altavoz con pago 3 (en Beat, sin Cash): sin saldo, 07; con saldo, 01 + 136 y el FF a todos.
         text = b"x" * 130
         request = bytes((3, 1, 2, 3, len(text))) + text
         await bob.send(560, request[:5 - 1] + bytes((4,)) + b"hola")
         self.assertEqual(await bob.receive(), (561, b"\x07"))
         profile = self.server.characters.profile(self.bob)
-        profile.update(cash=1000)
+        profile.update(beat=10000)
         self.server.characters.update_profile(profile, self.bob)
         await bob.send(560, bytes((3, 1, 2, 3, 4)) + b"hola")
         self.assertEqual(await bob.receive(), (561, b"\x01"))
         self.assertEqual((await bob.receive())[0], 136)
         broadcast = (561, b"\xff" + b"Roberto".ljust(20, b"\0") + bytes((1, 2, 3, 4)) + b"hola")
         self.assertEqual((await bob.receive(), await alice.receive()), (broadcast, broadcast))
-        self.assertEqual(self.server.characters.profile(self.bob)["cash"], 120)
+        self.assertEqual(self.server.characters.profile(self.bob)["beat"], 1200)   # sin Cash: 880 x10 en Beat
         # Visitar: su canal y sala 303 (esta en el lobby), sea o no amiga. La pide tambien el boton de los anuncios.
         await bob.send(562, b"Alicia".ljust(20, b"\0"))
         identifier, answer = await bob.receive()
@@ -4381,6 +4472,26 @@ class GardenStoreTests(unittest.TestCase):
         profile.update(values)
         self.store.update_profile(profile, account)
 
+    def test_selling_never_gives_more_than_a_quarter_of_what_was_paid(self):
+        # Una piel por un dia (5000) devolvia el cuarto de la permanente (45000): Beat sin limite.
+        for sn, duration in ((2, 1), (2, 2), (2, 4), (4, 1), (4, 4), (20, 4)):
+            with self.subTest(sn=sn, duration=duration):
+                self.set(1, beat=1000000)
+                bought = self.gardens.buy(1, struct.pack("<BBIBBI", 2, 0x11, sn, duration, 0, 0))[1]
+                self.assertEqual(bought["result"], "comprado")
+                self.gardens.sell(1, struct.pack("<BI", 0x11, bought["uid"]))
+                self.assertEqual(self.store.profile(1)["beat"], 1000000 - bought["price"] + bought["price"] // 4)
+
+    def test_everything_on_sale_has_a_price_and_a_level(self):
+        # Nueve filas estaban mal leidas de la tabla del juego: la Maceta Bebe salia en la tienda y no se vendia.
+        for sn, item in self.garden.ITEMS.items():
+            with self.subTest(sn=sn, name=item["name"]):
+                self.assertTrue(item["sell"] or item["condition"] == "Basic")
+                self.assertIn(item["currency"], ("GMoney", "Cash"))
+                self.assertGreater(min(item["prices"]), 0)
+                self.assertGreaterEqual(item["level"], 1)
+                self.assertEqual(item["type"] == self.garden.SEED, item["growth"] > 0)
+
     def test_complete_now_costs_hearts(self):
         self.gardens.request(1, struct.pack("<BI", 1, 1))
         self.assertEqual(self.gardens.request(1, struct.pack("<BBIB", 8, 0, 2, 0)), [(2035, b"\xfb")])  # sin corazones
@@ -4579,6 +4690,35 @@ class PasswordTicketTests(TicketGateTestCase):
         client, body = await self.direct_login(answer["ticket"])
         self.assertEqual(body[0], 5)
         client.close()
+
+    async def test_players_entering_together_get_their_own_account(self):
+        # Los dos pasan por el login antes de que ninguno llegue al canal, y llegan al reves.
+        keys = {}
+        for name, secret in (("alice", "secret1"), ("bob_2", "secret2")):
+            _, answer = await self.http("POST", "/entrar", {"usuario": name, "clave": secret})
+            client, body = await self.direct_login(answer["ticket"])
+            # [1][u32 cuenta][16 clave][u32 codigo de local = 0][16 sin uso]
+            self.assertEqual((len(body), body[0], body[21:]), (41, 1, bytes(20)))
+            keys[name] = body[1:21]
+            client.close()
+
+        async def enter(head):
+            game = FakeClient(self.server)
+            await game.connect(self.ports[1])
+            await game.send(5, head[:4] + struct.pack("<II", 196610, 285624614) + head[4:] + b"192.168.10.123" + bytes(6))
+            return game, await game.receive()
+
+        games = []
+        for name, account in (("bob_2", self.bob), ("alice", self.alice)):
+            before = set(self.server.online)
+            game, answer = await enter(keys[name])
+            self.assertEqual((answer[0], answer[1][0]), (6, 1))
+            self.assertEqual(set(self.server.online) - before, {account})
+            games.append(game)
+        game, answer = await enter(struct.pack("<I", self.alice) + b"\x07" * 16)
+        self.assertEqual(answer, (6, bytes(3)))
+        for each in (game, *games):
+            each.close()
 
     async def test_password_rejections(self):
         self.assertEqual(await self.http("POST", "/entrar", {"usuario": "alice", "clave": "mala"}), (401, {"error": "credenciales_incorrectas"}))
