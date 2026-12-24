@@ -50,15 +50,17 @@ permanente) por 10, o por 20 si da bonos (accesorio con algún bono, o general d
 (si la multiplicación se pasa de 32 bits); 0 y negativos quedan igual. Después hace la copia original del tipo. Como cambia la fila misma, es
 idempotente: si el objeto se vuelve a construir, la fila ya dice GMoney y no se multiplica otra vez.
 
-**Un solo precio.** En esas mismas filas de Cash, la condición `Discount` (7) o `Discount2` (9) pasa a `Default` (0),
+**Un solo precio.** En esas mismas filas de Cash, la condición `Discount` (7) o `Discount2` (9) pasa a `Default` (1),
 en la fila y en la copia que el cargador ya hizo en el objeto (+0x18; +0x9a en generales). La tienda dibuja la banda
 «DESCUENTO» y el «antes → ahora» solo con 7 o 9 (R 0x5a9a03, 0x4bd7a9), y el «antes» es `iFixedPrice`, que quedaría en
 Cash: sin esto se leía «600 → 1200». Son casi todos los objetos de Cash (9655 de ropa, 2273 accesorios, 752 conjuntos y
 56 generales). Las demás condiciones (New, Hot, Time, VIP…) no cambian.
 
-> **Ojo (21-dic-2026):** en el exe el 0 no es `Default` sino `Basic` (cargador 0x7fd2c6: Basic = 0, Default = 1,
-> New = 2). Con el 0, la pantalla de crear personaje ofrece esa ropa como básica. El servidor la acepta al crear
-> (`avatar_inventory.creation_basic`); el cambio a 1 en el parche está en [PENDIENTES.md](PENDIENTES.md).
+> **Arreglado el 23-dic-2026:** hasta entonces el parche dejaba 0, y en el exe el 0 no es `Default` sino `Basic`
+> (cargador 0x7fd2c6: Basic = 0, Default = 1, New = 2). Con el 0 esas 9655 prendas le quedaban al cliente marcadas
+> como básicas en vez de normales, y la pantalla de crear personaje las ofrecía (toma las 3 `Basic` de SN más alto por
+> parte, 0x4f873b). La condición es además lo que la tienda usa para agrupar y etiquetar, pero eso no está medido. Ahora deja 1, que es lo que el servidor ya devolvía (`shop.condition`). Seguir aceptándolas al crear
+> (`avatar_inventory.creation_basic`) no estorba. Falta regenerar el launcher: ver [PENDIENTES.md](PENDIENTES.md).
 
 En los **generales** pasa a `New` (2) y no a `Default`: la pestaña VIP › «Sala de espera» solo lista las salas con
 `Discount` o `New`, y con `Default` desaparecían las 21 salas en venta (visto en el juego el 2026-12-17; quedaba solo

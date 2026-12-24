@@ -884,6 +884,197 @@ class ClothingPorterTests(unittest.TestCase):
                 ], lambda _rel: None)
                 self.assertEqual([(r["sn"], r["reassigned"]) for r in res], [(500, False), (501, True)])
 
+    def test_las_que_le_faltan_al_servidor_son_las_del_cliente_que_no_tiene(self):
+        # El overlay se queda atras cuando se reparte un cliente con ropa que nunca se instalo aca: la tienda la dibuja
+        # el cliente con sus propias tablas, asi que esas prendas se ven, pero al comprarlas shop.check las rechaza con
+        # 'tipo_o_item_desconocido' porque no estan en el catalogo. Esto es lo que dice cuales faltan.
+        from herramientas import clothing_porter as cp
+        hdr = ["iItemSN", "strItemName", "strFileName", "strDesc", "eGender", "ePart", "byClass", "bSellEnable",
+               "byCondition", "byPriceType", "strBuyDate", "iPrice_Day", "iPrice_Week", "iPrice_Month",
+               "iPrice_Indefinite", "iFixedPrice", "Heart", "byDay", "byMonth", "wYear", "ePart_eGender_ePart_Style",
+               "MD_Recommend", "bMovementItem", "CollectionRare", "BoneFilename", "AniFilename"]
+
+        def fila(sn, fn):
+            return {1: str(sn), 2: f"N_{fn}", 3: fn, 4: "D", 5: "Female", 6: "Head", 7: "Form_01_Female", 8: "Yes",
+                    9: "Default", 10: "Cash", 11: "ALL", 12: "100", 13: "200", 14: "400", 15: "1200", 16: "100",
+                    17: "No", 18: "1", 19: "1", 20: "2020", 21: "F_Head_Long", 22: "MD_Default", 23: "No", 24: "No",
+                    25: "", 26: ""}
+
+        def tabla(ruta, filas):
+            lineas = ["ID;PWXL;N;E", f"B;Y{len(filas) + 1};X26;D0 0 {len(filas)} 25"]
+            lineas.extend(cp.format_sylk_row(1, {i: h for i, h in enumerate(hdr, 1)}, 26, set()))
+            for y, f in enumerate(filas, 2):
+                lineas.extend(cp.format_sylk_row(y, f, 26, cp.CLOTHING_KINDS[1]["numeric_cols"]))
+            ruta.write_text("\r\n".join(lineas) + "\r\nE\r\n", encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            src, dst = raiz / "cliente", raiz / "servidor"
+            for base in (src, dst):
+                (base / "MediaPath/PARAM").mkdir(parents=True)
+                (base / "LoveRitmo.exe").write_bytes(b"exe")
+            todas = [fila(10, "FHeadUno"), fila(11, "FHeadDos"), fila(500, "FHeadTres")]
+            tabla(src / "MediaPath/PARAM/itemtable.slk.spak", todas)
+            tabla(dst / "MediaPath/PARAM/itemtable.slk.spak", [fila(10, "FHeadUno")])
+            with patch.object(cp, "decode_spak_table", lambda p, e, use_cache=True: (bytearray(), Path(p).read_text(encoding="utf-8"), "utf-8")):
+                # Ordenadas, y sin las que el servidor ya tiene.
+                self.assertEqual(cp.sns_que_faltan(dst, src, 1), [11, 500])
+                # Con el servidor al dia no falta ninguna: la orden no debe importar nada.
+                tabla(dst / "MediaPath/PARAM/itemtable.slk.spak", todas)
+                self.assertEqual(cp.sns_que_faltan(dst, src, 1), [])
+
+    def test_import_client_faltantes_las_instala_todas_por_tandas(self):
+        # --faltantes con --tanda: cada pasada escribe lo suyo, porque los archivos de una pasada se juntan en memoria
+        # antes de copiarlos y la ropa que le falta a un servidor pesa gigas. Al final tienen que estar todas.
+        import contextlib
+        import io
+        from herramientas import clothing_porter as cp
+        hdr = ["iItemSN", "strItemName", "strFileName", "strDesc", "eGender", "ePart", "byClass", "bSellEnable",
+               "byCondition", "byPriceType", "strBuyDate", "iPrice_Day", "iPrice_Week", "iPrice_Month",
+               "iPrice_Indefinite", "iFixedPrice", "Heart", "byDay", "byMonth", "wYear", "ePart_eGender_ePart_Style",
+               "MD_Recommend", "bMovementItem", "CollectionRare", "BoneFilename", "AniFilename"]
+
+        def fila(sn, fn):
+            return {1: str(sn), 2: f"N_{fn}", 3: fn, 4: "D", 5: "Female", 6: "Head", 7: "Form_01_Female", 8: "Yes",
+                    9: "Default", 10: "Cash", 11: "ALL", 12: "100", 13: "200", 14: "400", 15: "1200", 16: "100",
+                    17: "No", 18: "1", 19: "1", 20: "2020", 21: "F_Head_Long", 22: "MD_Default", 23: "No", 24: "No",
+                    25: "", 26: ""}
+
+        def tabla(ruta, filas):
+            lineas = ["ID;PWXL;N;E", f"B;Y{len(filas) + 1};X26;D0 0 {len(filas)} 25"]
+            lineas.extend(cp.format_sylk_row(1, {i: h for i, h in enumerate(hdr, 1)}, 26, set()))
+            for y, f in enumerate(filas, 2):
+                lineas.extend(cp.format_sylk_row(y, f, 26, cp.CLOTHING_KINDS[1]["numeric_cols"]))
+            ruta.write_text("\r\n".join(lineas) + "\r\nE\r\n", encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            src, dst = raiz / "cliente", raiz / "servidor"
+            for base in (src, dst):
+                (base / "MediaPath/PARAM").mkdir(parents=True)
+                (base / "LoveRitmo.exe").write_bytes(b"exe")
+            tabla(src / "MediaPath/PARAM/itemtable.slk.spak",
+                  [fila(10, "FHeadUno"), fila(11, "FHeadDos"), fila(12, "FHeadTres"), fila(13, "FHeadCuatro")])
+            tabla(dst / "MediaPath/PARAM/itemtable.slk.spak", [fila(10, "FHeadUno")])
+            orden = ["clothing_porter.py", "import-client", "--server", str(dst), "--source", str(src),
+                     "--kind", "1", "--faltantes", "--tanda", "1"]
+            with patch.object(cp, "decode_spak_table", lambda p, e, use_cache=True: (bytearray(), Path(p).read_text(encoding="utf-8"), "utf-8")), \
+                 patch.object(cp, "encode_spak_table", lambda pfx, txt, e, enc="utf-8": txt.encode("utf-8")):
+                with patch.object(sys, "argv", orden), contextlib.redirect_stdout(io.StringIO()) as salida:
+                    self.assertEqual(cp.main(), 0)
+                self.assertIn("tanda 3 de 3", salida.getvalue())
+                _, recs, *_ = cp.load_clothing_catalog(dst / "MediaPath", dst / "LoveRitmo.exe", 1)
+                self.assertEqual([r["sn"] for r in recs], [10, 11, 12, 13])
+                # Y volver a correrlo no duplica nada: ya no falta ninguna.
+                with patch.object(sys, "argv", orden), contextlib.redirect_stdout(io.StringIO()) as otra:
+                    self.assertEqual(cp.main(), 0)
+                self.assertIn("no le falta ninguna", otra.getvalue())
+
+
+    # --- condicion: la unica palanca que mueve una prenda de seccion en la tienda ---
+
+    HDR_ROPA = ["iItemSN", "strItemName", "strFileName", "strDesc", "eGender", "ePart", "byClass", "bSellEnable",
+                "byCondition", "byPriceType", "strBuyDate", "iPrice_Day", "iPrice_Week", "iPrice_Month",
+                "iPrice_Indefinite", "iFixedPrice", "Heart", "byDay", "byMonth", "wYear",
+                "ePart_eGender_ePart_Style", "MD_Recommend", "bMovementItem", "CollectionRare", "BoneFilename",
+                "AniFilename"]
+
+    @classmethod
+    def _fila_ropa(cls, sn, fn, condicion="Default"):
+        return {1: str(sn), 2: f"N_{fn}", 3: fn, 4: "D", 5: "Female", 6: "Head", 7: "Form_01_Female", 8: "Yes",
+                9: condicion, 10: "Cash", 11: "ALL", 12: "100", 13: "200", 14: "400", 15: "1200", 16: "100",
+                17: "No", 18: "1", 19: "1", 20: "2020", 21: "F_Head_Long", 22: "MD_Default", 23: "No", 24: "No",
+                25: "", 26: ""}
+
+    @classmethod
+    def _escribir_tabla(cls, ruta, filas, salto="\r\n"):
+        from herramientas import clothing_porter as cp
+        lineas = ["ID;PWXL;N;E", f"B;Y{len(filas) + 1};X26;D0 0 {len(filas)} 25"]
+        lineas.extend(cp.format_sylk_row(1, {i: h for i, h in enumerate(cls.HDR_ROPA, 1)}, 26, set()))
+        for y, f in enumerate(filas, 2):
+            lineas.extend(cp.format_sylk_row(y, f, 26, cp.CLOTHING_KINDS[1]["numeric_cols"]))
+        ruta.write_bytes((salto.join(lineas) + salto + "E" + salto).encode("utf-8"))
+
+    def _servidor_falso(self, carpeta, filas, salto="\r\n"):
+        (carpeta / "MediaPath/PARAM").mkdir(parents=True)
+        (carpeta / "LoveRitmo.exe").write_bytes(b"exe")
+        self._escribir_tabla(carpeta / "MediaPath/PARAM/itemtable.slk.spak", filas, salto)
+        return carpeta / "MediaPath/PARAM/itemtable.slk.spak"
+
+    def test_condicion_cambia_solo_esa_celda_y_deja_el_resto_igual(self):
+        # La tienda no ordena: reparte las prendas en secciones por condicion y dentro de cada una respeta el orden de
+        # la tabla (analisis/pantalla/tienda_orden.md). Cambiar byCondition es lo unico que mueve una prenda de sitio,
+        # y tiene que tocar esa celda y nada mas: reescribir la tabla entera le cambiaba 38 filas por su cuenta
+        # (celdas finales ausentes que pasaban a cadena vacia), y la tabla real lleva 34 515 filas.
+        from herramientas import clothing_porter as cp
+        for salto in ("\r\n", "\n"):
+            with self.subTest(salto=repr(salto)), tempfile.TemporaryDirectory() as d:
+                dst = Path(d) / "servidor"
+                spak = self._servidor_falso(dst, [self._fila_ropa(10, "FUno"), self._fila_ropa(11, "FDos"),
+                                                  self._fila_ropa(12, "FTres"), self._fila_ropa(13, "FCuatro")], salto)
+                with patch.object(cp, "decode_spak_table", lambda p, e, use_cache=True: (bytearray(), Path(p).read_text(encoding="utf-8"), "utf-8")), \
+                     patch.object(cp, "encode_spak_table", lambda pfx, txt, e, enc="utf-8": txt.encode("utf-8")):
+                    antes = spak.read_text(encoding="utf-8")
+                    res = cp.set_clothing_condition(dst, 1, [11, 13], "New")
+                    self.assertEqual(res["cambiadas"], 2)
+                    self.assertEqual(res["ya_estaban"], 0)
+                    despues = spak.read_text(encoding="utf-8")
+
+                    # Mismo numero de lineas y solo dos distintas: las dos celdas pedidas.
+                    a, b = antes.split("\n"), despues.split("\n")
+                    self.assertEqual(len(a), len(b))
+                    distintas = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+                    self.assertEqual(len(distintas), 2, f"cambiaron {len(distintas)} lineas")
+                    for i in distintas:
+                        self.assertIn('K"Default"', a[i])
+                        self.assertIn('K"New"', b[i])
+                        # El separador de linea se conserva tal cual estaba.
+                        self.assertEqual(a[i].endswith("\r"), b[i].endswith("\r"))
+
+                    # Y los valores que lee el juego son los que tienen que ser.
+                    condiciones = {int(f[1]): f[9] for f in cp.sylk_rows(despues)[1:]}
+                    self.assertEqual(condiciones, {10: "Default", 11: "New", 12: "Default", 13: "New"})
+
+                    # Repetirlo no cambia nada: ya estan asi.
+                    otra = cp.set_clothing_condition(dst, 1, [11, 13], "New")
+                    self.assertEqual((otra["cambiadas"], otra["ya_estaban"]), (0, 2))
+                    self.assertEqual(spak.read_text(encoding="utf-8"), despues)
+
+    def test_condicion_ultimos_elige_las_de_sn_mas_alto_y_solo_ver_no_escribe(self):
+        # --ultimos es la unica seleccion que se puede deducir de los datos: el SN es el orden de instalacion, asi que
+        # las ultimas instaladas son las de SN mas alto. Que prendas merecen 'New' u 'Hot' lo decide una persona.
+        import contextlib
+        import io
+        from herramientas import clothing_porter as cp
+        with tempfile.TemporaryDirectory() as d:
+            dst = Path(d) / "servidor"
+            spak = self._servidor_falso(dst, [self._fila_ropa(10, "FUno"), self._fila_ropa(11, "FDos"),
+                                              self._fila_ropa(12, "FTres"), self._fila_ropa(13, "FCuatro")])
+            orden = ["clothing_porter.py", "condicion", "--server", str(dst), "--kind", "1",
+                     "--poner", "New", "--ultimos", "2", "--solo-ver"]
+            with patch.object(cp, "decode_spak_table", lambda p, e, use_cache=True: (bytearray(), Path(p).read_text(encoding="utf-8"), "utf-8")):
+                antes = spak.read_bytes()
+                with patch.object(sys, "argv", orden), contextlib.redirect_stdout(io.StringIO()) as salida:
+                    self.assertEqual(cp.main(), 0)
+                dicho = json.loads(salida.getvalue())
+                self.assertEqual((dicho["prendas"], dicho["sn_primero"], dicho["sn_ultimo"]), (2, 12, 13))
+                # Y dice que condicion se pisaria: 'SoldOut' seria sacar una prenda de la venta sin querer.
+                self.assertEqual(dicho["condicion_actual"], {"Default": 2})
+                # --solo-ver no toca un solo byte.
+                self.assertEqual(spak.read_bytes(), antes)
+
+    def test_condicion_desconocida_no_toca_la_tabla(self):
+        # El enum del cliente tiene 12 valores (cargador 0x7fd2c6); cualquier otra cosa dejaria la prenda en ninguna
+        # seccion de la tienda, asi que se rechaza antes de abrir la tabla.
+        from herramientas import clothing_porter as cp
+        with tempfile.TemporaryDirectory() as d:
+            dst = Path(d) / "servidor"
+            spak = self._servidor_falso(dst, [self._fila_ropa(10, "FUno")])
+            antes = spak.read_bytes()
+            with self.assertRaises(ValueError):
+                cp.set_clothing_condition(dst, 1, [10], "Novedad")
+            self.assertEqual(spak.read_bytes(), antes)
+
 
 class ChartCreatorTests(unittest.TestCase):
     """Calculo de MissionID, autogeneracion de compases, guardado y exportacion ZIP de charts."""
