@@ -351,7 +351,8 @@ class NonstopTests(SessionCase):
             self.assertEqual(session.scores[1], 4557 * factor)
             results = self.results(session)
             self.assertEqual(results[1][0], 4557 * factor)
-            self.assertEqual(results[1][1:], song_rewards(3038 * factor, 1, 2))
+            # El premio va con el modo: el 17 y el 18 llevan su divisor del Beat (rewards.BEAT_SCALE).
+            self.assertEqual(results[1][1:], song_rewards(3038 * factor, 1, 2, mode))
 
 
 class BeatModeTests(SessionCase):
