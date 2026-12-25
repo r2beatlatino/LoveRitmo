@@ -69,7 +69,7 @@ Si algo de [PROBAR.md](PROBAR.md) funciona bien, dilo también, para tacharlo de
 ## 6. Lo que todavía no funciona
 
 - Algunas canciones no se pueden jugar porque falta su música. La partida se queda esperando a ese jugador.
-- Las cajas aleatorias, la combinación «Lala Jackpot», el agua del árbol del amor y los eventos de sellos y palabras todavía no dan nada.
+- Las cajas aleatorias, el agua del árbol del amor y los eventos de sellos y palabras todavía no dan nada.
 - Los modos batalla, bomba y cita, la partida rápida y las instancias no se han probado nunca y pueden no responder.
 
 La lista completa está en [PENDIENTES.md](PENDIENTES.md).
