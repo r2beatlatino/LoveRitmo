@@ -109,6 +109,7 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 - **Comprar objetos** (104 → 105) con cash, bonus, Beat, corazones o puntos, y los saldos correctos.
 - **Duración de lo comprado:** lo comprado por 1, 7 o 30 días se ve con su tiempo restante y lo indefinido como indefinido. Antes salía al revés: el juego usa otra numeración en el inventario que en la tienda. Solo se venden las duraciones que ofrece cada objeto.
 - **Inventarios grandes:** con 249 objetos o más ya se puede entrar.
+- **Combinación «Lala Jackpot»** (2015 → 2016): se abre con el objeto 416 y da 5 premios por correo. Beat, experiencia, corazones, fondos de perfil, salas VIP, joyas de pareja de bono bajo y, con mucha suerte, un anillo o una criatura raros, que salen siempre permanentes. Las «Lala mágica» suben la probabilidad de los raros con rendimiento decreciente, y lo que valgan los materiales decide los días de lo que caduca.
 - **Ponerse ropa y guardar conjuntos** (109, 228).
 - **Corazones:**
   - saldo visible;

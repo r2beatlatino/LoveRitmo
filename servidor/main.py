@@ -2108,6 +2108,12 @@ class LabServer:
                             seat.titles, seat.keep_title = self.characters.titles(account)
                             # El 34 actualizado para que el resto de la sala vea los titulos nuevos.
                             await room.deliver(room.members(), rooms.Room.player_packets(seat)[:1])
+                elif identifier == shop.CS_REQ_COMBINATION and logged_in:
+                    # 2015: combinacion «Lala Jackpot». Cinco premios por correo (servidor/juego/lala_jackpot.py).
+                    packets, detail = shop.combine_items(self.characters, body, account, mail=self.mail)
+                    event("combination", **detail)
+                    for packet in packets:
+                        await send(*packet)
                 elif identifier == attendance.CS_REQ_ATTENDANCE and logged_in:
                     replies = self.attendance.handle_event(account, body)
                     if body and body[0] == attendance.EVT_SEL_CLAIM and replies:
