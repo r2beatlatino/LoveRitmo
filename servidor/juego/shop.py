@@ -373,6 +373,11 @@ def combine_items(store, body, account=1, now=None, mail=None, rng=None):
             row = _owned_item(connection, account, uid, now)
             if row is None or uid in (jackpot_uid, catalyst_uid):
                 return failed, dict(uid=uid, result='material_invalido')
+            # Lo mismo que miran borrar (127) y vender (198): lo que lleva puesto y el anillo de pareja
+            # no se destruyen. El tipo lo pone la base de datos, no el cliente.
+            protected = _protected_item_reason(store, row[0], uid, account)
+            if protected is not None:
+                return failed, dict(uid=uid, result=f'material_{protected}')
             rows.append((uid, row))
         used, catalyst = 0, None
         if asked:

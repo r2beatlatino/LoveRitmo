@@ -10,6 +10,7 @@ from unittest import mock
 from servidor.juego import lala_jackpot as jackpot
 from servidor.juego import random_boxes, shop
 from servidor.juego.characters import CharacterStore
+from servidor.juego import mail as mail_module
 from servidor.juego.mail import MailStore
 from servidor.juego.messenger import MessengerStore
 from servidor.juego.shop_catalog import catalog, key
@@ -115,6 +116,29 @@ class SorteoTests(unittest.TestCase):
         joyas = {sn for kind, sn, _ in salida if kind == jackpot.TIPO_PAREJA and (kind, sn) in todas}
         self.assertEqual(joyas, set())
 
+    def test_una_misma_tirada_no_repite_lo_que_caduca(self):
+        """Con max_quantity = 1, la segunda copia en la misma tirada seria un premio muerto.
+
+        Las cinco casillas se fuerzan a la misma categoria: con las probabilidades de verdad un
+        repetido es demasiado raro para que una prueba lo pille, y pasaria con el fallo puesto.
+        """
+        for categoria, tipos in (("joya", (jackpot.TIPO_PAREJA,)),
+                                 ("fondo", (jackpot.TIPO_PAREJA,)),
+                                 ("vip", (8,)),
+                                 ("anillo", (jackpot.TIPO_ACCESORIO,))):
+            with self.subTest(categoria=categoria), mock.patch.object(
+                    jackpot, "pool", return_value=((categoria, 1),)):
+                for semilla in range(25):
+                    premios = jackpot.roll(10, 12, self.cat, self.form, (), random.Random(semilla))
+                    repetidos = [(k, sn) for k, sn, _ in premios if k in tipos]
+                    self.assertEqual(len(repetidos), len(set(repetidos)),
+                                     f"{categoria}, semilla {semilla}: {repetidos}")
+
+    def test_una_sala_vip_que_ya_tiene_no_se_vuelve_a_sortear(self):
+        todas = set(random_boxes._VIP_ROOMS)
+        salida = self.premios(excluidos=todas)
+        self.assertEqual({(k, sn) for k, sn, _ in salida} & todas, set())
+
     def test_siempre_devuelve_cinco_premios(self):
         # Incluso sin catalogo ni cuerpo: las casillas que no tienen premio caen en Beat.
         self.assertEqual(len(jackpot.roll(0, 0, None, None, (), random.Random(5))), jackpot.PREMIOS)
@@ -203,6 +227,45 @@ class CombinarTests(unittest.TestCase):
             self.combinar()
         excluidos = sorteo.call_args.args[4]
         self.assertIn((jackpot.TIPO_PAREJA, joya), excluidos)
+
+    def test_lo_que_lleva_puesto_no_se_puede_combinar(self):
+        # Igual que borrar (127) y vender (198): si no, el jugador destruye el cuerpo que lleva puesto
+        # o su anillo de pareja metiendolos como material.
+        guardar(self.store, 9200, 8, 500)
+        self.store.connection.execute(
+            "INSERT OR REPLACE INTO character_equipment_extra VALUES (1, 9200, 0, ?)", (bytes(4),))
+        self.store.connection.commit()
+        packets, detail = self.combinar(materiales=((1, MATERIAL_A), (8, 9200)))
+        self.assertEqual(detail["result"], "material_puesto")
+        self.assertEqual(packets, [(shop.SC_ANS_COMBINATION, b"\x00")])
+        self.assertEqual((self.quedan(9200), self.quedan(JACKPOT_UID), self.quedan(MATERIAL_A)), (1, 1, 1))
+
+    def test_cada_tipo_de_premio_se_puede_cobrar_del_buzon(self):
+        """Lo que el sorteo produce tiene que poder recogerse: si no, el premio se pierde en el buzon."""
+        cat = catalog()
+        anillo = jackpot._raros(cat, "Form_01_Female", jackpot.PARTE_ANILLO)[0]
+        criatura = jackpot._raros(cat, "Form_01_Female", jackpot.PARTE_CRIATURA)[0]
+        fondo = jackpot._fondos(cat, ())[0]
+        casos = {
+            "beat": (jackpot.TIPO_BEAT, 20000, jackpot.SIN_CADUCIDAD),
+            "exp": (jackpot.TIPO_EXP, 12000, jackpot.SIN_CADUCIDAD),
+            "corazones": (jackpot.TIPO_CORAZONES, 50, jackpot.SIN_CADUCIDAD),
+            "joya": (jackpot.TIPO_PAREJA, jackpot.JOYAS[0][0], 2),
+            "fondo": (fondo[0], fondo[1], 2),
+            "vip": random_boxes._VIP_ROOMS[0] + (2,),
+            "anillo": anillo + (jackpot.PERMANENTE,),
+            "criatura": criatura + (jackpot.PERMANENTE,),
+        }
+        for nombre, (kind, sn, duracion) in casos.items():
+            with self.subTest(premio=nombre):
+                self.mail.system_mail(1, jackpot.MAIL_TITLE, jackpot.MAIL_TEXT, kind, sn, duracion)
+                correo = self.store.connection.execute(
+                    "SELECT id FROM mail ORDER BY id DESC LIMIT 1").fetchone()[0]
+                # El Beat, la experiencia y los corazones contestan tambien con el 136 del saldo.
+                respuesta = self.mail.take(1, struct.pack("<QI", correo, 0))
+                payload = respuesta[0][1]
+                self.assertNotEqual(payload[0], mail_module.TAKE_FAILED,
+                                    f"el premio {nombre} ({kind}:{sn}, duracion {duracion}) no se puede cobrar")
 
     def test_los_premios_llegan_por_correo(self):
         packets, detail = self.combinar()

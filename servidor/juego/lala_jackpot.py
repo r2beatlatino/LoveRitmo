@@ -102,13 +102,17 @@ def _elegir(rng, opciones):
     return rng.choices(valores, weights=pesos, k=1)[0]
 
 
-def _raros(cat, form, parte):
-    """Piezas raras de esa parte que ese cuerpo puede llevar."""
+def _raros(cat, form, parte, excluidos=()):
+    """Piezas raras de esa parte que ese cuerpo puede llevar y no tenga ya.
+
+    Salen permanentes, asi que una repetida no se puede llevar ni vale casi nada: no es premio.
+    """
     if not cat or not form:
         return ()
     return tuple((entry["kind"], entry["sn"]) for entry in cat.values()
                  if entry.get("kind") == 7 and entry.get("part") == parte
-                 and entry.get("avatar_class") == form and entry.get("sell"))
+                 and entry.get("avatar_class") == form and entry.get("sell")
+                 and (entry["kind"], entry["sn"]) not in excluidos)
 
 
 def _fondos(cat, excluidos):
@@ -127,7 +131,13 @@ def _fondos(cat, excluidos):
 
 
 def _joyas(excluidos):
-    return tuple((sn, peso) for sn, peso in JOYAS if (11, sn) not in excluidos)
+    return tuple((sn, peso) for sn, peso in JOYAS if (TIPO_PAREJA, sn) not in excluidos)
+
+
+def _vips(excluidos):
+    """Salas VIP que no tenga vigentes. Las 14 se venden solo por dias (dates A|B|C), igual que las joyas."""
+    from servidor.juego.random_boxes import _VIP_ROOMS
+    return tuple(par for par in _VIP_ROOMS if par not in excluidos)
 
 
 def premio(categoria, cat, form, excluidos, puntos, rng):
@@ -150,12 +160,14 @@ def premio(categoria, cat, form, excluidos, puntos, rng):
         kind, sn = rng.choice(disponibles)
         return kind, sn, _elegir(rng, pesos_duracion(puntos))
     if categoria == "vip":
-        from servidor.juego.random_boxes import _VIP_ROOMS
-        kind, sn = rng.choice(_VIP_ROOMS)
+        disponibles = _vips(excluidos)
+        if not disponibles:
+            return None
+        kind, sn = rng.choice(disponibles)
         return kind, sn, _elegir(rng, pesos_duracion(puntos))
     if categoria in RAROS:
         parte = PARTE_ANILLO if categoria == "anillo" else PARTE_CRIATURA
-        disponibles = _raros(cat, form, parte)
+        disponibles = _raros(cat, form, parte, excluidos)
         if not disponibles:
             return None
         kind, sn = rng.choice(disponibles)
@@ -173,12 +185,15 @@ def roll(catalizadores, puntos, cat=None, form=None, excluidos=(), rng=None):
     """Los PREMIOS premios de una tirada, como (kind, sn, duracion)."""
     picker = rng or random
     opciones = pool(catalizadores)
-    pesos = pesos_duracion(puntos)       # calculado una vez: todas las casillas usan la misma tabla
-    assert pesos
+    # Lo que ya salio en esta misma tirada tampoco se repite: con max_quantity = 1 la segunda copia
+    # seria un premio muerto, igual que una que ya tuviera en el inventario.
+    vistos = set(excluidos)
     salida = []
     for _ in range(PREMIOS):
         categoria = _elegir(picker, opciones)
-        ganado = premio(categoria, cat, form, excluidos, puntos, picker)
+        ganado = premio(categoria, cat, form, vistos, puntos, picker)
+        if ganado is not None and categoria not in ("beat", "exp", "corazones"):
+            vistos.add((ganado[0], ganado[1]))
         if ganado is None:
             # Sin nada que dar en esa categoria (ya tiene todas las joyas, o el cuerpo no tiene raros):
             # Beat en su lugar, que nunca falla. Mejor eso que una casilla vacia.
