@@ -7,7 +7,9 @@ exactamente 5 premios (analisis/paquetes/eventos_y_boda.md, A4).
 Reglas acordadas con el equipo:
 
 * El anillo y la criatura raros salen SIEMPRE permanentes (duracion 4); nunca por dias.
-* Joyas de pareja, fondos de perfil y salas VIP salen por dias (1, 7 o 30), nunca permanentes.
+* Joyas de pareja, fondos de perfil y salas VIP salen por dias (1, 7 o 30), nunca permanentes: es como
+  los vende el propio juego (dates A|B|C). Como ademas tienen max_quantity = 1, se sortean entre los que
+  el jugador no tenga ahora mismo, asi que una repetida nunca es un premio muerto.
 * Las Lala magica suben la probabilidad de los dos raros con rendimiento decreciente: cada una suma
   menos que la anterior, asi que meter diez no desperdicia ninguna, solo rinde menos por unidad.
   Mas alla de CATALIZADOR_MAX no se cobran ni se usan: se quedan en el inventario.
@@ -110,7 +112,7 @@ def _raros(cat, form, parte):
 
 
 def _fondos(cat, excluidos):
-    """Fondos de perfil que no tenga ya para siempre.
+    """Fondos de perfil que no tenga ya puestos en el inventario.
 
     El tipo 11 es toda la tienda de pareja junta y la ficha no trae categoria: lo unico que separa
     los fondos de las poses, las pieles y las joyas es el nombre del icono (Couple_Bg_*).

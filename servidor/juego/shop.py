@@ -382,9 +382,12 @@ def combine_items(store, body, account=1, now=None, mail=None, rng=None):
             # Solo se cobran las que de verdad cuentan: por encima del tope se quedan en el inventario.
             used = min(jackpot.usadas(asked), catalyst[2])
         points = sum(jackpot.puntos_material(cat.get(key(row[0], row[1]))) for _, row in rows)
-        permanent = {(kind, sn) for kind, sn in connection.execute(
-            'SELECT item_type, item_sn FROM character_shop_items WHERE account=? AND expires=0', (account,))}
-        rewards = jackpot.roll(used, points, cat, selected_form(store, account), permanent, rng)
+        # Joyas y fondos solo se venden por dias (dates A|B|C) y con max_quantity = 1: se sortea entre los
+        # que no tenga ahora mismo, para que una repetida no sea un premio muerto.
+        owned = {(kind, sn) for kind, sn in connection.execute(
+            'SELECT item_type, item_sn FROM character_shop_items WHERE account=? AND (expires=0 OR expires>?)',
+            (account, now))}
+        rewards = jackpot.roll(used, points, cat, selected_form(store, account), owned, rng)
         deleted = []
         for uid, (kind, _sn, quantity) in rows:
             if _spend_units(connection, account, uid, quantity):

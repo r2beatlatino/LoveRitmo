@@ -3,7 +3,9 @@ if __package__ in (None, ""):  # ejecutado como archivo: la raiz del repositorio
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
 import random
 import struct
+import time
 import unittest
+from unittest import mock
 
 from servidor.juego import lala_jackpot as jackpot
 from servidor.juego import random_boxes, shop
@@ -191,6 +193,16 @@ class CombinarTests(unittest.TestCase):
         _, detail = self.combinar()
         self.assertEqual(detail["result"], "sin_lala_jackpot")
         self.assertEqual(self.quedan(MATERIAL_A), 1)
+
+    def test_una_joya_que_ya_tiene_por_dias_no_se_vuelve_a_sortear(self):
+        # Las joyas solo se venden por dias (dates A|B|C), asi que mirar solo las permanentes no
+        # habria filtrado ninguna: hay que mirar las que tiene vigentes.
+        joya = jackpot.JOYAS[0][0]
+        guardar(self.store, 9100, jackpot.TIPO_PAREJA, joya, expires=int(time.time()) + 86400)
+        with mock.patch.object(jackpot, "roll", wraps=jackpot.roll) as sorteo:
+            self.combinar()
+        excluidos = sorteo.call_args.args[4]
+        self.assertIn((jackpot.TIPO_PAREJA, joya), excluidos)
 
     def test_los_premios_llegan_por_correo(self):
         packets, detail = self.combinar()
