@@ -449,7 +449,9 @@ class Room:
         Esos paquetes le llegan, pero su cliente no los guarda: al volver vuelve a montar la sala de espera con los
         puestos que tenia. Un 41 de un puesto que no conoce lo cierra, porque el receptor no comprueba nulo
         (0x00537fee, ACCESS_VIOLATION en prod el 2026-12-21: alguien entro a la sala durante los resultados y estaba
-        listo). Devuelve (paquetes, cuentas que llegan en un 34)."""
+        listo). Y un 35 de una plaza que quedo vacia hace lo mismo (0x0058823b, 24-dic-2026): por eso cada uno
+        sale solo en su caso, el 35 cuando la plaza la ocupa otro y el 41 cuando quedo libre.
+        Devuelve (paquetes, cuentas que llegan en un 34)."""
         known, known_master = seat.known, seat.known_master
         seat.known = seat.known_master = None
         if known is None:
@@ -458,8 +460,17 @@ class Room:
         packets, fresh = [], set()
         for (group, slot), account in sorted(known.items()):
             if account != seat.account and now.get((group, slot)) != account:
-                packets.append((SC_BROADCAST_LEAVE_ROOM, bytes((slot, group))))
-                if (group, slot) not in now:
+                if (group, slot) in now:
+                    # La ocupa otro. El 35 saca al anterior y el 34 de abajo mete al nuevo: aqui el
+                    # cliente todavia tiene al anterior (durante la partida no guarda los 34/35/86),
+                    # asi que el 35 encuentra a quien nombrar.
+                    packets.append((SC_BROADCAST_LEAVE_ROOM, bytes((slot, group))))
+                else:
+                    # Plaza vacia: solo el 41. El 35 aqui tiraba el cliente (ACCESS_VIOLATION en
+                    # 0x0058823b el 24-dic-2026, al volver de los resultados tras desconectarse
+                    # alguien): su receptor busca al jugador de la plaza, comprueba nulo y salta a
+                    # 0x00588229, que desreferencia ese mismo nulo. Con la plaza ya vacia no hay a
+                    # quien nombrar, y el 41 solo deja el puesto abierto o cerrado, que es el estado.
                     closed = self.closed_watchers if group == 1 else self.closed
                     packets.append((SC_BROADCAST_SLOT, bytes((slot, group, SLOT_CLOSED if slot in closed else SLOT_OPEN))))
         for other in sorted(self.members(), key=lambda s: (s.group, s.slot)):
