@@ -226,7 +226,7 @@
     "pruebas/test_parches_cliente.py": "054d574a6b960bb8f25aa5df324c38853318fc67e801d704e1031817aa299b81",
     "pruebas/test_pets_and_boxes.py": "7774927550dcf30bc7ce9e3011befc3b11a156a79c03c4122c82d5adb8ae508d",
     "pruebas/test_premio_desempeno.py": "5d86adb0e50b97f7abab655560f8dea7bc9f9c4bd94d6e380255432489193a6a",
-    "pruebas/test_private_server.py": "11734d72f96583c992cc7e8848e668e9a48213d634080a987d076abdd176e9e1",
+    "pruebas/test_private_server.py": "155b2111afac359d4cf29b1ae65aa604e73da36dc12944a16bba862b04f0cf9f",
     "pruebas/test_ranuras.py": "bf46fea5347e4e62e497dca4448e1c4cf23654dada6fb7329ce76004ddc9a66e",
     "pruebas/test_reparacion2_bomba.py": "5e45bed8a35cd58acec912d0b9dca2dc15826746985b73215fe338fc24c6fe65",
     "pruebas/test_reparacion2_escalera.py": "2d0d8cc7a0954f1f4fc3263d24c76c10fa990d1622151c0ce65f39db6f0b60f4",
