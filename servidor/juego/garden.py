@@ -19,6 +19,10 @@ from pathlib import Path
 
 CS_REQ_FLOWERGARDEN, SC_ANS_FLOWERGARDEN, SC_SEND_INVENTORY_FLOWERGARDEN = 2034, 2035, 2033
 CS_ITEM_SELL, SC_ITEM_SELL = 198, 199
+# En el objeto del inventario, el byte de duracion del jardin NO es el tipo de periodo que usa el resto de la
+# tienda (shop.period): es la opcion de compra (1 dia, 2 semana, 3 mes, 4 indefinido; CPurchaseDayType
+# 0x005a63cc-0x005a65d6). Por eso la piel basica que fabrica el servidor va con 4.
+PERMANENT = 4
 GARDEN_ITEM = 0x11
 SKIN, POT, SEED = 0, 1, 2
 POTS = 56                     # 7 paginas de 8 huecos
@@ -142,6 +146,17 @@ class GardenStore:
         keys = ("pot_uid", "pot_sn", "seed_uid", "seed_sn", "grow_end", "spoil_end", "helper", "helper_state")
         return {row[0]: dict(zip(keys, row[1:])) for row in rows}
 
+    @staticmethod
+    def shown_duration(duration, expires):
+        """La opcion que hay que ensenarle al cliente: sin fecha de caducidad, indefinido.
+
+        Macetas y semillas no caducan (expires = 0), pero se compran con la opcion 1: su precio es el mismo en
+        las cuatro casillas, asi que el cliente ensena una sola y manda la primera. Guardando ese 1 tal cual, el
+        cliente lo lee como "1 dia" y, al no haber fecha, pinta el tiempo restante sobre una fecha en cero: salen
+        menos de una hora. Las pieles con fecha conservan su opcion, que es la que el cliente cuenta contra ella.
+        """
+        return duration if expires else PERMANENT
+
     def in_use(self, account):
         used = {self.garden(account)["skin_uid"]}
         for pot in self.pots(account).values():
@@ -160,7 +175,8 @@ class GardenStore:
         for uid, (sn, expires, duration) in list(rows.items())[:255]:
             expiry = datetime.fromtimestamp(expires) if expires else None
             date = (expiry.year, expiry.month, expiry.day, expiry.hour, expiry.minute, expiry.second) if expiry else (0,) * 6
-            records.append(SET_ITEM.pack(uid, sn, expires, IN_USE if uid in used else FREE, duration, *date))
+            records.append(SET_ITEM.pack(uid, sn, expires, IN_USE if uid in used else FREE,
+                                         self.shown_duration(duration, expires), *date))
         return bytes((len(records),)) + b"".join(records)
 
     def pot_record(self, index, pot, now):
@@ -456,10 +472,13 @@ class GardenStore:
                 return fail("saldo_insuficiente", shop.NOCASH if field == "cash" else shop.NOMONEY)
             uid = connection.execute("SELECT MAX(COALESCE(MAX(uid),2999999)+1,3000000) FROM character_shop_items").fetchone()[0]
             connection.execute("INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)",
-                               (uid, account, GARDEN_ITEM, sn, duration, expires, now, price, field, 1))
+                               (uid, account, GARDEN_ITEM, sn, self.shown_duration(duration, expires), expires,
+                                now, price, field, 1))
         profile = self.characters.profile(account)
         balances = tuple(profile[k] for k in ("beat", "cash", "bonus_cash", "hearts", "points"))
-        return (shop.encode_reply(shop.OK, uid, sn, balances, kind=GARDEN_ITEM, duration=duration, expires=expires, purchased=now, state=FREE),
+        return (shop.encode_reply(shop.OK, uid, sn, balances, kind=GARDEN_ITEM,
+                                  duration=self.shown_duration(duration, expires), expires=expires,
+                                  purchased=now, state=FREE),
                 dict(request, result="comprado", uid=uid, name=item["name"], price=price, currency=field, expires=expires))
 
     def sell(self, account, body):
