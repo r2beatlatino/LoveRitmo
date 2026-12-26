@@ -10,11 +10,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from pruebas.exe_original import es_el_original
+
 BASE = Path(__file__).resolve().parents[1]
 EXE = Path(os.environ.get("LOVERITMO_EXE") or BASE / "client-firmado" / "LoveRitmo.exe")
 
 
-@unittest.skipUnless(EXE.is_file(), "sin el LoveRitmo.exe original")
+@unittest.skipUnless(es_el_original(EXE), "sin el LoveRitmo.exe original (LOVERITMO_EXE o client-firmado/)")
 class IpEnReservaTests(unittest.TestCase):
     def parchear(self, ip, **otros):
         from cliente.apply_lab_patch import patch

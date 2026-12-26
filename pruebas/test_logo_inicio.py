@@ -11,6 +11,8 @@ import struct
 import unittest
 from pathlib import Path
 
+from pruebas.exe_original import es_el_original
+
 BASE = Path(__file__).resolve().parents[1]
 EXE = Path(os.environ.get("LOVERITMO_EXE") or BASE / "client-firmado" / "LoveRitmo.exe")
 HAY_UNICORN = importlib.util.find_spec("unicorn") is not None
@@ -31,7 +33,7 @@ def _f(v):
     return struct.pack("<f", v)
 
 
-@unittest.skipUnless(EXE.is_file() and HAY_UNICORN, "sin el LoveRitmo.exe original o sin unicorn")
+@unittest.skipUnless(es_el_original(EXE) and HAY_UNICORN, "sin el LoveRitmo.exe original (LOVERITMO_EXE o client-firmado/) o sin unicorn")
 class LogoInicioTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
