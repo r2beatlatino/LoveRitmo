@@ -20,7 +20,8 @@ CATALOG = {"7:5001": {"part": "Pet", "bonuses": [15, 15, 0, 0, 0, 0]},
            "7:5003": {"part": "Rare_2", "bonuses": [0, 0, 0, 0, 0, 25]},
            "7:5004": {"part": "Back_Back", "bonuses": [0, 0, 0, 15, 0, 0]},
            "7:5005": {"part": "Riding"},
-           "7:5006": {"part": "Pet", "bonuses": [0, 0, 0, 100, 0, 0]}}
+           "7:5006": {"part": "Pet", "bonuses": [0, 0, 0, 100, 0, 0]},
+           "7:5007": {"part": "Head_Head", "bonuses": [0, 0, 0, 2, 0, 0]}}   # el Bonus_Fam mas pequeno que existe
 
 
 class TableTests(unittest.TestCase):
@@ -147,8 +148,36 @@ class TeamBonusTests(test_bonos.BonusRoomTests):
         self.server.bonuses.fam = lambda account: (7, 6)                           # nivel 6: +10 % EXP y +20 % Beat
         [(_, records), _] = await self.songs((alice, bob), {0: SCORE, 1: SCORE // 2})
         self.assertEqual([self.prize(r) for r in records], [self.raised(p, 10, 20) for p in self.plain()])
-        # Con el 17 sale el panel de Fam: 1 punto por cancion; +15 % no llega a otro punto, +100 % lo dobla.
-        self.assertEqual([struct.unpack_from("<I", r, 17)[0] for r in records], [1, 2])
+        # Con el 17 sale el panel de Fam: el Bonus_Fam es un % sobre SONG_POINTS. Con la base en 1 la division
+        # entera lo borraba y alice daba 1, igual que sin accesorio; con la base en 100 suma los puntos que dice.
+        self.assertEqual([struct.unpack_from("<I", r, 17)[0] for r in records],
+                         [fam.SONG_POINTS * 115 // 100, fam.SONG_POINTS * 200 // 100])
+        alice.close()
+        bob.close()
+
+    async def test_the_smallest_fam_accessory_still_counts(self):
+        """El +2 es el caso que la base chica borraba: 1 * (100 + 2) // 100 seguia siendo 1. Es el que obliga a que
+        SONG_POINTS sea 50 o mas; con 100 da 102."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        self.server.bonuses.worn = lambda account: (5007,) if account == self.alice else ()
+        self.server.bonuses.fam = lambda account: (7, 6)
+        [(_, records), _] = await self.songs((alice, bob), {0: SCORE, 1: SCORE // 2})
+        puntos = [struct.unpack_from("<I", r, 17)[0] for r in records]
+        self.assertEqual(puntos, [fam.SONG_POINTS * 102 // 100, fam.SONG_POINTS])
+        self.assertNotEqual(puntos[0], puntos[1], "llevar el accesorio tiene que notarse")
+        alice.close()
+        bob.close()
+
+    async def test_the_fam_bonus_is_a_percentage_of_the_base(self):
+        """Con SONG_POINTS = 100 un % y unos puntos dan el mismo numero, asi que la semantica solo se ve con otra
+        base: con 200 el +15 tiene que dar 230 (porcentaje) y no 215 (puntos)."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        self.server.bonuses.worn = lambda account: (5004,) if account == self.alice else ()   # Bonus_Fam +15
+        self.server.bonuses.fam = lambda account: (7, 6)
+        with mock.patch.object(fam, "SONG_POINTS", 200):
+            [(_, records), _] = await self.songs((alice, bob), {0: SCORE, 1: SCORE // 2})
+        puntos = [struct.unpack_from("<I", r, 17)[0] for r in records]
+        self.assertEqual(puntos, [230, 200])
         alice.close()
         bob.close()
 

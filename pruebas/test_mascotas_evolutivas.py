@@ -13,7 +13,7 @@ from unittest import mock
 from pruebas import test_bonos, test_bonos_equipo
 from pruebas import test_private_server as base
 from pruebas.test_pets_and_boxes import _make_account, _synthetic_tables
-from servidor.juego import bonuses, couple, pets, rewards, shop, shop_catalog
+from servidor.juego import bonuses, couple, fam, pets, rewards, shop, shop_catalog
 from servidor.juego.avatar_inventory import basic_body_clothing
 from servidor.juego.characters import CharacterStore
 from servidor.juego.shop_catalog import key
@@ -383,7 +383,9 @@ class PetRoomTests(test_bonos.BonusRoomTests):
         self.wear(sn=6001)
         self.server.bonuses.fam = lambda account: (7, 1)
         [(_, records), _] = await self.songs((alice, bob), {0: SCORE, 1: SCORE // 2})
-        self.assertEqual([struct.unpack_from("<I", r, 17)[0] for r in records], [2, 1])
+        # El Bonus_Fam de la evolucion es un % sobre SONG_POINTS: el +100 de FAMILIAR dobla lo de la cancion.
+        self.assertEqual([struct.unpack_from("<I", r, 17)[0] for r in records],
+                         [fam.SONG_POINTS * 200 // 100, fam.SONG_POINTS])
         self.server.bonuses.fam = lambda account: (7, 1) if account == self.alice else None
         [(_, records), _] = await self.songs((alice, bob), {0: SCORE, 1: SCORE // 2})
         self.assertEqual([struct.unpack_from("<I", r, 17)[0] for r in records], [0, 0])

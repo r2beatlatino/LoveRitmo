@@ -59,8 +59,14 @@ INVITE_TTL = 60
 REQUESTS_MAX = 50
 BOARD_MAX = 100
 BOARD_PAGE = 50
+# Puntos de Fam (reglas propias: el juego no trae pago por cancion ni por asistencia). La base de la cancion es
+# 100 y no 1 para que el Bonus_Fam de los accesorios y de la mascota, que es un PORCENTAJE como las demas columnas
+# de su tabla, quepa en enteros: con base 100 un bono de +N % suma exactamente N puntos. Con base 1 la division
+# entera se comia los seis valores que existen (2, 5, 10, 15, 20 y 30) y todo accesorio de Fam valia lo mismo que
+# no llevar ninguno. ATTEND_POINTS se queda como estaba a proposito: subirlo a la par (1000) dejaria el nivel 2
+# de la Fam en una sola asistencia, porque famleveltable lo pone en 1000 puntos.
 ATTEND_POINTS = 10
-SONG_POINTS = 1
+SONG_POINTS = 100
 # famleveltable: puntos acumulados para cada nivel (1..20) y maximo de miembros.
 LEVEL_POINTS = [0, 1000, 5000, 12000, 20000, 35000, 60000, 100000, 150000, 250000, 300000, 360000, 430000,
                 510000, 610000, 712800, 1622025, 2731725, 4185000, 6566400]
