@@ -102,6 +102,9 @@ PING_RATE_FACTOR = 10          # los 901 tienen su propio limite: este multiplo 
 LOGIN_DEADLINE_S = 60          # tiempo maximo de una conexion sin autenticar
 # Lo unico que envia el cliente real al login server (capturado): claves, login, listas y canales.
 LOGIN_PORT_PACKETS = {CS_REQ_KEY, CS_INTERIMKEY, *LOGIN_PACKETS, CS_REQ_SVRLIST, CS_BKG_SERVERLIST, 0x81, 177, 0x385, 0x387}
+# Paquetes cuyo primer byte es el subcomando. Sin apuntarlo, un "unimplemented" de parejas (272) solo dice
+# que el cliente pidio algo, no que pidio, y no queda mas que adivinar cual de los selectores falta.
+SELECTOR_PACKETS = {couple.CS_SEND_NEWCOUPLE, couple.CS_REQ_WRITEDESTINY, couple.CS_REQ_READDESTINY, 294}
 
 
 def diagnostic_body(identifier, body, in_room=False):
@@ -2136,7 +2139,7 @@ class LabServer:
                     pass
                 else:
                     extra = diagnostic_body(identifier, body, in_room)
-                    event("unimplemented", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra, subcommand=body[0] if identifier == 294 and body else None)
+                    event("unimplemented", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra, subcommand=body[0] if body and identifier in SELECTOR_PACKETS else None)
         except (asyncio.IncompleteReadError, ConnectionError) as error:
             event("disconnected", reason=type(error).__name__, last_received=last_received, last_sent=last_sent, in_room=in_room)
         except (ValueError, KeyError, TimeoutError) as error:

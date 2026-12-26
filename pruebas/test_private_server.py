@@ -697,6 +697,19 @@ class LobbyTests(ServerTestCase):
         alice.close()
         bob.close()
 
+    async def test_an_unhandled_couple_request_says_which_one_it_was(self):
+        """Del 272 solo se apuntaba que llego algo, no que pedia: el selector va en el primer byte y sin el
+        no hay forma de saber cual le falta al servidor (los titulos de pareja piden uno que no se contesta).
+        El 4 no esta entre los que atiende couple_packet, asi que cae en el registro de lo no implementado."""
+        alice = await self.enter("alice", "secret1", "Alicia")
+        self.events = []
+        self.server.event = lambda kind, **fields: self.events.append({"event": kind, **fields})
+        await alice.send(272, b"\x04")
+        await asyncio.sleep(0.2)
+        pendientes = [(e["identifier"], e["subcommand"]) for e in self.events if e.get("event") == "unimplemented"]
+        self.assertEqual(pendientes, [(272, 4)], "sin el selector no se sabe que pidio el cliente")
+        alice.close()
+
     async def test_lobby_chat_reaches_other_players(self):
         alice = await self.enter("alice", "secret1", "Alicia")
         bob = await self.enter("bob_2", "secret2", "Roberto")
