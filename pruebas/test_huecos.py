@@ -8,12 +8,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from pruebas.exe_original import es_el_original  # noqa: E402  (necesita la raiz en sys.path)
 EXE = Path(os.environ.get("LOVERITMO_EXE", ROOT / "client" / "LoveRitmo.exe"))
 HAY = all(importlib.util.find_spec(m) for m in ("pefile", "capstone"))
 WASD = {"left": "A", "up": "W", "right": "D", "down": "S", "space": "Espacio"}
 
 
-@unittest.skipUnless(sys.platform == "win32" and EXE.is_file() and HAY, "sin Windows, el exe original o pefile/capstone")
+@unittest.skipUnless(sys.platform == "win32" and HAY and es_el_original(EXE),
+                     "sin Windows, pefile/capstone, o el exe no es el original (client/LoveRitmo.exe, o LOVERITMO_EXE)")
 class HuecosTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
