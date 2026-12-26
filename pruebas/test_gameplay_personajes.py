@@ -487,18 +487,53 @@ class ReadyTests(RoomCase):
         self.assertNotIn((41, struct.pack("<BBI", 1, seat.slot, seat.account)), packets)
         self.assertLess([p[0] for p in packets].index(34), [p[0] for p in packets].index(88))
 
-    async def test_who_left_during_the_results_is_gone_when_back(self):
+    async def back_to_the_room(self, client):
+        """Cierra los resultados y hace algo ya en la sala de espera. Devuelve todo lo que recibio."""
+        await client.send(84, b"")
+        packets = await base.drain(client)
+        await client.send(87, bytes((7, 0, 3)))
+        return packets + await base.drain(client)
+
+    async def test_who_left_during_the_results_is_told_only_once(self):
+        # El cliente borra el puesto con el 35 que le llega en los resultados (0x0085fd29): repetirlo lo cierra.
         alice, _bob, carla = await self.people(3)
         await self.everyone_ready()
         await self.play(results=False)
         carla.close()
         await base.drain_until(alice, lambda packets: any(p[0] == 35 for p in packets))
-        await alice.send(84, b"")
-        await base.drain(alice)
-        await alice.send(87, bytes((7, 0, 3)))
-        packets = await base.drain(alice)
-        self.assertIn((35, bytes((2, 0))), packets)
+        packets = await self.back_to_the_room(alice)
+        self.assertNotIn(35, [identifier for identifier, _ in packets])
         self.assertNotIn(34, [identifier for identifier, _ in packets])
+        self.assertIn((88, bytes((2, 0, rooms.SLOT_OPEN))), packets)
+
+    async def test_who_dropped_in_the_middle_of_a_song_is_told_only_once(self):
+        # Prod, 2026-12-26: a uno se le corto la conexion en plena cancion; al volver, el segundo 35 cerro al otro
+        # (0x0057c559, ACCESS_VIOLATION).
+        alice, bob = await self.people(2)
+        await self.everyone_ready()
+        await alice.send(42, b"")
+        await self.drain_all()
+        bob.close()
+        told = await base.drain_until(alice, lambda packets: any(p[0] == 35 for p in packets))
+        self.assertIn((35, bytes((1, 0))), told)
+        await alice.send(80, b"")
+        await base.drain(alice)
+        packets = await self.back_to_the_room(alice)
+        self.assertNotIn(35, [identifier for identifier, _ in packets])
+
+    async def test_who_dropped_and_came_back_to_the_same_seat_is_shown_again(self):
+        alice, bob = await self.people(2)
+        await self.everyone_ready()
+        await self.play(results=False)
+        room = self.room
+        seat = room.seat_of(self.bob)
+        packets = room.leave(self.bob)
+        await room.deliver(room.others(seat), packets)
+        room.seats[seat.slot] = seat   # la misma cuenta, otra vez en el mismo puesto
+        await base.drain(alice)
+        packets = await self.back_to_the_room(alice)
+        self.assertNotIn(35, [identifier for identifier, _ in packets])
+        self.assertEqual([body[4] for identifier, body in packets if identifier == 34], [seat.slot])
 
     async def test_disconnect_in_the_middle_of_a_match(self):
         alice, bob, carla = await self.people(3)
