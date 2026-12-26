@@ -463,7 +463,17 @@ class Room:
             if identifier == 34:
                 wait = self.seat_of(int.from_bytes(body[:4], "little")) is not None
             elif identifier in (SC_BROADCAST_LEAVE_ROOM, SC_BROADCAST_SLOT):
-                wait = (body[1], body[0]) in seat.known or any(other == 34 and held[4] == body[0] for other, held in seat.held)
+                conocido = ((body[1], body[0]) in seat.known
+                            or any(other == 34 and held[4] == body[0] for other, held in seat.held))
+                if not conocido and identifier == SC_BROADCAST_LEAVE_ROOM:
+                    # Su cliente no tiene montado ese puesto: el 35 lo cerraria, porque
+                    # WaitingRoomPlayer_Leave usa el jugador sin comprobar nulo (0x0058823b). Se tira en vez
+                    # de retenerlo porque no hay nada que quitarle, y catch_up rehace su sala desde el censo
+                    # al volver. Pasaba con quien cambia de grupo mientras los demas vuelven: move() le da
+                    # (grupo, puesto) nuevos, asi que su 35 ya no nombra el puesto del censo y el 37 del
+                    # cambio no lo tapa como el 34 de quien entra.
+                    continue
+                wait = conocido
             else:
                 wait = identifier == SC_TOGGLE_PLAYER_WATCHER or bool(seat.held) and identifier in AFTER_ROSTER
             (seat.held if wait else now).append(packet)

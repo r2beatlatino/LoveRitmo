@@ -2458,6 +2458,83 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    async def leaves_heard_while_returning(self, client, account, mutate):
+        """Corre `mutate` y devuelve (censo guardado, puestos que nombraron los 35 que le llegaron)."""
+        room = self.server.rooms.rooms[1]
+        known = dict(room.seat_of(account).known or {})
+        await mutate()
+        return known, [(body[1], body[0]) for identifier, body in await drain(client) if identifier == 35]
+
+    def assert_no_unknown_leave(self, known, oidos, caso):
+        """La regla que el cliente necesita: ningun 35 puede nombrar un puesto que no tenga montado."""
+        desconocidos = [puesto for puesto in oidos if puesto not in known]
+        self.assertEqual(desconocidos, [], f"{caso}: 35 de un puesto que su cliente no tiene -> 0x0058823b")
+
+    async def test_a_player_who_joined_during_the_results_can_leave_without_closing_anyone(self):
+        """Quien entra mientras los demas vuelven no esta en el censo que guardaron: si luego se va, su 35
+        nombra un puesto que esos clientes no tienen montado y WaitingRoomPlayer_Leave lo usa sin comprobar
+        nulo (0x0058823b: `mov eax, [edi+0xc]` con edi en cero en los cuatro volcados que abri del 24 y el 25
+        de diciembre). catch_up ya cubre el 41 por lo mismo (0x00537fee), asi que el 35 no puede quedar fuera."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        await self.back_from_a_song(alice, bob)
+        self.accounts.create("carol", "secret3")
+        carol = await self.enter("carol", "secret3", "Carolina")
+
+        async def mutate():
+            await carol.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+            await drain(carol)
+            await carol.send(30, b"")
+            await drain(carol)
+
+        known, oidos = await self.leaves_heard_while_returning(alice, self.alice, mutate)
+        self.assert_no_unknown_leave(known, oidos, "entra y se va durante los resultados")
+        alice.close()
+        bob.close()
+        carol.close()
+
+    async def test_a_player_who_turns_watcher_during_the_results_can_leave_without_closing_anyone(self):
+        """Al pasar a espectador, move() le cambia (grupo, puesto): su 35 ya no nombra el puesto con el que
+        quedo en el censo, y el 37 del cambio no lo cubre como lo hace el 34 de quien entra."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        await self.back_from_a_song(alice, bob)
+
+        async def mutate():
+            await bob.send(36, b"")            # CS_TOGGLE_PLAYER_WATCHER: pasa a mirar
+            await drain(bob)
+            await bob.send(30, b"")
+            await drain(bob)
+
+        known, oidos = await self.leaves_heard_while_returning(alice, self.alice, mutate)
+        self.assert_no_unknown_leave(known, oidos, "pasa a espectador y se va")
+        alice.close()
+        bob.close()
+
+    async def test_a_promoted_watcher_can_leave_without_closing_anyone(self):
+        """Cuando se va el ultimo jugador, un espectador asciende al puesto que quedo libre (move con slot).
+        Si ese asciende y despues se va, su 35 sale con el puesto nuevo."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        self.accounts.create("carol", "secret3")
+        carol = await self.enter("carol", "secret3", "Carolina")
+        await carol.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        await drain(carol)
+        await drain(alice)
+        await drain(bob)
+        await self.back_from_a_song(alice, bob, carol)
+
+        async def mutate():
+            await alice.send(36, b"")          # alice se pone a mirar: deja de ocupar puesto
+            await drain(alice)
+            await bob.send(30, b"")            # se van los dos que quedan en pista
+            await drain(bob)
+            await carol.send(30, b"")          # al irse el ultimo, alice asciende a su puesto
+            await drain(carol)
+
+        known, oidos = await self.leaves_heard_while_returning(alice, self.alice, mutate)
+        self.assert_no_unknown_leave(known, oidos, "asciende un espectador y se va")
+        alice.close()
+        bob.close()
+        carol.close()
+
     async def test_a_hung_player_does_not_freeze_the_scoreboard(self):
         """Sin parar redibuja el marcador con los puntos de todos (0x008a3c5c): por quien se calla responde el servidor."""
         alice, bob, _, _ = await self.two_players_in_a_room()
