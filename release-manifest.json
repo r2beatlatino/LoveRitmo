@@ -226,7 +226,7 @@
     "pruebas/test_parches_cliente.py": "054d574a6b960bb8f25aa5df324c38853318fc67e801d704e1031817aa299b81",
     "pruebas/test_pets_and_boxes.py": "7774927550dcf30bc7ce9e3011befc3b11a156a79c03c4122c82d5adb8ae508d",
     "pruebas/test_premio_desempeno.py": "5d86adb0e50b97f7abab655560f8dea7bc9f9c4bd94d6e380255432489193a6a",
-    "pruebas/test_private_server.py": "4ac592fe49f62dfbb30fa94e1c1fc3c0d01e06feb68d1a27eeda72665a9956ce",
+    "pruebas/test_private_server.py": "f1be13f1447df8aed281cc02a05dd8f8d983259d742f85db2df8023c027fcc07",
     "pruebas/test_ranuras.py": "bf46fea5347e4e62e497dca4448e1c4cf23654dada6fb7329ce76004ddc9a66e",
     "pruebas/test_reparacion2_bomba.py": "5e45bed8a35cd58acec912d0b9dca2dc15826746985b73215fe338fc24c6fe65",
     "pruebas/test_reparacion2_escalera.py": "2d0d8cc7a0954f1f4fc3263d24c76c10fa990d1622151c0ce65f39db6f0b60f4",
@@ -317,7 +317,7 @@
     "servidor/login/bkg_http.py": "cf594e6f39b27eceef33184bccc68b6f4f730ffe0351cf7bf7535d93d48a822a",
     "servidor/login/enenos_canje.py": "f599833e8b27df4c37845ee0e0db3efdf8f3fcdc2acdc90dd5e42886d483a2be",
     "servidor/login/enenos_pass.py": "b6f328031e00a07d2279158b3b03e5d6a688c0fc95ceebafda41c4e3916f29d2",
-    "servidor/main.py": "56e5321ceb026164c9e29cab825785e22bdf55b94e706bbbe0d1989ad23e5e91",
+    "servidor/main.py": "df768e199c9f35ee9872e4e8a616147dcd9223486388b2e034807d1613028052",
     "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e"
   }
 }

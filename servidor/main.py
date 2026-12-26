@@ -745,7 +745,15 @@ class LabServer:
                 owned = {item[1] for item in c.inventory(target)}
                 await send(couple.SC_SEND_NEWCOUPLE, self.wedding.apply_info(couple.encode_info(info, members, owned), info["a"]))
         elif body[0] == couple.SEL_MODIFY and len(body) == couple.MODIFY_SIZE:
-            await send(couple.SC_SEND_NEWCOUPLE, bytes((couple.SEL_MODIFY, int(c.modify(account, body)))))
+            # Guardar el diario es lo unico que nombra el titulo elegido: en el 273/5 que lo devuelve, el
+            # titulo (22) y su bandera son los dos campos sin comprobar contra el cliente, y entre las
+            # decoraciones y el nivel caben tres u32 (22, 26 y 30) de los que solo se rellena el primero.
+            # Sin apuntar lo que manda el cliente no hay con que cuadrarlos.
+            saved = c.modify(account, body)
+            event("couple_modify", ok=bool(saved), title=struct.unpack_from("<I", body, 33)[0],
+                  title_flag=body[37], deco=[struct.unpack_from("<I", body, 1 + 8 * i)[0] for i in range(4)],
+                  message_bytes=len(body[38:].split(b"\0", 1)[0]))
+            await send(couple.SC_SEND_NEWCOUPLE, bytes((couple.SEL_MODIFY, int(saved))))
         elif body[0] == couple.SEL_INVENTORY and len(body) == 1:
             for packet in couple.encode_inventory(c.inventory(account)):
                 await send(couple.SC_SEND_NEWCOUPLE, packet)
