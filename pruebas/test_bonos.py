@@ -259,8 +259,8 @@ class BonusRoomTests(base.RoomTests):
         await self.until(alice, 1505)
         await self.until(bob, 1505)
         header, records = await self.play((alice, bob), {0: SCORE, 1: 0})
-        # Exp de pareja normal: 100 + 5 x la Exp de cancion SIN bonos (72, aunque Alicia cobre 144).
-        normal = couple.EXP_PER_GAME + couple.EXP_SONG_FACTOR * 72
+        # Exp de pareja normal: por el puesto de los dos (1o y 2o en una sala de 2), no por la Exp.
+        normal = couple.CoupleStore.song_amor(1, 2, 2)
         self.assertEqual([struct.unpack_from("<III", r, 25) for r in records], [(0, 0, normal)] * 2)
         self.assertEqual(self.prize(records[0]), (144, 360))
         self.assertEqual(connection.execute("SELECT exp FROM couples").fetchone()[0], normal * 2)

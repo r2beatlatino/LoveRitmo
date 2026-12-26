@@ -2311,7 +2311,9 @@ class RoomTests(LobbyTests):
             self.assertEqual([p[0] for p in packets], [81, 273])
             exp = self.server.couples.couple_of(self.alice)["exp"]
             self.assertEqual(packets[1][1], struct.pack("<BBIB", 8, 1, exp, 1))
-        self.assertGreaterEqual(self.server.couples.couple_of(self.alice)["exp"], 100)
+        from servidor.juego import couple
+        # Lo que da la tabla por sus puestos (1o y 2o en una sala de 2), no la Exp de la cancion.
+        self.assertEqual(self.server.couples.couple_of(self.alice)["exp"], couple.CoupleStore.song_amor(1, 2, 2))
         alice.close()
         bob.close()
 
@@ -3673,7 +3675,7 @@ class RoomTests(LobbyTests):
             self.assertEqual(struct.unpack_from("<III", result_pkt, record + 25), (beat, exp, 0))
         self.assertEqual(self.server.characters.profile(self.alice)["experience"], exp_before + base_exp * 2)
         self.assertEqual(self.server.characters.profile(self.alice)["beat"], beat_before + base_beat * 2)
-        expected_couple_gain = couple.EXP_PER_GAME + couple.EXP_SONG_FACTOR * (base_exp + bob_base_exp)
+        expected_couple_gain = couple.CoupleStore.song_amor(1, 2, 2)
         self.assertEqual(self.server.couples.couple_of(self.alice)["exp"], couple_before + expected_couple_gain)
         self.assertEqual(room.session.power_sn, 0)
         alice.close()

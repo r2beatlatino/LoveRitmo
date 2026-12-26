@@ -164,7 +164,7 @@ class TeamBonusTests(test_bonos.BonusRoomTests):
         first, second = self.plain()
         self.assertEqual([self.prize(r) for r in records], [self.raised(first, 140 + 20, 0), self.raised(second, 140, 0)])
         # Exp de pareja con el Amor del anillo de Alicia (+20 %), la misma que se guarda.
-        gain = (couple.EXP_PER_GAME + couple.EXP_SONG_FACTOR * (first[0] + second[0])) * 120 // 100
+        gain = couple.CoupleStore.song_amor(1, 2, 2) * 120 // 100
         self.assertEqual([struct.unpack_from("<hI", r, 11) for r in records], [(gain, 80)] * 2)
         self.assertEqual(struct.unpack_from("<III", records[0], 53), (20, 0, 20))
         for _ in range(100):
@@ -206,7 +206,7 @@ class TeamBonusTests(test_bonos.BonusRoomTests):
         # «Superpoder +25 %» no sube la EXP de pareja: no se paga ni se enseña.
         self.assertEqual(struct.unpack_from("<II", header, 16), (0, 0))
         # Exp de pareja: +20 % del Amor del anillo y +100 % del superpoder, sumados.
-        gain = (couple.EXP_PER_GAME + couple.EXP_SONG_FACTOR * (first[0] + second[0])) * 220 // 100
+        gain = couple.CoupleStore.song_amor(1, 2, 2) * 220 // 100
         self.assertEqual([struct.unpack_from("<hI", r, 11) for r in records], [(gain, couple.DEFAULT_DECO[3])] * 2)
         for _ in range(100):
             if connection.execute("SELECT exp FROM couples").fetchone()[0]:
@@ -232,6 +232,46 @@ class TeamBonusTests(test_bonos.BonusRoomTests):
 for _name in [*dir(base.RoomTests), *vars(test_bonos.BonusRoomTests)]:
     if _name.startswith("test_"):
         setattr(TeamBonusTests, _name, None)
+
+
+class AmorPorCancionTests(unittest.TestCase):
+    """La tabla de puntos de amor por cancion (couple.AMOR_BASE, documentacion/BONOS.md)."""
+
+    def amor(self, *args):
+        return couple.CoupleStore.song_amor(*args)
+
+    def test_a_better_placement_pays_more(self):
+        # Que el puesto cuente es el motivo de la tabla: antes salia de la Exp y el que mas puntuaba
+        # inflaba el Amor sin querer.
+        pagos = [self.amor(p, p, 8) for p in range(1, 9)]
+        self.assertEqual(pagos, sorted(pagos, reverse=True))
+        self.assertEqual((pagos[0], pagos[-1]), (couple.AMOR_BASE[0], couple.AMOR_BASE[-1]))
+
+    def test_a_fuller_room_pays_more_but_a_couple_alone_still_earns(self):
+        pagos = [self.amor(1, 1, j) for j in range(2, 9)]
+        self.assertEqual(pagos, sorted(pagos))
+        # La sala de dos cobra el 62,5 %: se premia la sala llena sin dejar en cero a la pareja sola.
+        self.assertEqual(pagos[0], int(couple.AMOR_BASE[0] * 0.625))
+        self.assertEqual(pagos[-1], couple.AMOR_BASE[0])
+
+    def test_the_two_placements_are_averaged(self):
+        # Se promedia para que la mala cancion de uno no le cueste al otro mas de la mitad.
+        self.assertEqual(self.amor(1, 8, 8), (couple.AMOR_BASE[0] + couple.AMOR_BASE[7]) // 2)
+        self.assertEqual(self.amor(1, 8, 8), self.amor(8, 1, 8))
+
+    def test_nothing_reaches_the_cap_even_with_every_love_bonus(self):
+        # Los objetos reales dan +300 % como mucho, +400 % con el superpoder 351. El tope es una red:
+        # el calculo no debe llegar a el ni en el mejor de los casos.
+        techo = self.amor(1, 1, 8) * (100 + 400) // 100
+        self.assertLess(techo, couple.AMOR_TOPE)
+        self.assertLess(techo, 1000)
+
+    def test_out_of_range_placements_and_room_sizes_are_clamped(self):
+        # Con bots en la sala el puesto puede pasar de 8, y la sala nunca baja de 2 para la escala.
+        self.assertEqual(self.amor(0, 0, 8), self.amor(1, 1, 8))
+        self.assertEqual(self.amor(99, 99, 8), self.amor(8, 8, 8))
+        self.assertEqual(self.amor(1, 1, 0), self.amor(1, 1, 2))
+        self.assertEqual(self.amor(1, 1, 99), self.amor(1, 1, 8))
 
 
 if __name__ == "__main__":

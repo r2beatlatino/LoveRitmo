@@ -47,9 +47,15 @@ MESSAGE = 250
 LEVEL_EXP = (0, 1575, 3675, 12075, 23625, 40950, 75950, 140950, 270950, 510950, 744000, 1254950,
              1998950, 3253900, 5252850, 8506750, 13759600, 22266350, 36025950, 58292300)
 MAX_LEVEL = len(LEVEL_EXP)
-# Por cancion terminada juntos en la misma sala: base + 5 x la experiencia de canción de los dos.
+# Por cancion terminada juntos en la misma sala. El juego NO trae pago por cancion en ninguna de sus 19
+# tablas de pareja, asi que esto es regla propia: base por el puesto de cada uno en la sala (1o a 8o),
+# promediada entre los dos, y escalada por la gente que haya. Antes era 100 + 5 x la EXP de los dos, que
+# daba 4.300 en una partida normal sin llevar nada, con el nivel 2 en 1.575: se pasaba en la primera
+# cancion. Los bonos de Amor se suman encima y AMOR_TOPE es el freno; el calculo ya no llega a el.
+AMOR_BASE = (145, 125, 108, 92, 78, 66, 54, 42)
+AMOR_TOPE = 750
+AMOR_JUGADORES_MIN, AMOR_JUGADORES_MAX = 2, 8
 EXP_PER_GAME = 100
-EXP_SONG_FACTOR = 5
 PROPOSAL_TTL_S = 120
 
 # Bodas: tipo 1 "Boda feliz" (objeto general 355, pide nivel de amor 15) y tipo 2 "Gran boda" (356).
@@ -241,9 +247,18 @@ class CoupleStore:
         return True
 
     @staticmethod
-    def game_exp(song_exp):
-        """Exp de una partida juntos, segun la Exp de cancion (sin bonos) que sacaron los dos."""
-        return EXP_PER_GAME + EXP_SONG_FACTOR * song_exp
+    def song_amor(rank_a, rank_b, humans):
+        """Puntos de amor base de una cancion, sin los bonos de Amor.
+
+        Se promedia lo que da el puesto de cada uno para que la mala cancion de uno no le cueste al otro
+        mas de la mitad, y se escala con la gente en la sala para premiar las salas llenas sin dejar en
+        cero a la pareja que juega sola.
+        """
+        def base(rank):
+            return AMOR_BASE[min(max(int(rank), 1), len(AMOR_BASE)) - 1]
+        gente = min(max(int(humans), AMOR_JUGADORES_MIN), AMOR_JUGADORES_MAX)
+        escala = 0.5 + 0.5 * (gente / AMOR_JUGADORES_MAX)
+        return int((base(rank_a) + base(rank_b)) / 2 * escala)
 
     def add_exp(self, account, amount=EXP_PER_GAME):
         """Devuelve (nivel anterior, nivel nuevo, exp) o None si no tiene pareja."""

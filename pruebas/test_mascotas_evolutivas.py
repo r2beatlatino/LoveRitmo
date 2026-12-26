@@ -398,7 +398,7 @@ class PetRoomTests(test_bonos.BonusRoomTests):
         self.wear()                                                                  # +25 % de Amor
         [(_, records), _] = await self.songs((alice, bob), {0: SCORE, 1: SCORE // 2})
         first, second = self.plain()
-        gain = (couple.EXP_PER_GAME + couple.EXP_SONG_FACTOR * (first[0] + second[0])) * 125 // 100
+        gain = couple.CoupleStore.song_amor(1, 2, 2) * 125 // 100
         self.assertEqual([struct.unpack_from("<h", r, 11)[0] for r in records], [gain, gain])
         alice.close()
         bob.close()

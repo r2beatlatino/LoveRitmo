@@ -270,6 +270,7 @@ class RoomSession:
         self.reward_accounts = {}
         # Exp de la cancion sin bonos y Exp de pareja del superpoder, por puesto (las usa couple_results).
         self.base_exp = {}
+        self.ranks = {}
         self.couple_power = {}
         self.power_love = 0
         # Bonos de sala, accesorios, Fam y joya de la ultima cancion, por puesto (team_bonuses); la Exp de pareja y los
@@ -583,9 +584,11 @@ class RoomSession:
         # De quien es cada premio: se guarda despues de repartir el 81, y mientras alguien puede salir o sentarse.
         self.reward_accounts = {slot: human["account"] for slot, human in self.humans.items()}
         base = {}
+        # El puesto de cada uno, que ademas da los puntos de amor (couple.song_amor).
+        self.ranks = {slot: 1 + sum(score > self.scores[slot] for score in everyone) for slot in self.humans}
         if self.played_s >= MIN_REWARD_S:
             # Los premios salen de los puntos sin aumentar; el puesto, del marcador que ven todos.
-            base = {slot: song_rewards(self.base_score(slot), 1 + sum(score > self.scores[slot] for score in everyone), len(self.humans), self.mode,
+            base = {slot: song_rewards(self.base_score(slot), self.ranks[slot], len(self.humans), self.mode,
                                        self.judge_tally.get(slot))
                     for slot in self.humans}
         self.base_exp = {slot: exp for slot, (exp, _) in base.items()}
@@ -645,7 +648,7 @@ class RoomSession:
             for account, slot in slots.items():
                 partner = slots.get(self.bonuses.partner(account))
                 if partner is not None:
-                    amount = self.bonuses.couple_exp(self.base_exp.get(slot, 0) + self.base_exp.get(partner, 0))
+                    amount = self.bonuses.couple_exp(self.ranks.get(slot, 1), self.ranks.get(partner, 1), len(self.humans))
                     self.couple_power[slot] = amount * love // 100
         struct.pack_into("<I", header, 12, self.power_sn)
         self.power_sn, self.power_spent = 0, True
@@ -658,6 +661,7 @@ class RoomSession:
         from collections import Counter
         from servidor.juego.bonuses import (ACC_BEAT, ACC_EXP, ACC_FAM, ACC_LOVE, ACC_SUPER, ACC_VIP, COUPLE_JEWELS,
                                             FAM_BEAT, FAM_EXP, FAM_MIN_PLAYERS, VIP_ROOMS)
+        from servidor.juego import couple
         from servidor.juego.fam import SONG_POINTS
         from servidor.juego.rewards import FIELD_MAX
         from servidor.juego.pets import song_exp_gain
@@ -710,7 +714,9 @@ class RoomSession:
             # del superpoder de pareja, todo dentro del tope de EXP. Lo que se guarda es lo que enseña el 81 (i16).
             love = min(team["love"] + self.team[partner]["love"] - (room[2] if room else 0) + self.power_love,
                        store.exp_cap)
-            amount = store.couple_exp(self.base_exp.get(slot, 0) + self.base_exp.get(partner, 0)) * (100 + love) // 100
+            amount = min(couple.AMOR_TOPE,
+                         store.couple_exp(self.ranks.get(slot, 1), self.ranks.get(partner, 1), len(self.humans))
+                         * (100 + love) // 100)
             for member in (slot, partner):
                 self.couple_gain[accounts[member]] = min(FIELD_MAX, amount)
 
