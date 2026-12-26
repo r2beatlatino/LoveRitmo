@@ -742,7 +742,10 @@ class LabServer:
                 owned = {item[1] for item in c.inventory(target)}
                 await send(couple.SC_SEND_NEWCOUPLE, self.wedding.apply_info(couple.encode_info(info, members, owned), info["a"]))
         elif body[0] == couple.SEL_MODIFY and len(body) == couple.MODIFY_SIZE:
-            await send(couple.SC_SEND_NEWCOUPLE, bytes((couple.SEL_MODIFY, int(c.modify(account, body)))))
+            saved = c.modify(account, body)
+            await send(couple.SC_SEND_NEWCOUPLE, bytes((couple.SEL_MODIFY, int(saved))))
+            if saved:
+                await self.announce_couple_title(account)
         elif body[0] == couple.SEL_INVENTORY and len(body) == 1:
             for packet in couple.encode_inventory(c.inventory(account)):
                 await send(couple.SC_SEND_NEWCOUPLE, packet)
@@ -1129,6 +1132,40 @@ class LabServer:
                                         room.id if room else 0, bool(room and room.session.started)))
         return players
 
+    @staticmethod
+    def apply_couple_to_seat(seat, info):
+        """Lo que el 34 lleva de la pareja: 97 identificador, 101 nombre, 158 casado, 159 marca y 160 anillo
+        de boda. La marca va a 1 en casados porque los anillos del 7 al 12 (weddingring.slk) tienen dos
+        imagenes y con 0 el cliente no dibuja ninguna: el casado se quedaba sin anillo y sin nombre."""
+        married = int(info["married"])
+        seat.couple = int(info["idx"])
+        seat.couple_title = int(info["title"])
+        seat.couple_flag = 1 if married else int(info["title_flag"])
+        seat.married = married
+        # La EXP de boda solo la trae WeddingExtras.state(), que es quien sabe de esas columnas.
+        seat.wedding_ring = wedding.ring(info["wedding_exp"]) if married and "wedding_exp" in info else 0
+        return seat
+
+    async def announce_couple_title(self, account):
+        """Avisa a la sala del nombre de pareja recien guardado (273/14). Sin esto, quien ya esta dentro
+        sigue viendo el de antes: el 34 con los campos de pareja solo llega al entrar."""
+        info = self.wedding.state(account) or self.couples.couple_of(account)
+        if info is None:
+            return
+        afectadas = []
+        for member in (info["a"], info["b"]):
+            room = self.rooms.room_of(member)
+            seat = room.seat_of(member) if room is not None else None
+            if seat is None:
+                continue
+            self.apply_couple_to_seat(seat, info)
+            if room not in afectadas:
+                afectadas.append(room)
+        packet = (couple.SC_SEND_NEWCOUPLE,
+                  couple.encode_title_notice(info, 1 if info["married"] else info["title_flag"]))
+        for room in afectadas:
+            await room.deliver(room.members(), [packet])
+
     async def announce_room(self, send, room, room_id, account=LOCAL_ACCOUNT, theme_id=0, slots=None, seat=None):
         """Informacion de la sala tras SC_CREATE_ROOM (receptores 0x005453f0, 0x005438b5, 0x005356f1)."""
         # El uint32 de este campo es la clave de WaitingRoomThemeTable (0xd5c730), no un id de cancion
@@ -1335,6 +1372,9 @@ class LabServer:
                         self.characters.level(account), max(1, self.characters.profile(account)["experience"]),
                         fam=self.fams.tag(account), titles=titles, keep_title=keep_title,
                         whole_set=look.whole_set, accessories=look.accessories)
+            pareja = (self.wedding.state(account) or self.couples.couple_of(account)) if creation is not None else None
+            if pareja is not None:
+                self.apply_couple_to_seat(seat, pareja)
             if creation is not None:
                 seat.wear(self.characters)
             return seat
