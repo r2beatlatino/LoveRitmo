@@ -160,6 +160,7 @@ class Seat:
     couple_title: int = 0
     couple_flag: int = 0
     married: int = 0
+    wedding_ring: int = 0
     whole_set: int = 0xFFFFFFFF
     accessories: tuple = ()
     accessory_uids: tuple = ()
@@ -397,7 +398,8 @@ class Room:
                                         whole_set=seat.whole_set, accessories=seat.accessory_uids or seat.accessories,
                                         ready=seat.ready, in_shop=seat.in_shop, pet=seat.pet,
                                         couple=seat.couple, couple_title=seat.couple_title,
-                                        couple_flag=seat.couple_flag, married=seat.married))]
+                                        couple_flag=seat.couple_flag, married=seat.married,
+                                        wedding_ring=seat.wedding_ring))]
 
     # --- listo ----------------------------------------------------------------------------------
     @staticmethod

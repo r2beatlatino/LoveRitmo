@@ -741,12 +741,28 @@ class LobbyTests(ServerTestCase):
         """El 34 rellena +0xc3, +0xc7, +0xf4 y +0xf5 del jugador desde 97, 101, 158 y 159 (0x004073b7). El aviso
         273/14 compara su primer numero con +0xc3, asi que en 97 va el identificador de la pareja."""
         from servidor.comun.protocol import encode_room_player
-        body = encode_room_player(1, b"Alicia", [1, 2, 3, 4, 5], couple=9, couple_title=20, couple_flag=1, married=1)
+        body = encode_room_player(1, b"Alicia", [1, 2, 3, 4, 5], couple=9, couple_title=20, couple_flag=1,
+                                  married=1, wedding_ring=12)
         self.assertEqual(struct.unpack_from("<II", body, 97), (9, 20))
-        self.assertEqual((body[158], body[159]), (1, 1))
-        # Sin pareja los cuatro campos van a cero, como antes.
+        self.assertEqual((body[158], body[159], struct.unpack_from("<I", body, 160)[0]), (1, 1, 12))
+        # Sin pareja los cinco campos van a cero, como antes.
         vacio = encode_room_player(1, b"Alicia", [1, 2, 3, 4, 5])
         self.assertEqual((struct.unpack_from("<II", vacio, 97), vacio[158], vacio[159]), ((0, 0), 0, 0))
+        self.assertEqual(struct.unpack_from("<I", vacio, 160)[0], 0)
+
+    def test_a_married_couple_gets_the_wedding_ring_and_its_mark(self):
+        """Los anillos del 7 al 12 (weddingring.slk) llevan dos imagenes y con la marca a 0 el cliente no
+        dibuja ninguna: el casado se quedaba sin anillo. El anillo sale del nivel de boda, como el del diario."""
+        from servidor.juego import wedding
+        asiento = rooms.Seat(1, 0, None, b"Alicia", [1, 2, 3, 4, 5], 1, 1)
+        casada = {"idx": 3, "title": 20, "title_flag": 0, "married": 1, "wedding_exp": wedding.LEVELS[-1]["exp"]}
+        self.server.apply_couple_to_seat(asiento, casada)
+        self.assertEqual((asiento.couple, asiento.couple_title, asiento.married), (3, 20, 1))
+        self.assertEqual((asiento.wedding_ring, asiento.couple_flag), (12, 1))
+        # Sin boda no hay anillo y la marca es la que guardo el diario.
+        soltera = {"idx": 3, "title": 20, "title_flag": 0, "married": 0, "wedding_exp": 0}
+        self.server.apply_couple_to_seat(asiento, soltera)
+        self.assertEqual((asiento.wedding_ring, asiento.couple_flag, asiento.married), (0, 0, 0))
 
     async def test_lobby_chat_reaches_other_players(self):
         alice = await self.enter("alice", "secret1", "Alicia")

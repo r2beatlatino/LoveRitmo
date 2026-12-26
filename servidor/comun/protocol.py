@@ -675,7 +675,7 @@ def encode_worn_accessories(accessories):
 
 
 def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=0, group=0, fam=None, titles=(0, 0, 0), keep_title=0, whole_set=0xFFFFFFFF, accessories=(), ready=False, in_shop=False, pet=(0, 0, b""),
-                       couple=0, couple_title=0, couple_flag=0, married=0):
+                       couple=0, couple_title=0, couple_flag=0, married=0, wedding_ring=0):
     """SC_BROADCAST_JOIN_ROOM (34), receptor 0x005438b5: un jugador por paquete.
 
     Desplazamientos (cuerpo) verificados en el desensamblado: 0 uint32 identificador del
@@ -728,6 +728,7 @@ def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=
     struct.pack_into("<I", body, 101, int(couple_title))
     body[158] = int(married) & 0xFF
     body[159] = int(couple_flag) & 0xFF
+    struct.pack_into("<I", body, 160, int(wedding_ring))
     acc_list = tuple(accessories)[:255]
     return (bytes(body) + bytes((len(acc_list),))
             + encode_worn_accessories(acc_list) + struct.pack("<IIB", 0, 0, 0))

@@ -397,11 +397,12 @@ def encode_member(account, name, appearance, whole_set=0xFFFFFFFF, accessories=(
             + b"".join(struct.pack("<I", sn) for sn in acc_list))
 
 
-def encode_title_notice(info):
+def encode_title_notice(info, flag=None):
     """273/14: identificador de la pareja, las dos cuentas, el titulo y su marca. El cliente busca a cada
     cuenta en la sala y solo le cambia el nombre si ya tenia ese identificador de pareja (el del 34 en 97)."""
+    marca = info["title_flag"] if flag is None else flag
     return bytes((SEL_TITLE,)) + struct.pack("<IIIIB", info["idx"], info["a"], info["b"],
-                                             info["title"], info["title_flag"] & 0xFF)
+                                             info["title"], marca & 0xFF)
 
 
 def encode_info(couple, members, owned=None):
