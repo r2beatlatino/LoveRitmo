@@ -1787,6 +1787,39 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    async def test_the_harvest_does_not_name_a_seed_the_client_does_not_have(self):
+        """El 199 de la cosecha borra la semilla por uid, y el cliente la busca en un mapa: si no la tiene, borra
+        con un iterador invalido y lanza «invalid map/set<T> iterator», que nadie atrapa, asi que se cierra el
+        juego. El throw esta en 0x0082800b, lo llama el borrado de 0x0080a7f8, y en la pila del informe del
+        25-dic sale 0x005d57d5, que es el retorno del 199.
+
+        pots() no filtra nada y el 2033 corta en INVENTORY_MAX, asi que el tiesto puede apuntar a un uid que el
+        cliente no tiene. Cuando pasa, no hay que nombrarselo: el sub 11 le hace pedir su jardin de nuevo y ahi
+        ve el tiesto vacio.
+        """
+        from servidor.juego import garden
+        alice = await self.enter("alice", "secret1", "Alicia")
+        self.give(self.alice, beat=100000)
+        pot, seed = (self.server.gardens.buy(self.alice, struct.pack("<BBIBBI", 2, 0x11, sn, 1, 0, 0))[1]["uid"] for sn in (6, 35))
+        for request in (struct.pack("<BI", 1, self.alice), struct.pack("<BBI", 2, 0, pot), struct.pack("<BBI", 4, 0, seed), bytes((6, 0))):
+            await alice.send(2034, request)
+            self.assertEqual((await alice.receive())[1][0], 1)
+        # Relleno el inventario con uids por debajo del de la semilla: el 2033 ordena por uid y corta en
+        # INVENTORY_MAX, asi que la semilla plantada se queda fuera de lo que el cliente llego a saber.
+        with self.server.gardens.connection as conexion:
+            conexion.executemany(
+                "INSERT INTO character_shop_items (uid, account, item_type, item_sn, duration, expires, purchased, "
+                "price, currency, quantity) VALUES (?, ?, ?, 6, 4, 0, 0, 0, 'beat', 1)",
+                [(uid, self.alice, garden.GARDEN_ITEM) for uid in range(seed - garden.INVENTORY_MAX - 1, seed - 1)])
+        self.assertNotIn(seed, self.server.gardens.inventory_rows(self.alice))
+        later = time.time() + 400
+        with mock.patch.object(garden, "clock", lambda: later):
+            await alice.send(2034, bytes((7, 0, 1)))
+            self.assertEqual([i for i, _ in await drain(alice)], [2035, 2035, 136], "el 199 de un uid que no tiene lo cierra")
+        # El tiesto se vacia igual: lo unico que se calla es el 199.
+        self.assertEqual(self.server.gardens.pots(self.alice)[0]["seed_uid"], 0)
+        alice.close()
+
     async def test_flower_garden_own_with_the_netsetup_number(self):
         # Con el login directo el cliente cree que su numero es el SN de NetSetup.ini (1 para todos) y pide su jardin
         # con el. Antes salia vacio: el dueño 1 no existe (visto en prueba y en prod el 2026-12-23).
