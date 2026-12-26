@@ -1787,6 +1787,49 @@ class RoomTests(LobbyTests):
         alice.close()
         bob.close()
 
+    async def test_pots_and_seeds_are_shown_as_permanent(self):
+        """Macetas y semillas no caducan, pero se compran con la opcion 1: su precio es el mismo en las cuatro
+        casillas, asi que el cliente ensena una sola y manda la primera. Guardando ese 1 tal cual, el cliente lo
+        lee como "1 dia" y, al no haber fecha, pinta el tiempo restante sobre una fecha en cero: en el juego
+        salian con menos de una hora. La piel basica que fabrica el servidor ya iba con 4 (indefinido), que es
+        justo lo que les toca a estas.
+
+        Las pieles si caducan de verdad (cuatro precios distintos) y conservan su opcion.
+        """
+        from servidor.juego import garden
+        alice = await self.enter("alice", "secret1", "Alicia")
+        self.give(self.alice, beat=500000)
+
+        async def comprar(sn, opcion):
+            await alice.send(104, struct.pack("<BBIBBI", 2, 0x11, sn, opcion, 0, 0))
+            identifier, body = await alice.receive()
+            self.assertEqual((identifier, body[:2]), (105, bytes((1, 0x11))))
+            # RESPONSE = "<BBIIIBBQQH5BI5I": uid en el 2, duracion en el 15 y caducidad en el 16.
+            return struct.unpack_from("<I", body, 2)[0], body[15], struct.unpack_from("<Q", body, 16)[0]
+
+        maceta, duracion_maceta, caduca_maceta = await comprar(6, 1)
+        semilla, duracion_semilla, caduca_semilla = await comprar(35, 1)
+        self.assertEqual((duracion_maceta, duracion_semilla), (garden.PERMANENT, garden.PERMANENT),
+                         "sin caducidad hay que decir indefinido, o el cliente ensena menos de una hora")
+        self.assertEqual((caduca_maceta, caduca_semilla), (0, 0))
+
+        # La piel de un dia si caduca: conserva su opcion, que es la que el cliente cuenta contra la fecha.
+        _, duracion_dia, caduca_dia = await comprar(2, 1)
+        self.assertEqual(duracion_dia, 1)
+        self.assertNotEqual(caduca_dia, 0)
+        # Y la permanente ya venia con 4.
+        _, duracion_siempre, caduca_siempre = await comprar(2, 4)
+        self.assertEqual((duracion_siempre, caduca_siempre), (garden.PERMANENT, 0))
+
+        # El 2033 dice lo mismo: SET_ITEM = "<IIQBBH5B", 25 B por registro, duracion en el 17 de cada uno.
+        inventario = self.server.gardens.inventory(self.alice)
+        por_uid = {struct.unpack_from("<I", inventario, 1 + i * 25)[0]: inventario[1 + i * 25 + 17]
+                   for i in range(inventario[0])}
+        self.assertEqual(por_uid[maceta], garden.PERMANENT)
+        self.assertEqual(por_uid[semilla], garden.PERMANENT)
+        self.assertEqual(por_uid[garden.BASIC_SKIN_UID + self.alice], garden.PERMANENT)
+        alice.close()
+
     async def test_flower_garden_own_with_the_netsetup_number(self):
         # Con el login directo el cliente cree que su numero es el SN de NetSetup.ini (1 para todos) y pide su jardin
         # con el. Antes salia vacio: el dueño 1 no existe (visto en prueba y en prod el 2026-12-23).
