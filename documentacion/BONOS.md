@@ -111,10 +111,23 @@ accesorios salen del catálogo. Quién recibe cada uno es lo mismo que mira la p
 
 ### Amor y puntos de Fam
 
-- **Amor** es EXP de pareja (la etiqueta es RESULT_NEWCOUPLE_BONUS_COUPLE_EXP, R 0xb5d880). La EXP de pareja de la
-  canción (100 + 5 × la EXP sin bonos de los dos) sube con el Amor de la sala, contado una vez, y el de los accesorios
-  de los dos y el del superpoder de pareja (351), todo sumado y con el tope de EXP (+300 %). Es la misma que va en el 11
-  del 81 (como mucho 32767) y la que se guarda en el nivel de amor.
+- **Amor** es EXP de pareja (la etiqueta es RESULT_NEWCOUPLE_BONUS_COUPLE_EXP, R 0xb5d880). El juego **no trae pago
+  por canción** en ninguna de sus 19 tablas de pareja, así que la fórmula es nuestra. Sale del **puesto de cada uno**
+  (`couple.AMOR_BASE`, 145 el 1.º … 42 el 8.º), promediado entre los dos, y **escalado por la gente en la sala**
+  (×0,625 con dos, ×1 con ocho). Encima suman el Amor de la sala, contado una vez, el de los accesorios y la mascota
+  de los dos y el del superpoder de pareja (351), con el tope de EXP (+300 %), y el total topa en `AMOR_TOPE` (750).
+  Es la misma que va en el 11 del 81 (como mucho 32767) y la que se guarda en el nivel de amor.
+- Se promedian los dos puestos para que la mala canción de uno no le cueste al otro más de la mitad, y se escala con
+  la sala para premiar las salas llenas sin dejar en cero a la pareja que juega sola.
+- **Antes era 100 + 5 × la EXP sin bonos de los dos**, de donde salían cantidades absurdas: una partida normal **sin
+  llevar nada** pagaba 4.300 y el nivel 2 cuesta 1.575, así que se pasaba en la primera canción; con el Amor al tope
+  eran 33.200, que además no cabían en el 11 del 81. Ahora una pareja cobra entre **48** (sala de ocho, los dos
+  últimos, sin nada) y **725** (sala de ocho, los dos primeros, con todos los bonos y el 351): **ni roza los mil**.
+  En una sala de dos son 84 sin bonos, porque ahí los puestos solo pueden ser 1.º y 2.º.
+- El contrapeso es que los niveles altos se alejan: la tabla del juego pide 5.252.850 para el 15 y 58.292.300 para el
+  20, o sea unas 22.800 canciones hasta el 15 a 230 por canción. No bloquea casarse: la «Gran boda» (356, 90.000 Beat)
+  no pide nivel, y solo la «Boda feliz» (355, 35.000 Beat) exige el 15. Si se quisiera ese camino vivo habría que
+  bajar `couple.LEVEL_EXP`, que es dato real del juego (`newcoupleleveltable.slk`) y se ve en el diario.
 - El **Bonus_Fam** de los accesorios sube los puntos de Fam de la canción: 1 × (100 + %) / 100, solo con otro de la
   misma Fam en la sala. Con 1 punto por canción, en la práctica no cambia nada mientras no llegue a +100 %. Tampoco
   está comprobado si el juego lo pensaba como % o como puntos: queda por medir en el juego.

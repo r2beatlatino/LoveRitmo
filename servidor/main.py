@@ -173,7 +173,7 @@ class LabServer:
         # Cuentas que ya vieron el aviso del bono de ahora (cambiar de canal vuelve a entrar: no se repite).
         self.welcomed = set()
         self.welcomes = set()
-        self.bonuses.partner, self.bonuses.couple_exp = self.couples.partner, self.couples.game_exp
+        self.bonuses.partner, self.bonuses.couple_exp = self.couples.partner, self.couples.song_amor
         # Quien termino una cancion con bonos -> si hay que volver a mandarle la sala (39), y quien ya salio de los
         # resultados (84). Se pone al dia al volver a la sala de espera: refresh_after_song.
         self.after_song = {}
@@ -497,12 +497,15 @@ class LabServer:
             if partner not in present or account in done:
                 continue
             done.update((account, partner))
-            # Sin los bonos por objeto de la cancion: la pareja solo sube mas con su propio superpoder.
-            song_exp = sum(room.session.base_exp.get(present[member].slot, 0) for member in (account, partner))
+            # Los puntos de amor salen del puesto de los dos y de la gente en la sala, no de la Exp de la
+            # cancion: la pareja solo sube mas con sus bonos de Amor y su propio superpoder.
+            ranks = [room.session.ranks.get(present[member].slot, 1) for member in (account, partner)]
             power = room.session.couple_power.get(present[account].slot, 0)
             # La misma que enseño el 81 (con el Amor de la sala y de los accesorios), si la hubo.
             gain = room.session.couple_gain.get(account)
-            old, new, exp = self.couples.add_exp(account, self.couples.game_exp(song_exp) + power if gain is None else gain)
+            if gain is None:
+                gain = min(couple.AMOR_TOPE, self.couples.song_amor(ranks[0], ranks[1], len(room.session.humans)) + power)
+            old, new, exp = self.couples.add_exp(account, gain)
             self.event("couple_exp", room_id=room.id, level=new, exp=exp)
             packets = [(couple.SC_SEND_NEWCOUPLE, couple.encode_exp(old, new, exp))]
             if new != old:
