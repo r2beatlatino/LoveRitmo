@@ -697,6 +697,42 @@ class LobbyTests(ServerTestCase):
         alice.close()
         bob.close()
 
+    async def test_an_unhandled_couple_request_says_which_one_it_was(self):
+        """Del 272 solo se apuntaba que llego algo, no que pedia: el selector va en el primer byte y sin el
+        no hay forma de saber cual le falta al servidor (los titulos de pareja piden uno que no se contesta).
+        El 4 no esta entre los que atiende couple_packet, asi que cae en el registro de lo no implementado."""
+        alice = await self.enter("alice", "secret1", "Alicia")
+        self.events = []
+        self.server.event = lambda kind, **fields: self.events.append({"event": kind, **fields})
+        await alice.send(272, b"\x04")
+        await asyncio.sleep(0.2)
+        pendientes = [(e["identifier"], e["subcommand"]) for e in self.events if e.get("event") == "unimplemented"]
+        self.assertEqual(pendientes, [(272, 4)], "sin el selector no se sabe que pidio el cliente")
+        alice.close()
+
+    async def test_saving_the_couple_diary_records_the_title_it_chose(self):
+        """Guardar el diario (272/6) era lo unico del paquete que no dejaba rastro, y es lo unico que nombra
+        el titulo que eligio la pareja. Hace falta para cuadrar el 273/5: su lector (0x005EC179) va leyendo
+        campos en fila y entre las cuatro decoraciones y el nivel se traga tres u32 (22, 26 y 30), de los
+        que el servidor solo rellena el primero."""
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        self.server.couples.propose(self.alice, self.bob)
+        self.server.couples.answer(self.bob, self.alice, True)
+        await drain(alice)
+        await drain(bob)
+        self.events = []
+        self.server.event = lambda kind, **fields: self.events.append({"event": kind, **fields})
+        deco = struct.pack("<8I", 2, 2, 3, 3, 4, 4, 1, 1)   # (sn, uid) de pose, fondo, skin y joya
+        await alice.send(272, b"\x06" + deco + struct.pack("<IB", 7, 1) + b"Juntos".ljust(250, b"\0"))
+        self.assertEqual(await alice.receive(), (273, b"\x06\x01"))
+        campos = [{k: e[k] for k in ("ok", "title", "title_flag", "deco", "message_bytes")}
+                  for e in self.events if e["event"] == "couple_modify"]
+        self.assertEqual(campos, [{"ok": True, "title": 7, "title_flag": 1, "deco": [2, 3, 4, 1],
+                                   "message_bytes": 6}])
+        alice.close()
+        bob.close()
+
     async def test_lobby_chat_reaches_other_players(self):
         alice = await self.enter("alice", "secret1", "Alicia")
         bob = await self.enter("bob_2", "secret2", "Roberto")
