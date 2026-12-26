@@ -166,7 +166,8 @@ class Seat:
     # PRESENT en la sala de espera, PLAYING desde el 44 y LEAVING desde que cierra los resultados (84).
     away: int = 0
     # Quien estaba en cada puesto (grupo, puesto) y el dueño cuando se fue a jugar: lo que su cliente tiene montado.
-    # Lo que cambie mientras juega (34, 35, 86) no le queda; al volver se le manda la diferencia (Room.settle).
+    # Quien entre mientras juega (34) o el dueño nuevo (86) no le quedan; al volver se le manda la diferencia
+    # (Room.settle). Quien sale (35) si: su puesto queda en None y no se le repite.
     known: dict | None = None
     known_master: tuple | None = None
     # Lo retenido mientras vuelve (LEAVING), en orden. Vacio hasta que alguien entra, sale o cambia de puesto.
@@ -485,10 +486,11 @@ class Room:
     def catch_up(self, seat):
         """35/88 de quien se fue y 34 de quien entro mientras el jugador estaba en la partida o en los resultados.
 
-        Esos paquetes le llegan, pero su cliente no los guarda: al volver vuelve a montar la sala de espera con los
-        puestos que tenia. Un 41 de un puesto que no conoce lo cierra, porque el receptor no comprueba nulo
-        (0x00537fee, ACCESS_VIOLATION en prod el 2026-12-21: alguien entro a la sala durante los resultados y estaba
-        listo). Devuelve (paquetes, cuentas que llegan en un 34)."""
+        El 34 le llega, pero su cliente no lo guarda: al volver monta la sala de espera con los puestos que tenia. El 35
+        si: la cancion (0x00859120) y los resultados (0x0085fd29) borran el puesto, y repetirlo en la sala lo cierra
+        (0x0057c559, prod, 2026-12-26: a uno se le corto la conexion en plena cancion). Un 41 de un puesto que no conoce
+        tambien, porque el receptor no comprueba nulo (0x00537fee, prod, 2026-12-21: alguien entro a la sala durante los
+        resultados y estaba listo). Devuelve (paquetes, cuentas que llegan en un 34)."""
         known, known_master = seat.known, seat.known_master
         seat.known = seat.known_master = None
         if known is None:
@@ -496,8 +498,9 @@ class Room:
         now = self.roster()
         packets, fresh = [], set()
         for (group, slot), account in sorted(known.items()):
-            if account != seat.account and now.get((group, slot)) != account:
-                packets.append((SC_BROADCAST_LEAVE_ROOM, bytes((slot, group))))
+            if account != seat.account and (account is None or now.get((group, slot)) != account):
+                if account is not None:
+                    packets.append((SC_BROADCAST_LEAVE_ROOM, bytes((slot, group))))
                 if (group, slot) not in now:
                     closed = self.closed_watchers if group == 1 else self.closed
                     packets.append((SC_BROADCAST_SLOT, bytes((slot, group, SLOT_CLOSED if slot in closed else SLOT_OPEN))))
@@ -539,6 +542,10 @@ class Room:
             packets = self.hold(seat, whole) if seat.away == LEAVING and seat.known is not None else whole
             if not packets:
                 continue
+            if seat.away == PLAYING and seat.known is not None:
+                for identifier, body in packets:
+                    if identifier == SC_BROADCAST_LEAVE_ROOM and (body[1], body[0]) in seat.known:
+                        seat.known[body[1], body[0]] = None   # su cliente ya lo borro: al volver no se le repite
             try:
                 # Un jugador lento o desconectado no detiene la sala de los demas.
                 await write_packets(seat.send, packets, SEND_TIMEOUT_S)
