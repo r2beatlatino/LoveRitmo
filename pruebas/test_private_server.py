@@ -32,6 +32,7 @@ from servidor.login.accounts import AccountStore, client_secret
 from servidor.login.auth_protocol import ConnectionGuard, PacketRate, extract_credentials, layout_summary
 from servidor.main import LabServer
 from servidor.comun.transport import Codec, read_packet
+from servidor.juego import couple
 from servidor.juego import room_runtime
 from servidor.juego import rooms
 from servidor.login import enenos_pass
@@ -696,6 +697,56 @@ class LobbyTests(ServerTestCase):
         self.assertIsNone(self.server.couples.couple_of(self.alice))
         alice.close()
         bob.close()
+
+    async def test_the_room_learns_the_couple_name_when_the_diary_is_saved(self):
+        """El nombre de pareja se pinta en la sala, no en el diario: el aviso 273/14 (0x005d92d0) busca a cada
+        miembro, comprueba que lleve ese identificador de pareja y solo entonces le cambia el nombre. Sin este
+        aviso, quien ya esta dentro sigue viendo el de antes hasta que alguien vuelve a entrar."""
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        self.server.couples.propose(self.alice, self.bob)
+        self.server.couples.answer(self.bob, self.alice, True)
+        await drain(alice)
+        await drain(bob)
+        enviados = []
+
+        class SalaDePrueba:
+            def __init__(self, asiento):
+                self.asiento = asiento
+
+            def seat_of(self, account):
+                return self.asiento if account == self.asiento.account else None
+
+            def members(self):
+                return [self.asiento]
+
+            async def deliver(self, seats, packets):
+                enviados.extend(packets)
+
+        asiento = rooms.Seat(self.alice, 0, None, b"Alicia", [1, 2, 3, 4, 5], 1, 1)
+        sala = SalaDePrueba(asiento)
+        deco = struct.pack("<8I", 2, 2, 3, 3, 4, 4, 1, 1)
+        with mock.patch.object(self.server.rooms, "room_of", lambda cuenta: sala if cuenta == self.alice else None):
+            await alice.send(272, b"\x06" + deco + struct.pack("<IB", 7, 1) + b"Juntos".ljust(250, b"\0"))
+            self.assertEqual(await alice.receive(), (273, b"\x06\x01"))
+        info = self.server.couples.couple_of(self.alice)
+        self.assertEqual(enviados, [(273, couple.encode_title_notice(info))])
+        self.assertEqual(enviados[0][1], bytes((14,)) + struct.pack("<IIIIB", info["idx"], info["a"], info["b"], 7, 1))
+        # Y el asiento se queda con el nombre nuevo, para quien entre despues (el 34 lo lleva en 97, 101 y 159).
+        self.assertEqual((asiento.couple, asiento.couple_title, asiento.couple_flag), (info["idx"], 7, 1))
+        alice.close()
+        bob.close()
+
+    def test_the_room_packet_carries_the_couple_name(self):
+        """El 34 rellena +0xc3, +0xc7, +0xf4 y +0xf5 del jugador desde 97, 101, 158 y 159 (0x004073b7). El aviso
+        273/14 compara su primer numero con +0xc3, asi que en 97 va el identificador de la pareja."""
+        from servidor.comun.protocol import encode_room_player
+        body = encode_room_player(1, b"Alicia", [1, 2, 3, 4, 5], couple=9, couple_title=20, couple_flag=1, married=1)
+        self.assertEqual(struct.unpack_from("<II", body, 97), (9, 20))
+        self.assertEqual((body[158], body[159]), (1, 1))
+        # Sin pareja los cuatro campos van a cero, como antes.
+        vacio = encode_room_player(1, b"Alicia", [1, 2, 3, 4, 5])
+        self.assertEqual((struct.unpack_from("<II", vacio, 97), vacio[158], vacio[159]), ((0, 0), 0, 0))
 
     async def test_lobby_chat_reaches_other_players(self):
         alice = await self.enter("alice", "secret1", "Alicia")

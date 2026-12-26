@@ -155,6 +155,11 @@ class Seat:
     fam: tuple = None
     titles: tuple = (0, 0, 0)
     keep_title: int = 0
+    # Pareja: el 34 la lleva en 97 (identificador), 101 (titulo), 158 (casado) y 159 (marca del titulo).
+    couple: int = 0
+    couple_title: int = 0
+    couple_flag: int = 0
+    married: int = 0
     whole_set: int = 0xFFFFFFFF
     accessories: tuple = ()
     accessory_uids: tuple = ()
@@ -390,7 +395,9 @@ class Room:
                                         experience=seat.experience, group=seat.group, fam=seat.fam,
                                         titles=seat.titles, keep_title=seat.keep_title,
                                         whole_set=seat.whole_set, accessories=seat.accessory_uids or seat.accessories,
-                                        ready=seat.ready, in_shop=seat.in_shop, pet=seat.pet))]
+                                        ready=seat.ready, in_shop=seat.in_shop, pet=seat.pet,
+                                        couple=seat.couple, couple_title=seat.couple_title,
+                                        couple_flag=seat.couple_flag, married=seat.married))]
 
     # --- listo ----------------------------------------------------------------------------------
     @staticmethod

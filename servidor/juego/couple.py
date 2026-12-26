@@ -33,6 +33,8 @@ HANDLED = {CS_REQ_WRITEDESTINY, CS_REQ_READDESTINY, CS_SEND_NEWCOUPLE, CS_REQ_CO
 SEL_PROPOSE, SEL_ANSWER, SEL_ANNOUNCE, SEL_INFO, SEL_MODIFY, SEL_INVENTORY = 1, 2, 3, 5, 6, 7
 SEL_EXP, SEL_BREAKUP, SEL_BREAKUP_ACK, SEL_BREAKUP_NOW = 8, 9, 0xA, 0xB
 SEL_CREATED, SEL_DESTROYED = 0xC, 0xD
+# Solo lo manda el servidor: avisa a la sala del nombre de pareja (0x005d92d0 -> 0x00821b77).
+SEL_TITLE = 0xE
 ANSWER_YES, ANSWER_NO, ANSWER_ERROR = 1, 2, 6
 # Bodas (cliente: 0x005f73d2, 0x005f80ce, 0x005dac1e, 0x00537bcf, 0x00820d75) y divorcio.
 SEL_WEDDING_PROPOSE, SEL_WEDDING_ANSWER, SEL_WEDDING_MARRY = 0x65, 0x66, 0x67
@@ -393,6 +395,13 @@ def encode_member(account, name, appearance, whole_set=0xFFFFFFFF, accessories=(
             + struct.pack("<7I", form, head, face, top, bottom, shoes, whole_set)
             + struct.pack("<I", 0) + bytes((1, len(acc_list)))
             + b"".join(struct.pack("<I", sn) for sn in acc_list))
+
+
+def encode_title_notice(info):
+    """273/14: identificador de la pareja, las dos cuentas, el titulo y su marca. El cliente busca a cada
+    cuenta en la sala y solo le cambia el nombre si ya tenia ese identificador de pareja (el del 34 en 97)."""
+    return bytes((SEL_TITLE,)) + struct.pack("<IIIIB", info["idx"], info["a"], info["b"],
+                                             info["title"], info["title_flag"] & 0xFF)
 
 
 def encode_info(couple, members, owned=None):
