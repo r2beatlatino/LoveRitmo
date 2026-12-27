@@ -311,6 +311,111 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
     return ([(SC_SEND_USEITEM, struct.pack('<IB', sn, 1)), *consume_packets,
              (136, store.economic(account))], dict(item_sn=sn, uid=uid, hearts=hearts, result='usado'))
 
+CS_REQ_COMBINATION, SC_ANS_COMBINATION = 2015, 2016
+
+
+def _combination_request(body):
+    """Descompone el 2015 <u8 n, (u8 tipo, u32 uid) x n, u8 lala, u32 uid del monton, u32 uid del 416>."""
+    if len(body) < 10 or (len(body) - 10) % 5:
+        return None
+    count = body[0]
+    if len(body) != 5 * count + 10:
+        return None
+    materials = [struct.unpack_from('<BI', body, 1 + 5 * i) for i in range(count)]
+    asked, catalyst_uid, jackpot_uid = struct.unpack_from('<BII', body, 1 + 5 * count)
+    return materials, asked, catalyst_uid, jackpot_uid
+
+
+def _owned_item(connection, account, uid, now):
+    """(tipo, SN, cantidad) de un objeto de la cuenta que siga vigente, o None."""
+    return connection.execute(
+        'SELECT item_type, item_sn, quantity FROM character_shop_items WHERE uid=? AND account=? AND (expires=0 OR expires>?)',
+        (uid, account, now)).fetchone()
+
+
+def _spend_units(connection, account, uid, quantity, taken=1):
+    """Gasta unidades de un monton. Devuelve True si el monton se acabo y hay que mandar su 128."""
+    if quantity > taken:
+        connection.execute('UPDATE character_shop_items SET quantity=quantity-? WHERE uid=? AND account=?',
+                           (taken, uid, account))
+        return False
+    connection.execute('DELETE FROM character_shop_items WHERE uid=? AND account=?', (uid, account))
+    return True
+
+
+def combine_items(store, body, account=1, now=None, mail=None, rng=None):
+    """2015 -> 2016: gasta los materiales, las Lala magica y el 416, y entrega 5 premios por correo.
+
+    Ante cualquier fallo contesta 2016 <0> sin tocar el inventario. Eso no cuelga al cliente ni le
+    muestra nada, pero le deja la ventana bloqueada hasta que la cierre y la vuelva a abrir (0x4ea4dd).
+    """
+    from servidor.juego import lala_jackpot as jackpot
+    from servidor.juego.avatar_inventory import event_inventory, selected_form
+    now = int(time.time() if now is None else now)
+    failed = [(SC_ANS_COMBINATION, b'\x00')]
+    parsed = _combination_request(body)
+    if parsed is None:
+        return failed, dict(result='solicitud_invalida')
+    materials, asked, catalyst_uid, jackpot_uid = parsed
+    if len(materials) < jackpot.MATERIALES_MIN:
+        return failed, dict(materials=len(materials), result='faltan_materiales')
+    if len({uid for _, uid in materials}) != len(materials):
+        return failed, dict(materials=len(materials), result='material_repetido')
+    prices = getattr(mail, 'prices', None) if mail is not None else None
+    cat = prices if prices is not None else catalog()
+    connection = store.connection
+    with connection:
+        box = _owned_item(connection, account, jackpot_uid, now)
+        if box is None or box[0] != 8 or box[1] != jackpot.JACKPOT_SN:
+            return failed, dict(result='sin_lala_jackpot')
+        rows = []
+        for _, uid in materials:
+            row = _owned_item(connection, account, uid, now)
+            if row is None or uid in (jackpot_uid, catalyst_uid):
+                return failed, dict(uid=uid, result='material_invalido')
+            # Lo mismo que miran borrar (127) y vender (198): lo que lleva puesto y el anillo de pareja
+            # no se destruyen. El tipo lo pone la base de datos, no el cliente.
+            protected = _protected_item_reason(store, row[0], uid, account)
+            if protected is not None:
+                return failed, dict(uid=uid, result=f'material_{protected}')
+            rows.append((uid, row))
+        used, catalyst = 0, None
+        if asked:
+            catalyst = _owned_item(connection, account, catalyst_uid, now)
+            if catalyst is None or catalyst[0] != 8 or catalyst[1] != jackpot.CATALYST_SN:
+                return failed, dict(result='sin_lala_magica')
+            # Solo se cobran las que de verdad cuentan: por encima del tope se quedan en el inventario.
+            used = min(jackpot.usadas(asked), catalyst[2])
+        points = sum(jackpot.puntos_material(cat.get(key(row[0], row[1]))) for _, row in rows)
+        # Joyas y fondos solo se venden por dias (dates A|B|C) y con max_quantity = 1: se sortea entre los
+        # que no tenga ahora mismo, para que una repetida no sea un premio muerto.
+        owned = {(kind, sn) for kind, sn in connection.execute(
+            'SELECT item_type, item_sn FROM character_shop_items WHERE account=? AND (expires=0 OR expires>?)',
+            (account, now))}
+        rewards = jackpot.roll(used, points, cat, selected_form(store, account), owned, rng)
+        deleted = []
+        for uid, (kind, _sn, quantity) in rows:
+            if _spend_units(connection, account, uid, quantity):
+                deleted.append((kind, uid))
+        if used and _spend_units(connection, account, catalyst_uid, catalyst[2], used):
+            deleted.append((8, catalyst_uid))
+        if _spend_units(connection, account, jackpot_uid, box[2]):
+            deleted.append((8, jackpot_uid))
+    reward_blob = b''.join(struct.pack('<BI', kind, sn) for kind, sn, _ in rewards)
+    packets = [(SC_ANS_COMBINATION, b'\x01' + reward_blob)]
+    packets += [(SC_ITEM_DELETE, struct.pack('<BBBI', 1, 1, kind, uid)) for kind, uid in deleted]
+    # Como en las cajas: el 24 recarga las cantidades y el 128 sub (1, 0) refresca el inventario.
+    packets += [(SC_SEND_INVENTORY_EVENT, event_inventory(store, account)), (SC_ITEM_DELETE, b'\x01\x00')]
+    if mail is not None:
+        for kind, sn, duration in rewards:
+            note = mail.system_mail(account, jackpot.MAIL_TITLE, jackpot.MAIL_TEXT, kind, sn, duration)
+            if note is not None:
+                packets.append(note)
+    return packets, dict(materials=len(rows), catalysts=used, points=points,
+                         rewards=[dict(kind=k, sn=s, duration=d) for k, s, d in rewards],
+                         result='combinado')
+
+
 def _coupon_matches(coupon_entry, target_entry, payment_field, duration):
     rate = int(coupon_entry.get('discount_rate', 0) or 0)
     if rate <= 0:

@@ -7,7 +7,6 @@ Estado a 11 de diciembre de 2026. Aquí solo está lo que falta programar o deci
 El juego no trae estos datos; hay que elegirlos antes de programarlos.
 
 - [ ] **Caja aleatoria** (184 → 185): qué da cada una de las 394 cajas y con qué probabilidad.
-- [ ] **Combinación «Lala Jackpot»** (2015 → 2016): qué sale al combinar.
 - [ ] **Árbol del amor**: cómo se consigue el agua del amor (60 aguas en la tabla, 10.000 Beat cada una). Sin agua no se puede jugar.
 - [ ] **Eventos de sellos y de palabras** (208, 210 y 220): cuándo se activan y qué premios dan.
 - [ ] *(Opcional)* Gastar el objeto 124 «Solicitar pareja» al proponer pareja.
