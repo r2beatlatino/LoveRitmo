@@ -19,6 +19,8 @@ from pathlib import Path
 
 CS_REQ_FLOWERGARDEN, SC_ANS_FLOWERGARDEN, SC_SEND_INVENTORY_FLOWERGARDEN = 2034, 2035, 2033
 CS_ITEM_SELL, SC_ITEM_SELL = 198, 199
+# El 2033 cuenta los objetos en un u8, asi que de ahi no pasa: lo que sobre no llega al cliente.
+INVENTORY_MAX = 255
 GARDEN_ITEM = 0x11
 SKIN, POT, SEED = 0, 1, 2
 POTS = 56                     # 7 paginas de 8 huecos
@@ -149,15 +151,24 @@ class GardenStore:
         return used
 
     # --- paquetes ---------------------------------------------------------------------------------
-    def inventory(self, account):
-        """2033: u8 n | n x 25 B (uid, SN, caducidad, estado, duracion, fecha). Cierra la cadena del 15."""
+    def inventory_rows(self, account):
+        """Lo que el 2033 le dice al cliente, en su orden y ya cortado: {uid: (SN, caducidad, duracion)}.
+
+        Es la unica fuente de lo que el cliente tiene en su inventario de jardin. harvest() la mira antes de
+        mandar el 199, porque pots() no filtra nada de lo que esta consulta si filtra y el cliente no perdona un
+        uid que no tenga (ver harvest).
+        """
         rows = {uid: (sn, expires, duration) for uid, sn, expires, duration in self.connection.execute(
             "SELECT uid, item_sn, expires, duration FROM character_shop_items WHERE account = ? AND item_type = ? "
             "AND (expires = 0 OR expires > ?) ORDER BY uid", (account, GARDEN_ITEM, int(clock())))}
         rows[BASIC_SKIN_UID + account] = (BASIC_SKIN, 0, 4)
+        return dict(list(rows.items())[:INVENTORY_MAX])
+
+    def inventory(self, account):
+        """2033: u8 n | n x 25 B (uid, SN, caducidad, estado, duracion, fecha). Cierra la cadena del 15."""
         used = self.in_use(account)
         records = []
-        for uid, (sn, expires, duration) in list(rows.items())[:255]:
+        for uid, (sn, expires, duration) in self.inventory_rows(account).items():
             expiry = datetime.fromtimestamp(expires) if expires else None
             date = (expiry.year, expiry.month, expiry.day, expiry.hour, expiry.minute, expiry.second) if expiry else (0,) * 6
             records.append(SET_ITEM.pack(uid, sn, expires, IN_USE if uid in used else FREE, duration, *date))
@@ -364,6 +375,13 @@ class GardenStore:
             raise ValueError("la flor aun no ha crecido")
         seed = ITEMS[pot["seed_sn"]]
         harvested = now < pot["spoil_end"]
+        # Antes de borrarla: si su uid no esta en el inventario que tiene el cliente, el 199 lo cerraria. El
+        # cliente borra la semilla buscando el uid en un mapa y borrando por el iterador; si no lo encuentra,
+        # borra con uno invalido y lanza "invalid map/set<T> iterator", que nadie atrapa (el throw esta en
+        # 0x0082800b, lo llama el borrado de 0x0080a7f8, y en la pila sale 0x005d57d5, el retorno del 199).
+        # pots() no filtra nada, inventory_rows() filtra lo caducado y corta en INVENTORY_MAX: por ahi el tiesto
+        # puede apuntar a un uid que el cliente no tiene.
+        avisable = pot["seed_uid"] in self.inventory_rows(account)
         self.drop_seed(account, index, pot["seed_uid"])
         profile = self.characters.profile(account)
         garden = self.garden(account)
@@ -394,8 +412,8 @@ class GardenStore:
         # Ultimo byte = 1: el cliente avisa de que hay un premio en el buzon (GARDEN_RANDOMREWARD, 0x0085361e).
         payload = struct.pack("<BIIIIIBIB", int(harvested), profile["experience"], profile["beat"], garden_exp, int(harvested),
                               love, index, profile["hearts"], int(prize is not None))
-        removed = (SC_ITEM_SELL, struct.pack("<BBII", 1, GARDEN_ITEM, pot["seed_uid"], profile["beat"]))
-        packets = [(SC_ANS_FLOWERGARDEN, bytes((1, 7)) + payload), removed, (SC_ANS_FLOWERGARDEN, bytes((1, 11))), self.balances(account)]
+        removed = [(SC_ITEM_SELL, struct.pack("<BBII", 1, GARDEN_ITEM, pot["seed_uid"], profile["beat"]))] if avisable else []
+        packets = [(SC_ANS_FLOWERGARDEN, bytes((1, 7)) + payload), *removed, (SC_ANS_FLOWERGARDEN, bytes((1, 11))), self.balances(account)]
         return packets + ([prize] if prize is not None else [])
 
     def prize(self, account, seed, pot):
