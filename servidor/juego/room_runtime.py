@@ -781,8 +781,6 @@ class RoomSession:
     def add_bot(self, slot, profile):
         """Sienta un bot en un puesto libre de la sala de espera (GM o panel). Devuelve sus 34/41 (y su
         equipo, 112, en los modos por equipos): los mismos paquetes que ve la sala cuando entra alguien."""
-        from servidor.comun.protocol import encode_room_player
-        from servidor.juego.progression import LEVEL_XP
         if self.started:
             raise ValueError("La partida ya empezó")
         if slot in self.occupied() or not 0 <= slot < self.CAPACITY:
@@ -792,10 +790,17 @@ class RoomSession:
         self.bot_count = len(self.bots)
         self.bot_scores[slot] = self.bot_combos[slot] = self.bot_wows[slot] = 0
         self.teams[slot] = (1 if members.count(1) <= members.count(2) else 2) if self.mode in TEAM_MODES else 0
+        packets = self.bot_packets(slot)
+        return [packets[0], (41, struct.pack("<BBI", 1, slot, 1000 + slot)), *packets[1:]]
+
+    def bot_packets(self, slot):
+        """34 de un bot sentado y su equipo (112). Sin su marca de listo, que es un 41 y se invierte."""
+        from servidor.comun.protocol import encode_room_player
+        from servidor.juego.progression import LEVEL_XP
+        profile = self.bots[slot]
         packets = [(34, encode_room_player(1000 + slot, profile["name"].encode("cp1252"), profile["appearance"], slot=slot,
-                                           level=profile["level"], experience=LEVEL_XP[profile["level"]])),
-                   (41, struct.pack("<BBI", 1, slot, 1000 + slot))]
-        if self.teams[slot]:
+                                           level=profile["level"], experience=LEVEL_XP[profile["level"]]))]
+        if self.teams.get(slot):
             packets.append((112, bytes((slot, self.teams[slot]))))
         return packets
 

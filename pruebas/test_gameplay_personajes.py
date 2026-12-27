@@ -535,6 +535,46 @@ class ReadyTests(RoomCase):
         self.assertNotIn(35, [identifier for identifier, _ in packets])
         self.assertEqual([body[4] for identifier, body in packets if identifier == 34], [seat.slot])
 
+    async def bots(self, count, names=("Luna", "Sol")):
+        await self.room.deliver(self.room.members(), self.room.set_bots(count, [
+            {"name": name, "level": 1, "appearance": [1, 2, 3, 4, 5], "accuracy": 80} for name in names]))
+
+    async def test_a_bot_taken_out_while_someone_returns_is_gone_once(self):
+        alice, _bob = await self.people(2)
+        await self.bots(1)
+        await self.everyone_ready()
+        await self.play(results=False)
+        await alice.send(84, b"")
+        await base.drain(alice)
+        await self.bots(0)
+        self.assertEqual(await base.drain(alice), [])   # aun esta volviendo
+        await alice.send(87, bytes((7, 0, 3)))
+        packets = await base.drain(alice)
+        self.assertEqual([body for identifier, body in packets if identifier == 35], [bytes((2, 0))])
+        self.assertNotIn(2, [body[1] for identifier, body in packets if identifier == 41])
+
+    async def test_a_bot_added_during_the_results_arrives_before_its_mark(self):
+        # El 34 que llega en los resultados no le queda: sin repetirlo, el 41 de un puesto vacio lo cierra (0x00537fee).
+        alice, _bob = await self.people(2)
+        await self.everyone_ready()
+        await self.play(results=False)
+        await self.bots(1)
+        await base.drain(alice)
+        packets = await self.back_to_the_room(alice)
+        self.assertEqual([i for i, body in packets if i == 34 and body[4] == 2 or i == 41 and body[1] == 2], [34, 41])
+
+    async def test_a_bot_added_while_someone_returns_arrives_before_its_mark(self):
+        alice, _bob = await self.people(2)
+        await self.everyone_ready()
+        await self.play(results=False)
+        await alice.send(84, b"")
+        await base.drain(alice)
+        await self.bots(1)
+        self.assertEqual(await base.drain(alice), [])
+        await alice.send(87, bytes((7, 0, 3)))
+        packets = await base.drain(alice)
+        self.assertEqual([i for i, body in packets if i == 34 and body[4] == 2 or i == 41 and body[1] == 2], [34, 41])
+
     async def test_disconnect_in_the_middle_of_a_match(self):
         alice, bob, carla = await self.people(3)
         await self.everyone_ready()
