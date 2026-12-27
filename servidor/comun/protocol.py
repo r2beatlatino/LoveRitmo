@@ -674,7 +674,8 @@ def encode_worn_accessories(accessories):
     return b"".join(parts)
 
 
-def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=0, group=0, fam=None, titles=(0, 0, 0), keep_title=0, whole_set=0xFFFFFFFF, accessories=(), ready=False, in_shop=False, pet=(0, 0, b"")):
+def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=0, group=0, fam=None, titles=(0, 0, 0), keep_title=0, whole_set=0xFFFFFFFF, accessories=(), ready=False, in_shop=False, pet=(0, 0, b""),
+                       couple=0, couple_title=0, couple_flag=0, married=0, wedding_ring=0):
     """SC_BROADCAST_JOIN_ROOM (34), receptor 0x005438b5: un jugador por paquete.
 
     Desplazamientos (cuerpo) verificados en el desensamblado: 0 uint32 identificador del
@@ -719,6 +720,15 @@ def encode_room_player(player_id, name, appearance, slot=0, level=1, experience=
     pet_flag, pet_step, pet_name = pet
     struct.pack_into("<IB", body, 133, pet_flag, pet_step & 0xFF)
     body[138:138 + ROOM_NAME_SIZE] = fixed_field(pet_name or b"", ROOM_NAME_SIZE)
+    # Pareja. El aviso 273/14 (0x00821b77) busca al jugador, comprueba que su campo +0xc3 sea el mismo
+    # identificador de pareja que trae y solo entonces le cambia +0xc7 (titulo) y +0xf5 (marca). Esos tres
+    # campos del jugador los rellena el 34 desde 97, 101 y 159 (0x004073b7..0x004073f8), y 158 es la marca
+    # de casado (+0xf4). Mandandolos a cero la sala no pinta el nombre de pareja aunque el diario si lo tenga.
+    struct.pack_into("<I", body, 97, int(couple))
+    struct.pack_into("<I", body, 101, int(couple_title))
+    body[158] = int(married) & 0xFF
+    body[159] = int(couple_flag) & 0xFF
+    struct.pack_into("<I", body, 160, int(wedding_ring))
     acc_list = tuple(accessories)[:255]
     return (bytes(body) + bytes((len(acc_list),))
             + encode_worn_accessories(acc_list) + struct.pack("<IIB", 0, 0, 0))
