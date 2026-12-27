@@ -310,7 +310,7 @@ Estos valores no salen del juego; los decidimos nosotros:
 | Ayudas gratis en el jardín | 3 al día; después, 3 corazones |
 | Premio aleatorio del jardín | el valor de la tabla como porcentaje |
 | Popularidad en el ranking | número de amigos |
-| Experiencia de pareja por canción | 100 + 5 × la experiencia de canción de los dos, más el % de Amor de la sala VIP y de los accesorios |
+| Experiencia de pareja por canción | Por el puesto de los dos y la gente en la sala (145 el 1.º … 42 el 8.º, ×0,625 con dos jugadores), más el % de Amor de la sala VIP, los accesorios, la mascota y el superpoder 351; topa en 750 |
 | Puntos de Fam | +10 por asistencia al día y +1 por canción de cada miembro |
 | Nivel de Fam en el premio | solo con 2 o más de la misma Fam en la sala |
 | Ranking de guerra | 3 por victoria y 1 por empate |
