@@ -77,10 +77,14 @@ _EXTRA_BODY_ITEMS = {
     "Form_00_Female": ((1, 7, 5), (1, 8, 5), (1, 9, 5)),
 }
 
-# Pesos de duracion para ropa, accesorios, conjuntos y cajas generales: 1d (55%), 7d (30%), 30d (12%), permanente (3%).
-DURATION_WEIGHTS = ((1, 55), (2, 30), (3, 12), (4, 3))
-# Duracion para cajas de ropa, accesorios y subcajas de Starbox: 1d (45%), 7d (35%), 30d (16%), indefinido (4%).
+# Pesos de duracion para ropa, accesorios, conjuntos y cajas generales de tienda: 1d (35%), 7d (35%), 30d (20%), permanente (10%).
+DURATION_WEIGHTS = ((1, 35), (2, 35), (3, 20), (4, 10))
+# Cajas Demon (1057..1059) y Angel (1060..1062): 1d (25%), 7d (35%), 30d (25%), permanente (15%).
+DEMON_ANGEL_DURATIONS = ((1, 25), (2, 35), (3, 25), (4, 15))
+# Subcajas de puntos de estrella (218, 232..243, 306..311): 1d (45%), 7d (35%), 30d (16%), indefinido (4%).
 FASHION_BOX_DURATIONS = ((1, 45), (2, 35), (3, 16), (4, 4))
+# Subcajas de ropa/accesorios propias de Starbox (las de tienda como 302/354/996 usan DURATION_WEIGHTS).
+_STARBOX_SUBBOX_SNS = frozenset((218, *range(232, 244), *range(306, 312)))
 # Duracion especifica para salas VIP (~11% de 30d -> ~2.9% en Cofre Dorado; 2% indefinido -> ~0.5% en Cofre Dorado).
 VIP_ROOM_DURATIONS = ((1, 55), (2, 32), (3, 11), (4, 2))
 
@@ -937,16 +941,13 @@ def roll_shop_box(sn, cat=None, form=None, rng=None):
         return reward_kind, reward_sn, 1
     if reward_kind == 8 and (8, reward_sn) in _VIP_ROOMS:
         dur_weights = VIP_ROOM_DURATIONS
+    elif sn in _STARBOX_SUBBOX_SNS:
+        dur_weights = FASHION_BOX_DURATIONS
     else:
         dur_weights = {
-            "head": FASHION_BOX_DURATIONS,
-            "tunic": FASHION_BOX_DURATIONS,
-            "pants": FASHION_BOX_DURATIONS,
-            "shoes": FASHION_BOX_DURATIONS,
-            "tops_pants": FASHION_BOX_DURATIONS,
-            "accessory": FASHION_BOX_DURATIONS,
-            "clothes_acc": FASHION_BOX_DURATIONS,
-            "golden": ((1, 45), (2, 33), (3, 17), (4, 5)),
+            "demon": DEMON_ANGEL_DURATIONS,
+            "angel": DEMON_ANGEL_DURATIONS,
+            "golden": ((1, 30), (2, 32), (3, 23), (4, 15)),
             "que_cofre": ((2, 25), (3, 45), (4, 30)),
         }.get(box_kind, DURATION_WEIGHTS)
     durations, weights = zip(*dur_weights)

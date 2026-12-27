@@ -5793,6 +5793,18 @@ class XmasBoxTests(ServerTestCase):
         rolls_1283 = [random_boxes.roll_shop_box(1283, cat=cat, form="Form_01_Female", rng=stat_rng) for _ in range(n)]
         wings_rate = sum(1 for k, s, d in rolls_1283 if (k, s) == (7, 3901) and d == 4) / n
         self.assertTrue(0.03 <= wings_rate <= 0.08, wings_rate)
+        # Demon/Angel (15% perm), cajas generales de tienda (10% perm, ej. 302) y Cofre Dorado (~7-8% perm).
+        rolls_demon = [random_boxes.roll_shop_box(1057, cat=cat, form="Form_00_Male", rng=stat_rng) for _ in range(n)]
+        demon_perm = sum(1 for _, _, d in rolls_demon if d == 4) / n
+        self.assertTrue(0.12 <= demon_perm <= 0.18, demon_perm)
+        rolls_angel = [random_boxes.roll_shop_box(1060, cat=cat, form="Form_01_Female", rng=stat_rng) for _ in range(n)]
+        angel_perm = sum(1 for _, _, d in rolls_angel if d == 4) / n
+        self.assertTrue(0.12 <= angel_perm <= 0.18, angel_perm)
+        rolls_peinado = [random_boxes.roll_shop_box(302, cat=cat, form="Form_01_Female", rng=stat_rng) for _ in range(n)]
+        peinado_perm = sum(1 for _, _, d in rolls_peinado if d == 4) / n
+        self.assertTrue(0.075 <= peinado_perm <= 0.13, peinado_perm)
+        golden_perm = sum(1 for _, _, d in rolls_866 if d == 4) / n
+        self.assertTrue(0.055 <= golden_perm <= 0.10, golden_perm)
 
         # Verifica que todas las cajas registradas en SHOP_BOX_KINDS arrojan premios cobrables en correo.
         self.assertTrue(self.server.couples.propose(self.alice, self.bob))
