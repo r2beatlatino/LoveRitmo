@@ -88,7 +88,35 @@ raton.writePointer(X); raton.add(4).writePointer(Y);
 Interceptor.replace(u('GetCursorPos'), new NativeCallback(p => {
   p.writeU32(raton.readU32()); p.add(4).writeU32(raton.add(4).readU32()); return 1;
 }, 'int', ['pointer'], 'stdcall'));
-rpc.exports = { raton() { return raton.toUInt32(); }, carteles() { return carteles; } };
+// El juego encierra el cursor en su ventana (ClipCursor, 0x006c7e2a y 0x006ca73c), lo captura y toma el foco en cada clic
+// (0x009a0690...), y pone un gancho de teclado para todo Windows (WH_KEYBOARD_LL, 0x006c64f9). Nada de eso sale de aqui:
+// el mouse, el foco y el teclado son de la persona. `frenados` cuenta lo que se paro.
+// La cuenta queda en memoria (un u32 por funcion) para poder leerla cuando el guion ya se solto del juego.
+globalThis.frenados = Memory.alloc(4 * 32); globalThis.nombres = []; globalThis.guardados = [];
+const nada = (n, ret, tipos, valor) => {
+  const f = Process.getModuleByName('user32.dll').findExportByName(n); if (f === null) return;
+  const c = frenados.add(4 * nombres.length); nombres.push(n);
+  const cb = new NativeCallback(() => { c.writeU32(c.readU32() + 1); return valor; }, ret, tipos, 'stdcall');
+  guardados.push(cb); Interceptor.replace(f, cb);
+};
+const P0 = ptr(0);
+nada('ClipCursor', 'int', ['pointer'], 1);
+nada('SetCursorPos', 'int', ['int', 'int'], 1);
+nada('SetCapture', 'pointer', ['pointer'], P0);
+nada('ReleaseCapture', 'int', [], 1);
+nada('SetFocus', 'pointer', ['pointer'], P0);
+nada('SetActiveWindow', 'pointer', ['pointer'], P0);
+nada('SwitchToThisWindow', 'void', ['pointer', 'int'], undefined);
+nada('AttachThreadInput', 'int', ['uint', 'uint', 'int'], 1);
+nada('BlockInput', 'int', ['int'], 1);
+nada('keybd_event', 'void', ['uint8', 'uint8', 'uint', 'pointer'], undefined);
+nada('mouse_event', 'void', ['uint', 'uint', 'uint', 'uint', 'pointer'], undefined);
+nada('SendInput', 'uint', ['uint', 'pointer', 'int'], 0);
+nada('SetWindowsHookExW', 'pointer', ['int', 'pointer', 'pointer', 'uint'], P0);
+nada('SetWindowsHookExA', 'pointer', ['int', 'pointer', 'pointer', 'uint'], P0);
+nada('GetAsyncKeyState', 'int16', ['int'], 0);
+nada('GetKeyState', 'int16', ['int'], 0);
+rpc.exports = { raton() { return raton.toUInt32(); }, carteles() { return carteles; }, frenados() { return [frenados.toUInt32(), nombres]; } };
 """
 
 REGISTRO = Path(tempfile.gettempdir()) / "lovebit_prueba.json"   # los procesos que abrio esta herramienta
