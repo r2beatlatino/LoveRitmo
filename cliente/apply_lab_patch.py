@@ -51,6 +51,14 @@ CLIENT_FIXES = (
     # desactivado sin impedir abrir la ayuda manual con el boton AYUDA).
     (0x008519d7, "89480888480c88480d89480ec3", "89480889480c89480efe400dc3",
      "BeginnerHelpManager::ctor: desactivar cartel automatico de ayuda (+0x0d = 1)"),
+    # El menu de un jugador en la sala (0x00536cfa) prohibe el Movimiento de Pareja y la propuesta de pareja
+    # si cualquiera de los dos lleva puesto un objeto con movimiento (el "paseo"): 0x006b9416 devuelve 1
+    # salvo que el estado del personaje (+0xfd de [jugador+0x0c]) sea 0 o 7, y entonces sale el texto 641
+    # (WAITINGROOM_RIDING_DUALEMOTION_ERROR). Es una regla del juego original, no un fallo del servidor: el
+    # juego ni llega a pedir nada. Sin los dos saltos, montar juntos (2011) e ir de la mano (2038) funcionan
+    # tambien con el paseo puesto. Las dos llamadas se quedan: no tienen efectos.
+    (0x00536d03, "0f8515020000", "909090909090", "Movimiento de Pareja con el paseo puesto (1 de 2)"),
+    (0x00536d12, "0f8506020000", "909090909090", "Movimiento de Pareja con el paseo puesto (2 de 2)"),
     # CPopupShout (0x0041daec): el juego valida byte a byte con char con signo (cmp al, 0; jl SHOUT_NO_SPECIAL_CHARACTERS),
     # rechazando tildes, enies y signos latinos (0x80..0xff en cp1252). Quitar el salto por signo permite tildes.
     (0x0041daec, "7c4e", "9090",

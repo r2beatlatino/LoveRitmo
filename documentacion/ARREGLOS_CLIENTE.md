@@ -117,6 +117,22 @@ memoria.
 - Estado: probado con el emulador para los cinco niveles (`pruebas/test_lab_patch_ip.py`) y visto en el juego el
   2026-12-17: cinco barras y «veloz».
 
+## Movimiento de Pareja con el paseo puesto (`0x00536d03`, `0x00536d12`)
+- Qué hace el original (R 0x00536cfa–0x00536d18, R 0x006b9416, R 0x006b93f9): antes de abrir el Movimiento de
+  Pareja («Paseo en la espalda», «Tomados de las manos») o la propuesta de pareja, el menú de un jugador pasa a
+  los **dos** personajes por `0x006b9416`, que mira el estado de movimiento en `[jugador+0x0c]+0xfd`: devuelve 1
+  salvo que valga 0 o 7. Con 1 salta a `0x00536f1e`, que enseña `WAITINGROOM_RIDING_DUALEMOTION_ERROR` (texto 641,
+  «No se puede ejecutar el movimiento pareja mientras usa el paseo…») y no pide nada al servidor.
+- FF: no hay. El estado lo pone el propio cliente al usar un objeto con movimiento (los `ABack` de
+  `MovementItemObjectValueTable`); el servidor no lo manda ni en el 34 ni en ningún otro paquete, y el constructor
+  del jugador (`0x00407434`) lo deja en 0. No existe interruptor estático que quite la regla.
+- Parche: los dos `jne 0x00536f1e` (6 bytes cada uno) pasan a `nop`. Las dos llamadas a `0x006b9416` se quedan:
+  no tienen efectos. El resto de comprobaciones del menú (observador, distancia, cuerpo de Niño) no se tocan.
+- Por qué: montar juntos (2011 → 2012) e ir de la mano (2038 → 2039) ya funcionan en el servidor y no piden ser
+  pareja; lo único que lo impedía era esta regla del juego original. El receptor del 2012 (`0x0054322e`) ya
+  contempla que un jugador venga con estado distinto de 0: en ese caso llama a `0x00542236` en vez de enlazar.
+- Sin probar en el juego con dos personas y un paseo puesto: hace falta una partida con otro jugador.
+
 ## Sin Cash (`cliente/sin_cash.py`)
 Los objetos de Cash pasan a Beat ×10 (×20 si dan bonos) y el botón de cargar Cash no hace nada. No está en `CLIENT_FIXES` porque lleva
 su propio bloque de código (en la cola de `.rsrc`, `0xda1d60`). Todo en [SIN_CASH.md](SIN_CASH.md).
