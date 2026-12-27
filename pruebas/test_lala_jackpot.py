@@ -110,6 +110,11 @@ class SorteoTests(unittest.TestCase):
                 self.assertEqual(self.cat[key(kind, sn)]["avatar_class"], self.form)
                 self.assertIn(self.cat[key(kind, sn)]["part"], (jackpot.PARTE_ANILLO, jackpot.PARTE_CRIATURA))
 
+    def test_no_reparte_piezas_agotadas(self):
+        # La tienda ya no las vende (SoldOut): regalarlas para siempre las volveria a poner en juego.
+        self.assertEqual({self.cat[key(kind, sn)]["condition"] for kind, sn, _ in self.premios(vueltas=2000)
+                          if kind == jackpot.TIPO_ACCESORIO}, {"Default"})
+
     def test_no_sortea_una_joya_que_ya_tiene_para_siempre(self):
         todas = {(jackpot.TIPO_PAREJA, sn) for sn, _ in jackpot.JOYAS}
         salida = self.premios(excluidos=todas)
@@ -227,6 +232,16 @@ class CombinarTests(unittest.TestCase):
             self.combinar()
         excluidos = sorteo.call_args.args[4]
         self.assertIn((jackpot.TIPO_PAREJA, joya), excluidos)
+
+    def test_lo_del_jardin_no_sirve_de_material(self):
+        # Una maceta colocada con su semilla: gastarlas dejaba el tiesto apuntando a objetos que ya no existen.
+        guardar(self.store, 7001, 0x11, 6)
+        guardar(self.store, 7002, 0x11, 35)
+        antes = self.store.connection.execute("SELECT uid, quantity FROM character_shop_items ORDER BY uid").fetchall()
+        packets, detail = shop.combine_items(self.store, cuerpo_2015([(0x11, 7001), (0x11, 7002)], 0), 1)
+        self.assertEqual((packets, detail["result"]), ([(2016, b"\x00")], "material_de_otro_tipo"))
+        self.assertEqual(self.store.connection.execute(
+            "SELECT uid, quantity FROM character_shop_items ORDER BY uid").fetchall(), antes)
 
     def test_lo_que_lleva_puesto_no_se_puede_combinar(self):
         # Igual que borrar (127) y vender (198): si no, el jugador destruye el cuerpo que lleva puesto

@@ -312,6 +312,7 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
              (136, store.economic(account))], dict(item_sn=sn, uid=uid, hearts=hearts, result='usado'))
 
 CS_REQ_COMBINATION, SC_ANS_COMBINATION = 2015, 2016
+DELETABLE_KINDS = (1, 7, 8, 9)   # ropa, accesorios, generales y conjuntos
 
 
 def _combination_request(body):
@@ -373,6 +374,10 @@ def combine_items(store, body, account=1, now=None, mail=None, rng=None):
             row = _owned_item(connection, account, uid, now)
             if row is None or uid in (jackpot_uid, catalyst_uid):
                 return failed, dict(uid=uid, result='material_invalido')
+            # Los mismos tipos que deja borrar el 127. Lo del jardin, la pareja y la Fam se guarda aparte de quien lo
+            # usa: una semilla plantada gastada aqui dejaba el tiesto apuntando a un objeto que ya no existe.
+            if row[0] not in DELETABLE_KINDS:
+                return failed, dict(uid=uid, item_type=row[0], result='material_de_otro_tipo')
             # Lo mismo que miran borrar (127) y vender (198): lo que lleva puesto y el anillo de pareja
             # no se destruyen. El tipo lo pone la base de datos, no el cliente.
             protected = _protected_item_reason(store, row[0], uid, account)
@@ -642,7 +647,7 @@ def delete_item(store,body,account=1):
     if len(body)!=5:
         return [],dict(result='solicitud_invalida')
     kind,uid=struct.unpack('<BI',body)
-    if kind not in (1,7,8,9):
+    if kind not in DELETABLE_KINDS:
         return [],dict(item_type=kind,uid=uid,result='tipo_no_borrable')
     if store.get(account) is None:
         return [],dict(item_type=kind,uid=uid,result='sin_personaje')

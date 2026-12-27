@@ -105,13 +105,15 @@ def _elegir(rng, opciones):
 def _raros(cat, form, parte, excluidos=()):
     """Piezas raras de esa parte que ese cuerpo puede llevar y no tenga ya.
 
-    Salen permanentes, asi que una repetida no se puede llevar ni vale casi nada: no es premio.
+    Salen permanentes, asi que una repetida no se puede llevar ni vale casi nada: no es premio. Las agotadas
+    (condicion SoldOut) la tienda ya no las vende, y por aqui tampoco salen: como los fondos.
     """
     if not cat or not form:
         return ()
     return tuple((entry["kind"], entry["sn"]) for entry in cat.values()
                  if entry.get("kind") == 7 and entry.get("part") == parte
                  and entry.get("avatar_class") == form and entry.get("sell")
+                 and entry.get("condition") != "SoldOut"
                  and (entry["kind"], entry["sn"]) not in excluidos)
 
 
