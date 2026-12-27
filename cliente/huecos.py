@@ -8,7 +8,8 @@ forzada en Windows fallaba 4 de cada 5 arranques ("no se pudo reservar memoria e
 Solo se escribe en la memoria del proceso; el archivo del disco y su firma no cambian.
 """
 IMAGE = 0x400000
-PANTALLA = (0x400300, 0x401000)   # relleno de la cabecera, despues de la tabla de secciones (termina en 0x4002b0)
+PANTALLA = (0x400300, 0x400E00)   # relleno de la cabecera, despues de la tabla de secciones (termina en 0x4002b0)
+PAQUETES = (0x400E00, 0x401000)   # el final de ese mismo relleno (cliente/paquetes.py)
 TECLAS = (0xCAE500, 0xCAE800)     # relleno de .rdata (0xcae500..0xcae7ff); 0xcae800..0xcaefc0 queda para randbox_assets
 # Ultimos 64 bytes del relleno de .rdata: respaldo de solo lectura de pet_fix. Vacio en el exe y sin ninguna
 # referencia absoluta del juego. No usar .data: aunque el archivo traiga ceros, ahi viven globales del juego.

@@ -132,6 +132,16 @@ memoria.
   pareja; lo único que lo impedía era esta regla del juego original. El receptor del 2012 (`0x0054322e`) ya
   contempla que un jugador venga con estado distinto de 0: en ese caso llama a `0x00542236` en vez de enlazar.
 - Sin probar en el juego con dos personas y un paseo puesto: hace falta una partida con otro jugador.
+## Paquetes en varios archivos (`cliente/paquetes.py`)
+
+El motor abre un solo `.PAK` por carpeta. Con este arreglo, si después de `mediapath\x\y\` el `PAK.cfg` trae
+`mediapath\x\y\_2\`, `mediapath\x\y\_3\`..., los archivos `y\_2.PAK`, `y\_3.PAK`... son más trozos de la misma carpeta: lo que
+no está en uno se busca en el siguiente. Hasta 9 trozos. Sirve para que ningún archivo pase de lo que guarda la CDN (512 MB).
+
+- `0x009b99e3` (al cargar `PAK.cfg`) enlaza cada trozo con el anterior; `0x009f89c4` (archivo que no está) sigue en el próximo.
+- El código va en `0x00400e00` (`huecos.PAQUETES`), y cada paquete ocupa 4 bytes más (`0x009b99b0`).
+- Un `.spak` suelto le sigue ganando a todos los trozos, así que los parches chicos funcionan igual.
+- Sin trozos en `PAK.cfg` no cambia nada. Con trozos es obligatorio: sin el arreglo faltan archivos (`"exigido": true` en la lista).
 
 ## Sin Cash (`cliente/sin_cash.py`)
 Los objetos de Cash pasan a Beat ×10 (×20 si dan bonos) y el botón de cargar Cash no hace nada. No está en `CLIENT_FIXES` porque lleva
