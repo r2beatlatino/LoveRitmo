@@ -1257,9 +1257,9 @@ class RoomSession:
                     "wait_for_round": None, "wait_deadline": 0.0}
         if self.mode == 16:
             # fighters: puesto que pelea por cada equipo (None si se fue); place: lugar que dejo quien se fue;
-            # closed: ultima secuencia que ya no abre pelea.
+            # closed: ultima secuencia que ya no abre pelea; marks: calificacion sumada de cada luchador.
             return {"fighters": {team: self.dance_team(team)[0] for team in (1, 2)}, "place": {1: 0, 2: 0},
-                    "closed": -1, "played": 0, "points": {1: 0, 2: 0}}
+                    "closed": -1, "played": 0, "points": {1: 0, 2: 0}, "marks": {1: 0, 2: 0}}
         if self.mode == 27:
             # notes: (puntos, juicio, base de respaldo) de la nota en curso; left: puntos de quienes se fueron;
             # dances: ultimo baile visto con cada juicio, para los bots.
@@ -1427,8 +1427,10 @@ class RoomSession:
             if sequence <= state["closed"]:
                 return packets
             if pending is None:
-                pending = self.pending[0] = {"key": sequence, "records": {}, "since": time.monotonic(), "wait": FIGHT_WAIT_S}
+                pending = self.pending[0] = {"key": sequence, "records": {}, "judges": {},
+                                             "since": time.monotonic(), "wait": FIGHT_WAIT_S}
             pending["records"].setdefault(slot, total - before)
+            pending["judges"].setdefault(slot, judge)
             if set(pending["records"]) >= set(self.humans):
                 packets += self.dance_close()
             return packets
@@ -1453,10 +1455,12 @@ class RoomSession:
         pending, state = self.pending.pop(0, None), self.mode_state
         if not self.started or pending is None and not (final and state["played"]):
             return []
-        fighters, points = state["fighters"], state["points"]
+        fighters, points, marks = state["fighters"], state["points"], state["marks"]
         if pending is not None:
             for team in (1, 2):
                 points[team] += pending["records"].get(fighters[team], 0)
+                # Quien no contesta la secuencia se queda con UY (0), el juicio mas bajo.
+                marks[team] += pending["judges"].get(fighters[team], 0)
             state["played"] += 1
             state["closed"] = pending["key"]
         if not final and state["played"] < FIGHT_SEQUENCES and None not in fighters.values():
@@ -1466,15 +1470,23 @@ class RoomSession:
         if None in fighters.values() and fighters[1] != fighters[2]:
             # Sin luchador se pierde: el cliente solo busca al siguiente en el equipo que pierde (0x008c0340).
             winner = 2 if fighters[1] is None else 1
-        else:
+        elif fighters[1] is None:
             # Si se fueron los dos, decide el marcador: con un empate nadie volveria a pelear.
-            first, second = totals if fighters[1] is None else (red, blue)
+            first, second = totals
+            winner = 1 if first > second else 2 if second > first else 0
+        else:
+            # Gana la calificacion, no los puntos (juicios: 0 UY, 1 MAL, 2 NORMAL, 3 BIEN, 4 WOW). Antes
+            # decidian los puntos, y un BIEN con combo sumaba mas que un WOW y le ganaba la pelea. Con la
+            # misma calificacion desempatan los puntos, como hace el cliente al acabar (0x008c1d8c).
+            first, second = marks[1], marks[2]
+            if first == second:
+                first, second = red, blue
             winner = 1 if first > second else 2 if second > first else 0
         if winner:
             # La secuencia siguiente es la del cambio de sitio: nadie manda juicio (0x00903bfb, 0x008c065a).
             state["closed"] = (state["closed"] if sequence is None else sequence) + 1
             self.dance_rotate(3 - winner)
-        state.update(played=0, points={1: 0, 2: 0})
+        state.update(played=0, points={1: 0, 2: 0}, marks={1: 0, 2: 0})
         # ganador 0..2 (sin comprobar en 0x008c0340) | puntos de la pelea (el cliente no los lee) | puntaje
         # acumulado de rojo y azul. Esos dos van al marcador CRndTeamDanceFighterScore (+0x107, 0x0077508d desde
         # 0x008c052a), que solo llena este paquete; al final de la partida desempata cuando los dos equipos tienen los

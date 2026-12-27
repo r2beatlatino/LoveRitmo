@@ -119,6 +119,26 @@ class PeleaTests(SalaSinRed):
         self.assertEqual(sala.scores[0], 850)
         self.assertEqual(len(sala.handle(186, juicio(0, 500), slot=1)), 2)       # juicio y fin de la pelea
 
+    def test_gana_la_calificacion_de_la_pelea_no_los_puntos(self):
+        """Manda la calificacion, no el puntaje: 0 UY < 1 MAL < 2 NORMAL < 3 BIEN < 4 WOW. Un BIEN con combo
+        suma mas que un WOW suelto, y asi le ganaba la pelea a un WOW."""
+        for mejor, peor in ((WOW, BIEN), (BIEN, NORMAL), (NORMAL, MAL), (MAL, UY)):
+            sala, pantalla = self.empezada(4)
+            # El rojo saca la calificacion mas baja con nueve veces mas puntos; aun asi pierde la pelea.
+            pantalla.recibe(sala.handle(186, juicio(0, 900, peor), slot=0))
+            pantalla.recibe(sala.handle(186, juicio(0, 100, mejor), slot=1))
+            for puesto in (2, 3):
+                pantalla.recibe(sala.handle(186, juicio(0, 5000, WOW), slot=puesto))
+            self.assertEqual((pantalla.cierres, pantalla.victorias), ([2], {1: 0, 2: 2}), (mejor, peor))
+            self.assertEqual(pantalla.lucha, {1: 2, 2: 1}, (mejor, peor))   # cambia el luchador del que pierde
+
+    def test_con_la_misma_calificacion_desempatan_los_puntos(self):
+        """Como hace el cliente al acabar la partida (0x008c1d8c): primero las victorias, luego el puntaje."""
+        sala, pantalla = self.empezada(2)
+        pantalla.recibe(sala.handle(186, juicio(0, 100, BIEN), slot=0))
+        pantalla.recibe(sala.handle(186, juicio(0, 900, BIEN), slot=1))
+        self.assertEqual(pantalla.cierres, [2])
+
     def test_el_relleno_no_cambia_nada(self):
         salidas = []
         for relleno in (bytes(4), b"\xff" * 4, RELLENO):
