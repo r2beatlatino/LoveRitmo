@@ -3650,8 +3650,6 @@ class RoomTests(LobbyTests):
             "SELECT quantity FROM character_shop_items WHERE uid = 4100002").fetchone()[0], 1)
         await drain(alice)
         # Cancion por encima de MIN_REWARD_S: los dos ganan el doble de EXP y Beat; la pareja, lo de siempre.
-        base_exp, base_beat = rewards.song_rewards(10000, rank=1, humans=2)
-        bob_base_exp, bob_base_beat = rewards.song_rewards(5000, rank=2, humans=2)
         await alice.send(42, b"")
         await drain(alice)
         await drain(bob)
@@ -3660,6 +3658,13 @@ class RoomTests(LobbyTests):
         await bob.send(72, struct.pack("<I", 5000) + bytes(14))
         await drain(alice)
         await drain(bob)
+        # El 72 lleva el juicio en el byte 11 (scoring.JUDGE_AT): con el cuerpo a cero es un UY, asi que el Beat
+        # sale del desempeño (rewards.BEAT_BY_PERFORMANCE) y no de los puntos. Hay que pedirlo con los mismos
+        # juicios y el mismo modo que la sala, como en test_distribution, o se espera el Beat de los puntos.
+        base_exp, base_beat = rewards.song_rewards(10000, rank=1, humans=2, mode=room.session.mode,
+                                                   judges=room.session.judge_tally.get(0))
+        bob_base_exp, bob_base_beat = rewards.song_rewards(5000, rank=2, humans=2, mode=room.session.mode,
+                                                           judges=room.session.judge_tally.get(1))
         exp_before = self.server.characters.profile(self.alice)["experience"]
         beat_before = self.server.characters.profile(self.alice)["beat"]
         couple_before = self.server.couples.couple_of(self.alice)["exp"]
