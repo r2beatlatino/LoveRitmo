@@ -699,7 +699,11 @@ class RoomSession:
                                    pet_exp=pet_exp)
             if vip or extra:
                 self.header_extra[account] = (vip, extra)
-            # Puntos de Fam de la cancion: el % de Fam de los accesorios y la mascota solo vale con otro de la Fam en la sala.
+            # Puntos de Fam de la cancion. El Bonus_Fam es un PORCENTAJE, como las demas columnas de la tabla de
+            # evoluciones donde vive (ahi Bonus_Fam va de 10 a 45 y Bonus_Exp, que es porcentaje sin discusion, de
+            # 15 a 50). Lo que fallaba era la base: con SONG_POINTS = 1 la division entera se comia el bono entero
+            # y todo accesorio de Fam valia lo mismo que no llevar ninguno. Con base 100 suma los puntos que dice.
+            # Solo cuenta con otro de la Fam en la sala.
             self.fam_points[account] = SONG_POINTS * (100 + (worn[ACC_FAM] + pet_fam if fam_ok else 0)) // 100
         accounts = {slot: account for account, slot in slots.items()}
         for slot, team in self.team.items():

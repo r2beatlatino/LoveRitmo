@@ -115,9 +115,25 @@ accesorios salen del catálogo. Quién recibe cada uno es lo mismo que mira la p
   canción (100 + 5 × la EXP sin bonos de los dos) sube con el Amor de la sala, contado una vez, y el de los accesorios
   de los dos y el del superpoder de pareja (351), todo sumado y con el tope de EXP (+300 %). Es la misma que va en el 11
   del 81 (como mucho 32767) y la que se guarda en el nivel de amor.
-- El **Bonus_Fam** de los accesorios sube los puntos de Fam de la canción: 1 × (100 + %) / 100, solo con otro de la
-  misma Fam en la sala. Con 1 punto por canción, en la práctica no cambia nada mientras no llegue a +100 %. Tampoco
-  está comprobado si el juego lo pensaba como % o como puntos: queda por medir en el juego.
+- El **Bonus_Fam** de los accesorios y de la mascota es un **porcentaje** sobre los puntos de Fam de la canción
+  (`SONG_POINTS × (100 + %) / 100`), solo con otro de la misma Fam en la sala. Lo que fallaba era la base: con
+  `SONG_POINTS = 1` la división entera se lo comía entero y **cualquier accesorio de Fam valía lo mismo que no
+  llevar ninguno** (de +2 a +30, todos daban 1). Ahora la base es **100**, así que un bono de +N % suma exactamente
+  N puntos: el +2 más pequeño da 102 y el mejor accesorio con mascota, 175.
+- Que es un porcentaje lo dice la tabla donde vive. En `pet_evolution_info` el `Bonus_Fam` va de **10 a 45** y el
+  `Bonus_Exp` de la misma tabla, que es porcentaje sin discusión, de **15 a 50**: mismo rango y mismo estilo. Los
+  accesorios traen de +2 a +30, igual que sus `Bonus_Exp`.
+- `ATTEND_POINTS` se queda en 10 a propósito. Subirlo a la par (1000) dejaría el nivel 2 de la Fam en **una sola
+  asistencia**, porque `famleveltable` lo pone en 1000 puntos. Queda pendiente decidir su peso: ahora una
+  asistencia vale menos que una canción, antes valía diez.
+- Con la base en 100 un porcentaje y unos puntos dan el mismo número, así que la semántica no se ve en los
+  resultados: la fija `test_the_fam_bonus_is_a_percentage_of_the_base`, que cambia la base para distinguirlas.
+
+  En la tabla de textos del cliente (`MediaPath/PARAM/TextTable.PAK`, mismo cifrado que las PARAM) los paneles son
+  `RESULT_BONUS_FAM_POINT` «Puntos de Fam», `RESULT_BONUS_VIP_WAITROOM` «Sala VIP» y `RESULT_BONUS_SPECIALITEM`
+  «Super poder», y los valores `VIP_EXP_VALUE` «EXP +%VALUE%», `VIP_BEAT_VALUE` «BEAT +%VALUE%», `VIP_LOVE_VALUE`
+  «Amor Punto +%VALUE%» y `VIP_FAM_VALUE` «Puntos de Fam +%VALUE%». Ojo: esos textos nombran **la estadística**, no
+  la unidad del bono, así que no sirven para decidir si son % o puntos.
 
 ### El catálogo tiene que ser de la versión 8 o posterior
 
@@ -506,7 +522,8 @@ plataforma hay que volver a generar `/tablas`. Sin el archivo, las listas van va
   raro con «Sala VIP +%» y «Superpoder +%» solo para quien los lleva.
 - Fam: con 2 de la misma Fam, el panel con el % del nivel y «+1 pt»; con uno solo, que no salga.
 - Joya: con la pareja en la sala, el panel con el % de la joya y la EXP de pareja, y que el nivel de amor suba eso mismo.
-- Fam de los accesorios: ver qué enseña el panel con un accesorio que tenga Bonus_Fam, para saber si es % o puntos.
+- Fam de los accesorios: confirmar en el juego lo que enseña el panel. La tabla de evoluciones dice que es %, pero con
+  la base en 100 el panel muestra lo mismo en las dos lecturas, así que medirlo exige cambiar SONG_POINTS a propósito.
 - Batalla Fam: que los puntos que enseña al terminar (50, 20 o 15) sean los que suma la Fam en el Diario.
 - Mascota evolutiva puesta: el panel de su bono con los % de su paso y el panel de EXP de la mascota («GrowPetExp») con
   la EXP base de la canción, y que el diario la sume. Sin comida, el panel del bono sale y el de EXP no.
