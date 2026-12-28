@@ -125,8 +125,8 @@ memoria.
 - Parche: `test ebx, ebx` pasa a `xor ebx, ebx` y los dos `jne` a `nop`, en los tres sitios. `ebx` se usa después como 0.
 - Hace falta en todos los de la sala: quien no lo tenga no ve la pareja enlazada.
 - `0x00536cfa` no es este menú: es la solicitud de pareja (`NEWCOUPLE_PROPOSE_*`), y queda como en el original.
-- Visto en el juego el 2026-12-27 con tres clientes en una sala normal y un propulsor puesto. Sin probar: la sala VIP y
-  las monturas de dos plazas.
+- Visto en el juego el 2026-12-27 con tres clientes y un propulsor puesto: de la mano en sala normal y VIP, y a caballito
+  caminando en la VIP. Sin probar: las monturas de dos plazas.
 
 ## Paquetes en varios archivos (`cliente/paquetes.py`)
 

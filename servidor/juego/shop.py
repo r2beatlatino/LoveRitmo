@@ -351,7 +351,7 @@ def combine_items(store, body, account=1, now=None, mail=None, rng=None):
     muestra nada, pero le deja la ventana bloqueada hasta que la cierre y la vuelva a abrir (0x4ea4dd).
     """
     from servidor.juego import lala_jackpot as jackpot
-    from servidor.juego.avatar_inventory import event_inventory, selected_form
+    from servidor.juego.avatar_inventory import selected_form
     now = int(time.time() if now is None else now)
     failed = [(SC_ANS_COMBINATION, b'\x00')]
     parsed = _combination_request(body)
@@ -409,8 +409,21 @@ def combine_items(store, body, account=1, now=None, mail=None, rng=None):
     reward_blob = b''.join(struct.pack('<BI', kind, sn) for kind, sn, _ in rewards)
     packets = [(SC_ANS_COMBINATION, b'\x01' + reward_blob)]
     packets += [(SC_ITEM_DELETE, struct.pack('<BBBI', 1, 1, kind, uid)) for kind, uid in deleted]
-    # Como en las cajas: el 24 recarga las cantidades y el 128 sub (1, 0) refresca el inventario.
-    packets += [(SC_SEND_INVENTORY_EVENT, event_inventory(store, account)), (SC_ITEM_DELETE, b'\x01\x00')]
+    # Lo que queda de cada monton general: un 105 de un uid que ya tiene le cambia la cantidad (0x00467b1f). Un 24 suelto,
+    # fuera de la carga del inventario, no la cambiaba: seguia viendo las de antes (visto en el juego, 27-dic-2026).
+    gone = {uid for _, uid in deleted}
+    profile = store.profile(account)
+    balances = tuple(profile[k] for k in ('beat', 'cash', 'bonus_cash', 'hearts', 'points'))
+    for uid in dict.fromkeys([*(uid for uid, _ in rows), *((catalyst_uid,) if used else ()), jackpot_uid]):
+        if uid not in gone:
+            kind, sn, expires, duration, quantity = connection.execute(
+                'SELECT item_type, item_sn, expires, duration, quantity FROM character_shop_items WHERE uid=? AND account=?',
+                (uid, account)).fetchone()
+            if kind == 8:
+                packets.append((SC_ITEM_BUY, encode_reply(OK, uid, sn, balances, quantity=quantity, kind=kind,
+                                                          duration=period(duration, expires), expires=uid, date_expires=expires,
+                                                          purchased=now)))
+    packets.append((SC_ITEM_DELETE, b'\x01\x00'))   # refresca la ventana del inventario
     if mail is not None:
         for kind, sn, duration in rewards:
             note = mail.system_mail(account, jackpot.MAIL_TITLE, jackpot.MAIL_TEXT, kind, sn, duration)

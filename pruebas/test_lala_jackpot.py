@@ -199,6 +199,16 @@ class CombinarTests(unittest.TestCase):
         self.assertEqual(detail["catalysts"], jackpot.CATALIZADOR_MAX)
         self.assertEqual(self.quedan(CATALYST_UID), 12 - jackpot.CATALIZADOR_MAX)
 
+    def test_el_cliente_recibe_la_cantidad_que_queda(self):
+        # 105 de un uid que ya tiene: le cambia la cantidad (0x00467b1f). Lo que se acaba va con su 128.
+        packets, _ = self.combinar(lalas=12)
+        compras = [body for identifier, body in packets if identifier == shop.SC_ITEM_BUY]
+        self.assertEqual([(struct.unpack_from("<I", b, 2)[0], struct.unpack_from("<I", b, 39)[0]) for b in compras],
+                         [(CATALYST_UID, 12 - jackpot.CATALIZADOR_MAX)])
+        borrados = [struct.unpack_from("<I", body, 3)[0] for identifier, body in packets
+                    if identifier == shop.SC_ITEM_DELETE and len(body) == 7]
+        self.assertEqual(borrados, [MATERIAL_A, MATERIAL_B, JACKPOT_UID])
+
     def test_sin_lala_magica_tambien_se_puede_combinar(self):
         _, detail = self.combinar(lalas=0)
         self.assertEqual((detail["result"], detail["catalysts"]), ("combinado", 0))
@@ -285,7 +295,7 @@ class CombinarTests(unittest.TestCase):
     def test_los_premios_llegan_por_correo(self):
         packets, detail = self.combinar()
         correos = [p for p in packets if p[0] not in (shop.SC_ANS_COMBINATION, shop.SC_ITEM_DELETE,
-                                                      shop.SC_SEND_INVENTORY_EVENT)]
+                                                      shop.SC_ITEM_BUY)]
         self.assertEqual(len(correos), jackpot.PREMIOS)
 
 
