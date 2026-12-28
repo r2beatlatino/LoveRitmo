@@ -281,12 +281,12 @@ class ScoreRaiseTests(SessionCase):
         self.assertEqual(raised[2], plain[2])
         self.assertEqual([score * 2 for score in raised[:2]], [score * 3 for score in plain[:2]])
 
-    def test_bomb_takes_the_same_part(self):
+    def test_bomb_explosion_keeps_score(self):
         session = self.session(4, 2, score_config=UP)
-        note = lambda value, judge: struct.pack("<IHhhBf", value, 0, 1, 1, judge, 1.0)
+        note = lambda value, judge: struct.pack("<IHHHBf", value, 0, 1, 1, judge, 1.0)
         session.handle(153, note(10000, 255), slot=0)   # reparte la bomba al puesto 0
-        session.handle(153, note(0, 1), slot=0)         # le explota
-        self.assertEqual((session.scores[0], session.base_score(0)), (12000, 8000))
+        session.handle(153, note(0, 1), slot=0)         # le explota sin restar puntos
+        self.assertEqual((session.scores[0], session.base_score(0)), (15000, 10000))
 
     def test_rematch_and_departure_start_clean(self):
         session = self.session(1, 2, score_config=UP)

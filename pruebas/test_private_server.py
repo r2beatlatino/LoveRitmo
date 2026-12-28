@@ -2095,10 +2095,10 @@ class RoomTests(LobbyTests):
         packets = [await bob.receive(), await bob.receive()]
         self.assertEqual(packets[1], (151, bytes((1, 0, 0)) + bytes(4)))
         await drain(alice)
-        # Roberto falla con la bomba: explota y pierde el 20 %.
+        # Roberto falla con la bomba: explota sin restar puntuacion y luego vuelve a salir.
         await bob.send(153, note(500, 2))
         self.assertEqual([i for i, _ in await drain(alice)], [154])
-        self.assertEqual(self.server.rooms.get(1).session.scores[1], 400)
+        self.assertEqual(self.server.rooms.get(1).session.scores[1], 500)
         # Tras la explosion los dos piden la siguiente (149): sale una sola vez, para Alicia.
         await drain(bob)
         await bob.send(149, b"")
