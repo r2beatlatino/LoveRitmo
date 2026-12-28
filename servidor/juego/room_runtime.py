@@ -36,7 +36,6 @@ WOW_SAME_NOTE_S = 0.4    # dos juicios a menos de esto son de la misma nota (reg
 TITLE_COUNT = 189        # Titulo arriba (14): ids de titletable
 BOMB_PASS_S = 8.0        # Revientate bomba (4): sin nota del portador en este tiempo la bomba pasa
 BOMB_RESPAWN_S = 2.0     # tras explotar, la bomba vuelve a salir pasado este tiempo
-BOMB_PENALTY = 0.2       # la explosion quita el 20 % de la puntuacion
 SURVIVAL_WAIT_S = 1.0    # Sobrevivencia (8): espera a los de pie que faltan por mandar la secuencia
 # Ultimo byte de cada registro del 180 (8, 0x008b83a7) y del 187 sub 3 (22, 0x008d2fd5): con 1 el cliente escribe
 # "생존" (sigue vivo) y dibuja el juicio; con 2, "탈락" (eliminado), lo tumba y dibuja el juicio de esa nota. Con
@@ -532,12 +531,6 @@ class RoomSession:
         table[slot] = min(scoring.U32, table[slot] + gained)
         self.score_boost[slot] = table[slot] - base
         return table[slot]
-
-    def cut_score(self, slot, fraction):
-        """Quita una parte de los puntos (la bomba del 4), del total que se enseña y de los de los premios."""
-        base = int(self.base_score(slot) * (1 - fraction))
-        self.scores[slot] = int(self.scores[slot] * (1 - fraction))
-        self.score_boost[slot] = self.scores[slot] - base
 
     def read_note(self, identifier, body, slot):
         """Juicio y locura del paquete, para los bonos opcionales de scoring.py. La locura esta activa desde que el
@@ -2158,7 +2151,7 @@ class RoomSession:
 
     def bomb_step(self, slot, judge):
         """Quien lleva la bomba. Con un WOW la pasa al siguiente; con otro juicio el cliente ya la ve
-        explotar con el 154 y aqui se le quita el BOMB_PENALTY de la puntuacion (reglas propias)."""
+        explotar con el 154, sin restar puntos al portador."""
         state = self.mode_state
         if self.mode != 4 or not self.humans:
             return []
@@ -2171,7 +2164,6 @@ class RoomSession:
         if slot == carrier and judge != 255:
             if judge == 4:
                 return self.bomb_give(self.next_human(carrier), carrier)
-            self.cut_score(slot, BOMB_PENALTY)
             state["exploded"] = now
             return []
         if now - state["since"] >= BOMB_PASS_S:
