@@ -128,8 +128,8 @@ ya es de Beat, así que el número es exactamente el de antes (`floor(10p / 800)
 ## Lo que no cubre todavía
 - No se venden y no hay nada que convertir: cupones (`CDiscountItemData`, tipo 15) y agua del árbol
   (`CLoveWaterItemData`, GMoney y `SoldOut`; el minijuego del árbol cuesta 2 corazones o 10 000 Beat, fijo en el exe).
-- Ampliar la lista de amigos (general 73) y las emociones ya se compran en Beat por el C3; usar la ampliación
-  (+10 amigos) y los paquetes de emociones están pendientes en el servidor, aparte de esto.
+- Las emociones ya se compran en Beat por el C3; los paquetes de emociones están pendientes en el servidor, aparte de
+  esto. La ampliación de la lista de amigos (general 73) sí funciona: 2900 Beat, +10 por uso, 5 veces.
 - Regalar objetos del jardín (527 de tipo 0x11) todavía no se acepta en el servidor.
 - Los cupones de «solo Cash» ya no sirven para estos objetos; los de «solo Beat» sí, sobre el precio ×10 o ×20.
 - El contador de Cash en pantalla sigue visible (en 0).

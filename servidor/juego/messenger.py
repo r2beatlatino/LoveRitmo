@@ -31,14 +31,17 @@ HANDLED = {CS_REQ_MSNON, CS_GROUPADD, CS_GROUPSUB, CS_GROUPRENEW, CS_GROUPMOVE, 
 GROUP_BLOCKED, GROUP_SENT, GROUP_RECEIVED, GROUP_FRIENDS = 0, 1, 2, 3
 SYSTEM_GROUPS = ((GROUP_BLOCKED, b"Bloqueados"), (GROUP_SENT, b"Enviadas"), (GROUP_RECEIVED, b"Solicitudes"), (GROUP_FRIENDS, b"Amigos"))
 MAX_CUSTOM_GROUPS = 18          # 0x00441ab9: (grupos - 3) < 20, con 4 de sistema
+# Tope de la lista (solicitudes incluidas). El juego solo lo muestra («maximo hasta %d», 0x0043ee4b): el que manda es el 502.
+# «Aumento de amigos» (general 73) suma 10 por uso y vale 5 veces, como dicen su descripcion y el aviso
+# MSN_MAX_FRIEND_EXPANSION_FAIL del cliente («solo es posible usarlo 5 veces (50 personas)»): de 100 a 150.
 MAX_FRIENDS = 100
+FRIEND_EXPANSION_SN, FRIENDS_PER_EXPANSION, MAX_EXPANSIONS = 73, 10, 5
 # El juego corta la conexion si un paquete pasa del largo de su tabla (PE_BADSIZE, 0x006aefca). Los largos estan en
 # packet_contracts.json: 505 = 921 = 1 + 20 x 46 y 565 = 1255, donde caben 50 x 25. No son topes de la lista:
 # el receptor del 505 (0x0044b542) agrega cada fila sin vaciar nada, asi que una lista larga va en varios 505.
 LIST_RECORDS_PER_PACKET = 20
-# El del 565 (0x005e0164) se da de baja con el primero que llega: un segundo 565 se perderia. Se mandan los 50
-# primeros (el juego la pide una vez, al entrar): al desbloquear a uno, el siguiente sale en la proxima entrada. Los
-# que no se ven siguen bloqueados igual, porque eso lo decide el servidor.
+# El del 565 (0x005e0164) se da de baja con el primero que llega: un segundo 565 se perderia. Por eso 50 si es el tope
+# de bloqueados: al llegar se contesta BLOCK_FULL. Si alguien ya tenia mas, se le mandan los 50 primeros.
 BLOCKED_RECORDS_MAX = 50
 NAME = 20
 # +0x21 del usuario: el icono de la lista. En 0x00452241 el cliente registra male.png con indice 0 y
@@ -51,7 +54,8 @@ ICON_MALE, ICON_FEMALE = 0, 1
 # 518 SC_MSN_REQCONNECT
 REQ_OK, REQ_NO_USER, REQ_OVER_LIMIT, REQ_ALREADY, REQ_SELF = 1, 2, 3, 4, 5
 # 567 SC_MSN_BLOCKED_ADD
-BLOCK_OK, BLOCK_NO_USER, BLOCK_SELF, BLOCK_ALREADY, BLOCK_FRIEND = 1, 2, 3, 4, 5
+# BLOCK_FULL sale como MSN_OVERUSER, «Hay demasiados usuarios registrados» (0x0044ee70).
+BLOCK_OK, BLOCK_NO_USER, BLOCK_SELF, BLOCK_ALREADY, BLOCK_FRIEND, BLOCK_FULL = 1, 2, 3, 4, 5, 6
 
 PROFILE_SIZE = 131              # 555: char[100] descripcion, char[19] cumpleaños, 3 x u32 diario
 
@@ -62,6 +66,21 @@ def name_field(name):
 
 def read_name(body, offset=0):
     return body[offset:offset + NAME].split(b"\0", 1)[0]
+
+
+def expansions(connection, account):
+    """Veces que account uso «Aumento de amigos»."""
+    connection.execute("CREATE TABLE IF NOT EXISTS msn_expansions (account INTEGER PRIMARY KEY, uses INTEGER NOT NULL)")
+    row = connection.execute("SELECT uses FROM msn_expansions WHERE account = ?", (account,)).fetchone()
+    return row[0] if row else 0
+
+
+def expand(connection, account):
+    """Suma un uso. Va dentro de la transaccion de quien gasta el objeto; False si ya llego al maximo."""
+    if expansions(connection, account) >= MAX_EXPANSIONS:
+        return False
+    connection.execute("INSERT INTO msn_expansions VALUES (?, 1) ON CONFLICT(account) DO UPDATE SET uses = uses + 1", (account,))
+    return True
 
 
 class MessengerStore:
@@ -99,6 +118,9 @@ class MessengerStore:
     def count(self, owner):
         return self.connection.execute("SELECT COUNT(*) FROM msn_relations WHERE owner = ?", (owner,)).fetchone()[0]
 
+    def friend_limit(self, owner):
+        return MAX_FRIENDS + FRIENDS_PER_EXPANSION * min(expansions(self.connection, owner), MAX_EXPANSIONS)
+
     def relations(self, owner):
         """[(otro, grupo)] de la lista de owner (solicitudes incluidas, bloqueados no)."""
         return self.connection.execute("SELECT other, grp FROM msn_relations WHERE owner = ? ORDER BY rowid", (owner,)).fetchall()
@@ -121,7 +143,7 @@ class MessengerStore:
             return REQ_NO_USER, None   # no se revela el bloqueo
         if self.relation(owner, target) is not None or self.relation(target, owner) is not None or self.is_blocked(owner, target):
             return REQ_ALREADY, target
-        if self.count(owner) >= MAX_FRIENDS or self.count(target) >= MAX_FRIENDS:
+        if self.count(owner) >= self.friend_limit(owner) or self.count(target) >= self.friend_limit(target):
             return REQ_OVER_LIMIT, target
         with self.connection:
             self.connection.execute("INSERT INTO msn_relations VALUES (?, ?, ?)", (owner, target, GROUP_SENT))
@@ -201,6 +223,8 @@ class MessengerStore:
             return BLOCK_ALREADY, target
         if (self.relation(owner, target) or 0) >= GROUP_FRIENDS:
             return BLOCK_FRIEND, target   # el cliente borra al amigo (516) antes de bloquearlo
+        if len(self.blocked(owner)) >= BLOCKED_RECORDS_MAX:
+            return BLOCK_FULL, target
         with self.connection:
             self.connection.execute("DELETE FROM msn_relations WHERE (owner = ? AND other = ?) OR (owner = ? AND other = ?)",
                                     (owner, target, target, owner))
