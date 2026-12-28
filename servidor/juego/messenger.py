@@ -32,7 +32,14 @@ GROUP_BLOCKED, GROUP_SENT, GROUP_RECEIVED, GROUP_FRIENDS = 0, 1, 2, 3
 SYSTEM_GROUPS = ((GROUP_BLOCKED, b"Bloqueados"), (GROUP_SENT, b"Enviadas"), (GROUP_RECEIVED, b"Solicitudes"), (GROUP_FRIENDS, b"Amigos"))
 MAX_CUSTOM_GROUPS = 18          # 0x00441ab9: (grupos - 3) < 20, con 4 de sistema
 MAX_FRIENDS = 100
-LIST_RECORDS_PER_PACKET = 170   # 46 bytes por registro en un bufer de 0x2000
+# El juego corta la conexion si un paquete pasa del largo de su tabla (PE_BADSIZE, 0x006aefca). Los largos estan en
+# packet_contracts.json: 505 = 921 = 1 + 20 x 46 y 565 = 1255, donde caben 50 x 25. No son topes de la lista:
+# el receptor del 505 (0x0044b542) agrega cada fila sin vaciar nada, asi que una lista larga va en varios 505.
+LIST_RECORDS_PER_PACKET = 20
+# El del 565 (0x005e0164) se da de baja con el primero que llega: un segundo 565 se perderia. Se mandan los 50
+# primeros (el juego la pide una vez, al entrar): al desbloquear a uno, el siguiente sale en la proxima entrada. Los
+# que no se ven siguen bloqueados igual, porque eso lo decide el servidor.
+BLOCKED_RECORDS_MAX = 50
 NAME = 20
 # +0x21 del usuario: el icono de la lista. En 0x00452241 el cliente registra male.png con indice 0 y
 # female.png con indice 1 dentro del mismo grupo (0x19), asi que aqui 0 es chico y 1 es chica. Ojo: no
@@ -244,6 +251,8 @@ def encode_user_lists(users):
 
 
 def encode_blocked_list(users):
+    """users: [(cuenta, nombre, icono)] -> un solo 565, con BLOCKED_RECORDS_MAX filas como mucho."""
+    users = users[:BLOCKED_RECORDS_MAX]
     return bytes((len(users),)) + b"".join(struct.pack("<I", a) + name_field(n) + bytes((i,)) for a, n, i in users)
 
 
