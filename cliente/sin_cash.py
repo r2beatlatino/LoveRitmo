@@ -14,8 +14,10 @@ servidor solo no alcanza. El parche cambia los datos en el momento en que el cli
       0x854bf1): fila +0x00 SN, +0x1a tipo (u32), +0x22 precios; los precios se copian al objeto despues del sitio.
 
 En cada sitio, si el tipo de la fila es Cash (2): pasa a GMoney (1) y los cuatro precios se multiplican por 10, o por
-20 si el objeto da bonos (con tope en 0x7fffffff; 0 y negativos quedan igual). Se cambia la fila misma, asi que es
-idempotente: si el objeto se vuelve a construir, la fila ya dice GMoney. Despues sigue la copia original del tipo.
+20 si el objeto da bonos (con tope en 0x7fffffff; 0 y negativos quedan igual). Si una fila de ropa, accesorios,
+conjuntos o generales trae la rebaja del 80 % de fabrica (precios al 20 % de iFixedPrice: iPrice[0] * 5 == iFixedPrice),
+la deshace multiplicando primero por 5. Se cambia la fila misma, asi que es idempotente: si el objeto se vuelve a
+construir, la fila ya dice GMoney. Despues sigue la copia original del tipo.
 
 Ademas, la condicion Discount / Discount2 de esas filas pasa a Default (New en los generales): la tienda ya no dibuja
 la banda DESCUENTO ni el "iFixedPrice -> precio" (el de antes quedaria en Cash), solo el precio en Beat. La condicion
@@ -161,13 +163,23 @@ def codigo(direccion=HUECO[0]):
     """El bloque del hueco: la multiplicacion de cuatro precios, la busqueda en las listas de bonos, las rutinas de fila
     de ropa, accesorios, conjuntos y generales, la rutina comun de pareja, Fam y jardin, y las dos listas."""
     code = _Codigo(direccion)
-    # por10 / por20: ecx -> cuatro u32, multiplicados por 10 o 20; si se pasa de 32 bits, 0x7fffffff. Conserva todo.
-    code.label('por20')
-    code.emit('53 6a'); code.emit(bytes([CON_BONO])); code.emit('5b'); code.corto('eb', 'comun')   # push ebx; ebx = 20
-    code.label('por10')
-    code.emit('53 6a'); code.emit(bytes([CASH_A_BEAT])); code.emit('5b')                          # push ebx; ebx = 10
+    # por20_t / por10_t / por_eax_t: tablas con iFixedPrice en [ecx+0x10] (ropa, accesorios, conjuntos y generales).
+    # Si [ecx] > 0 y [ecx]*5 == [ecx+0x10] (rebaja del 80 % de fabrica), deshace el descuento (x5) antes de x10/x20.
+    # por_eax: pareja, Fam y jardin (no tienen Discount ni iFixedPrice fiable en [ecx+0x10]). Conserva todo.
+    code.label('por20_t')
+    code.emit('6a'); code.emit(bytes([CON_BONO])); code.emit('58'); code.corto('eb', 'por_eax_t')
+    code.label('por10_t')
+    code.emit('6a'); code.emit(bytes([CASH_A_BEAT])); code.emit('58')
+    code.label('por_eax_t')
+    code.emit('53 50 89c3')                                # push ebx; push eax; mov ebx, eax
+    code.emit('8b01 85c0'); code.corto('7e', 'comun')      # mov eax, [ecx]; test eax, eax; jle
+    code.emit('6bc005'); code.corto('70', 'comun')         # imul eax, eax, 5; jo
+    code.emit('3b4110'); code.corto('75', 'comun')         # cmp eax, [ecx+0x10]; jne
+    code.emit('6bdb05'); code.corto('eb', 'comun')         # imul ebx, ebx, 5; jmp short comun
+    code.label('por_eax')
+    code.emit('53 50 89c3')                                # push ebx; push eax; mov ebx, eax
     code.label('comun')
-    code.emit('50 56 31f6')                                # push eax; push esi; xor esi, esi
+    code.emit('56 31f6')                                   # push esi; xor esi, esi
     code.label('lazo')
     code.emit('8b04b1 85c0'); code.corto('7e', 'guarda')   # mov eax, [ecx+esi*4]; test eax, eax; jle guarda
     code.emit('0fafc3'); code.corto('71', 'guarda')        # imul eax, ebx; jno guarda
@@ -175,7 +187,7 @@ def codigo(direccion=HUECO[0]):
     code.label('guarda')
     code.emit('8904b1 46 83fe04'); code.corto('72', 'lazo')   # mov [ecx+esi*4], eax; inc esi; cmp esi, 4; jb
     code.emit('5e 58 5b c3')                               # pop esi; pop eax; pop ebx; ret
-    # elegir: eax = SN, edx = lista de u16 terminada en 0, ecx = precios. x20 si el SN esta, x10 si no. Conserva todo.
+    # elegir: eax = SN, edx = lista de u16 terminada en 0. Devuelve eax = CON_BONO o CASH_A_BEAT. Conserva todo lo demas.
     code.label('elegir')
     code.emit('56 52 89d6')                                # push esi; push edx; mov esi, edx
     code.label('sn_lazo')
@@ -183,9 +195,9 @@ def codigo(direccion=HUECO[0]):
     code.emit('39d0'); code.corto('74', 'sn_si')           # cmp eax, edx; je
     code.emit('83c602'); code.corto('eb', 'sn_lazo')       # add esi, 2
     code.label('sn_si')
-    code.emit('5a 5e'); code.jump('e9', 'por20')
+    code.emit('5a 5e 6a'); code.emit(bytes([CON_BONO])); code.emit('58 c3')
     code.label('sn_no')
-    code.emit('5a 5e'); code.jump('e9', 'por10')
+    code.emit('5a 5e 6a'); code.emit(bytes([CASH_A_BEAT])); code.emit('58 c3')
     # Accesorios: tipo u8 en fila+0x1b, precios en fila+0x20 (fila = edi, objeto = esi); x20 si algun bono de
     # fila+0x54..+0x68 no es 0. Despues sigue como la ropa.
     code.label('fila_acc')
@@ -193,15 +205,15 @@ def codigo(direccion=HUECO[0]):
     code.emit('c6471b01 51 8d4f20')
     code.emit('50 8b4754 0b4758 0b475c 0b4760 0b4764 0b4768 58')   # push eax; mov/or de los seis bonos; pop eax
     code.corto('74', 'acc_diez')
-    code.jump('e8', 'por20'); code.corto('eb', 'acc_fin')
+    code.jump('e8', 'por20_t'); code.corto('eb', 'acc_fin')
     code.label('acc_diez')
-    code.jump('e8', 'por10')
+    code.jump('e8', 'por10_t')
     code.label('acc_fin')
     code.emit('59'); code.corto('eb', 'ropa_descuento')
     # Ropa: tipo u8 en fila+0x1b, precios en fila+0x20. Sin columnas de bono.
     code.label('fila_1b')
     code.emit('807f1b02'); code.corto('75', 'copia_ropa')
-    code.emit('c6471b01 51 8d4f20'); code.jump('e8', 'por10'); code.emit('59')
+    code.emit('c6471b01 51 8d4f20'); code.jump('e8', 'por10_t'); code.emit('59')
     code.label('ropa_descuento')
     sin_descuento(code, 'ropa', '807f1a', 'c6471a01', 'c74618 01000000')
     code.label('copia_ropa')
@@ -209,7 +221,7 @@ def codigo(direccion=HUECO[0]):
     # Conjuntos: tipo u8 en fila+0x1c, precios en fila+0x21. Sin columnas de bono.
     code.label('fila_1c')
     code.emit('807f1c02'); code.corto('75', 'copia_1c')
-    code.emit('c6471c01 51 8d4f21'); code.jump('e8', 'por10'); code.emit('59')
+    code.emit('c6471c01 51 8d4f21'); code.jump('e8', 'por10_t'); code.emit('59')
     sin_descuento(code, 'set', '807f1b', 'c6471b01', 'c74618 01000000')
     code.label('copia_1c')
     code.emit('0fb6471c89461c c3')
@@ -218,7 +230,7 @@ def codigo(direccion=HUECO[0]):
     code.emit('837f1b02'); code.corto('75', 'copia_general')
     code.emit('c7471b01000000 51 8d4f23')
     code.emit('50 52 8b07 ba'); code.jump_lista_gen = len(code.data); code.emit(bytes(4))   # mov eax, [edi]; mov edx, lista
-    code.jump('e8', 'elegir'); code.emit('5a 58 59')
+    code.jump('e8', 'elegir'); code.jump('e8', 'por_eax_t'); code.emit('5a 58 59')
     sin_descuento(code, 'gen', '837f17', 'c74717 02000000', 'c7839a000000 02000000')   # New: ver arriba
     code.label('copia_general')
     code.emit('8b471b89839e000000 c3')
@@ -229,7 +241,7 @@ def codigo(direccion=HUECO[0]):
     code.emit('51 50 52 8b4c2414')                         # push ecx; push eax; push edx; mov ecx, [esp+0x14]
     code.emit('83791a02'); code.corto('75', 'fila_fin')    # cmp dword [ecx+0x1a], 2
     code.emit('c7411a01000000 8b01 8b542410 83c122')       # tipo = 1; eax = SN; edx = lista; ecx = precios
-    code.jump('e8', 'elegir')
+    code.jump('e8', 'elegir'); code.jump('e8', 'por_eax')
     code.label('fila_fin')
     code.emit('5a 58 59 c20800')
     for nombre, fila, original in (('pareja', '50', '8b481a898f8d000000'),   # fila = eax, objeto = edi

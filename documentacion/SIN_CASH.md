@@ -50,11 +50,11 @@ originales.
 | C8 altavoz | `0x41b4b5` y `0x41dcfe` (`mov reg, [eax+0x9d]` → `+0x95`); `0x41f020` | el pago «Cash» y la compra rápida revisan el Beat; la compra rápida ya no fuerza Cash (opción 0 y salta a `0x41f031`) |
 | C9 corazones | ranura 0x44 de la vtable de `CGeneralItemData` (`0xb6b410` → `0x7fbcdd`) | el precio en corazones vuelve al del juego original: ÷800 si el objeto ya es de Beat (8800 / 800 = 11) |
 
-En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 626 de 672 bytes, con las listas de SN
+En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 660 de 672 bytes, con las listas de SN
 al final; los saltos internos son cortos para que entre; el relleno de `.text` ya lo usan `CLIENT_FIXES` y el botón «Abrir todo»). En memoria el lanzador le da
 ejecución, como a los huecos de teclas y pantalla libre; en una copia en el disco, `.rsrc` se marca ejecutable. Si la fila dice Cash, la pasa a GMoney y multiplica los cuatro precios (día, semana, mes,
 permanente) por 10, o por 20 si da bonos (accesorio con algún bono, o general de la lista), con tope en `0x7fffffff`
-(si la multiplicación se pasa de 32 bits); 0 y negativos quedan igual. Después hace la copia original del tipo. Como cambia la fila misma, es
+(si la multiplicación se pasa de 32 bits); 0 y negativos quedan igual. En ropa, accesorios, conjuntos y generales, si la fila trae la rebaja del 80 % de fábrica (`iPrice[0] > 0` e `iPrice[0] * 5 == iFixedPrice`), deshace primero la rebaja (×5, dejando ×50 o ×100 en total) porque la tienda dejó de aplicar ese descuento. Después hace la copia original del tipo. Como cambia la fila misma, es
 idempotente: si el objeto se vuelve a construir, la fila ya dice GMoney y no se multiplica otra vez.
 
 En C5–C7 (pareja, Fam y jardín) las tres clases leen la fila igual: tipo u32 en +0x1a y los cuatro precios en +0x22,
