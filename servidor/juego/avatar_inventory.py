@@ -532,7 +532,13 @@ def character_info(store, requested_name, account=1):
     packet[52] = gender  # primer argumento de 0x407a1e (genero); con 0 a una chica le falta la cara
     struct.pack_into("<7I", packet, 338, form, head, face, top, bottom, shoes, whole)
     packet[366] = len(accessories)
+    base = 367 + extra_bytes
     if accessories:
         struct.pack_into(f"<{len(accessories)}I", packet, 367, *accessories)
+    # Diario (0x5e13aa..0x5e1460 / CUIContent_CharacterInfo 0x63353f..0x6338e0):
+    # base+12..base+36 llevan victorias, derrotas, empates, total combos, total wows, ace (6 u32) y space % (u8).
+    from servidor.juego.match_results import MatchResults
+    wins, losses, draws, all_combos, all_wows, aces, space_rate = MatchResults.stats(store.connection, account)
+    struct.pack_into("<6IB", packet, base + 12, wins, losses, draws, all_combos, all_wows, aces, space_rate)
     packet[412 + extra_bytes] = 1  # appearance visible (model+0x95)
     return bytes(packet)

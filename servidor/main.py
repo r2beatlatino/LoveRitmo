@@ -1758,7 +1758,10 @@ class LabServer:
                         room.note_activity(seat.slot)
                         await room.deliver(room.members(), [(couple.SC_BROADCAST_COUPLEJUDGEMENT, reply)])
                 elif identifier == CS_REQ_ALLWOWCOMBO and logged_in and len(body) == 2 and body[0] in ALLWOW_GRADES:
-                    event("song_grade", account_id=account, grade=ALLWOW_GRADES[body[0]], spacebar=body[1], in_room=in_room)
+                    grade = ALLWOW_GRADES[body[0]]
+                    if room is not None:
+                        room.session.record_song_grade(account, grade, body[1])
+                    event("song_grade", account_id=account, grade=grade, spacebar=body[1], in_room=in_room)
                 elif identifier == CS_REQ_VEHICLES and room is not None and logged_in and len(body) == 9 and body[0] in (1, 2):
                     # Montar juntos o ir de la mano (menu de un jugador en la sala): sub 1 enlaza A con B y
                     # sub 2 los suelta. El receptor del 2012 (0x0054322e) busca a los dos por cuenta y se

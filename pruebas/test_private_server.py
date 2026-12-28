@@ -6667,5 +6667,245 @@ class RealTablesBoxTests(ServerTestCase):
         alice2.close()
 
 
+class CharacterStatsUnitTests(unittest.TestCase):
+    def setUp(self):
+        from servidor.juego.characters import CharacterStore
+        from servidor.juego.match_results import MatchResults
+        from servidor.juego.messenger import MessengerStore
+
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        bots_patch = mock.patch("servidor.juego.bots.validate_settings", lambda value: {"count": 0, "profiles": []})
+        bots_patch.start()
+        self.addCleanup(bots_patch.stop)
+        self.songs_path = Path(self.directory.name) / "songs.json"
+        self.songs_path.write_text(json.dumps([{"ID": 100, "BPM": 120, "Second": 90, "StartDelayTime": 0}]), encoding="utf-8")
+        self.store = CharacterStore(":memory:")
+        self.addCleanup(self.store.close)
+        self.results = MatchResults(self.store.connection)
+        self.messenger = MessengerStore(self.store.connection)
+        self.store.create(struct.pack("<20s5I", b"Alicia", 1, 2, 3, 4, 5), account=1)
+        self.store.create(struct.pack("<20s5I", b"Roberto", 1, 2, 3, 4, 5), account=2)
+
+    def _session(self, mode=1, humans=None, bot_scores=None, teams=None):
+        session = room_runtime.RoomSession(
+            FakeCatalog(), mode, character_name=b"Alicia", level=1, results=self.results,
+            account=1, bot_count=0, bot_profiles=[], songs_path=self.songs_path,
+        )
+        session.song_id = 100
+        if humans is not None:
+            session.humans = {
+                slot: {"account": acc, "name": name, "level": 1, "experience": 100}
+                for slot, (acc, name, score) in humans.items()
+            }
+            session.scores = {slot: score for slot, (_, _, score) in humans.items()}
+        else:
+            session.scores = {slot: 0 for slot in session.humans}
+        session.judgement_counts = {slot: "" for slot in session.humans}
+        session.bot_scores = dict(bot_scores or {})
+        session.bot_count = len(session.bot_scores)
+        session.teams = dict(teams or {})
+        session.started = True
+        return session
+
+    def test_outcomes_min_duration_grades_and_charinfo_packing(self):
+        from servidor.juego import avatar_inventory
+
+        now_ref = [100.0]
+        clock_patch = mock.patch("servidor.juego.room_runtime.time.monotonic", lambda: now_ref[0])
+        clock_patch.start()
+        self.addCleanup(clock_patch.stop)
+
+        # Al iniciar sin partidas, todas las estadisticas del diario son 0.
+        self.assertEqual(self.results.stats(self.store.connection, 1), (0, 0, 0, 0, 0, 0, 0))
+
+        # 1 jugador solo sin bots: no fabrica victorias ni derrotas PvP ni Ace.
+        solo = self._session(mode=1, humans={0: (1, b"Alicia", 5000)})
+        solo.started_at = 100.0
+        now_ref[0] = 140.0
+        solo.finish()
+        self.assertEqual(self.results.stats(self.store.connection, 1), (0, 0, 0, 0, 0, 0, 0))
+
+        # Partida demasiado corta (< MIN_REWARD_S): ni resultado ni calificacion 225 se guardan.
+        short = self._session(mode=1, humans={0: (1, b"Alicia", 5000), 1: (2, b"Roberto", 3000)})
+        short.started_at = 100.0
+        now_ref[0] = 110.0
+        self.assertFalse(short.record_song_grade(1, "all_combo", 95))
+        short.finish()
+        self.assertEqual(self.results.stats(self.store.connection, 1), (0, 0, 0, 0, 0, 0, 0))
+
+        # Victoria contra un bot + calificacion All Combo y Space 80%; segunda 225 en la misma partida se ignora.
+        vs_bot = self._session(
+            mode=1,
+            humans={0: (1, b"Alicia", 9000)},
+            bot_scores={1: 4500},
+        )
+        vs_bot.started_at = 100.0
+        now_ref[0] = 135.0
+        self.assertTrue(vs_bot.record_song_grade(1, "all_combo", 80))
+        self.assertFalse(vs_bot.record_song_grade(1, "all_wow", 10))
+        vs_bot.finish()
+        self.assertEqual(self.results.stats(self.store.connection, 1), (1, 0, 0, 1, 0, 1, 80))
+
+        # Empate entre dos jugadores: ambos suman draw, nadie suma Ace, y All Wow + Space 60% -> promedio 70%.
+        # Tambien prueba 225 recibido justo despues de finish() (reward_accounts ya poblado) y "none".
+        draw_s = self._session(mode=1, humans={0: (1, b"Alicia", 5000), 1: (2, b"Roberto", 5000)})
+        draw_s.started_at = 200.0
+        now_ref[0] = 240.0
+        draw_s.finish()
+        self.assertTrue(draw_s.record_song_grade(1, "all_wow", 60))
+        self.assertFalse(draw_s.record_song_grade(1, "all_wow", 0))
+        self.assertTrue(draw_s.record_song_grade(2, "none", 40))
+        self.assertEqual(self.results.stats(self.store.connection, 1), (1, 0, 1, 2, 1, 1, 70))
+        self.assertEqual(self.results.stats(self.store.connection, 2), (0, 0, 1, 0, 0, 0, 40))
+
+        # Modo equipo (22), modo 16 (por victorias de baile), pareja (3), monstruo (30) y torneo (27).
+        team_s = self._session(
+            mode=22,
+            humans={0: (1, b"Alicia", 3000), 1: (2, b"Roberto", 7000)},
+            bot_scores={2: 6000},
+            teams={0: 1, 1: 2, 2: 1},
+        )
+        self.assertEqual(team_s.match_outcomes(), ({0: "win", 1: "loss"}, {1}))
+
+        db_s = self._session(
+            mode=16,
+            humans={0: (1, b"Alicia", 4000), 1: (2, b"Roberto", 8000)},
+            teams={0: 1, 1: 2},
+        )
+        db_s.mode_state = {"wins": {1: 2, 2: 1}}
+        self.assertEqual(db_s.match_outcomes(), ({0: "win", 1: "loss"}, {1}))
+
+        pair_s = self._session(
+            mode=3,
+            humans={0: (1, b"Alicia", 5000), 1: (2, b"Roberto", 2000)},
+            bot_scores={2: 4000, 3: 3000},
+            teams={0: 1, 1: 2, 2: 1, 3: 2},
+        )
+        self.assertEqual(pair_s.match_outcomes(), ({0: "win", 1: "loss"}, {0}))
+
+        mon_win = self._session(mode=30, humans={0: (1, b"Alicia", 4000), 1: (2, b"Roberto", 6000)})
+        mon_win.mode_state = {"hp": 0}
+        self.assertEqual(mon_win.match_outcomes(), ({0: "win", 1: "win"}, {1}))
+        mon_loss = self._session(mode=30, humans={0: (1, b"Alicia", 4000)})
+        mon_loss.mode_state = {"hp": 120}
+        self.assertEqual(mon_loss.match_outcomes(), ({0: "loss"}, set()))
+
+        tourn_s = self._session(mode=27, humans={0: (1, b"Alicia", 4000), 1: (2, b"Roberto", 5000)})
+        tourn_s.mode_state = {"left": 0, "npc": 7500}
+        self.assertEqual(tourn_s.match_outcomes(), ({0: "win", 1: "win"}, {1}))
+
+        # 554 SC_MSN_CHARINFO empaqueta <6IB tras fondo/piel/pose y apply_profile preserva ambos junto a visible=1.
+        from servidor.juego import messenger
+        self.messenger.save_profile(1, struct.pack("<100s19s3I", b"Bio", b"2000-01-01", 11, 22, 33), owns=lambda _: True)
+        pkt = messenger.apply_profile(avatar_inventory.character_info(self.store, b"Alicia", account=1), self.messenger.profile(1))
+        self.assertEqual(len(pkt), 413)
+        self.assertEqual(struct.unpack_from("<3I", pkt, 367), (11, 22, 33))
+        self.assertEqual(struct.unpack_from("<6IB", pkt, 379), (1, 0, 1, 2, 1, 1, 70))
+        self.assertEqual(pkt[-1], 1)
+
+
+class CharacterStatsEndToEndTests(ServerTestCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        songs = Path(self.directory.name) / "songs.json"
+        songs.write_text(json.dumps([{"ID": 100, "BPM": 120, "Second": 90, "StartDelayTime": 0}]), encoding="utf-8")
+        self.server.songs_path = songs
+        self.server.music_catalog = FakeCatalog()
+        self.server.room_stage = "full"
+        self.server.modes = {**self.server.modes, TEST_JOIN: 1}
+        patches = [
+            mock.patch("servidor.juego.bots.validate_settings", lambda value: {"count": 0, "profiles": []}),
+            mock.patch.object(rooms, "CS_JOIN_ROOM", TEST_JOIN),
+            mock.patch.object(rooms, "FINISH_GRACE_S", 0.5),
+            mock.patch.object(rooms, "MIN_REWARD_S", 0),
+            mock.patch("servidor.juego.rewards.MIN_REWARD_S", 0),
+        ]
+        real_handle = rooms.Room.handle
+
+        async def handle(room, seat, identifier, body):
+            if identifier != 42 or room.session.started:
+                return await real_handle(room, seat, identifier, body)
+            for other in room.members():
+                other.away = rooms.PRESENT
+                other.ready = other.group == 0 and not room.is_master(other)
+            room.session.song_drawn = True
+            return await real_handle(room, seat, identifier, body)
+
+        patches.append(mock.patch.object(rooms.Room, "handle", handle))
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    async def test_match_finish_and_225_persist_into_554_charinfo(self):
+        events = []
+        self.server.event = lambda *args, **kwargs: events.append((args[0], kwargs))
+
+        async def enter(username, password, character):
+            c, _ = await self.login_as(username, password)
+            c.close()
+            game = FakeClient(self.server)
+            await game.connect(self.ports[1])
+            await game.send(5, username.encode() + b"\0")
+            self.assertEqual(await game.receive(), (6, b"\x01\x00\x00"))
+            await game.send(11, character.encode().ljust(20, b"\0") + struct.pack("<5I", 1, 2, 3, 4, 5))
+            self.assertEqual((await game.receive())[0], 12)
+            return game
+
+        alice = await enter("alice", "secret1", "Alicia")
+        bob = await enter("bob_2", "secret2", "Roberto")
+        await drain(alice)
+        await drain(bob)
+
+        # 225 fuera de sala sigue emitiendo el evento song_grade, pero no altera estadisticas.
+        await alice.send(225, bytes((0, 99)))
+        await alice.send(749, b"\x01")
+        await drain_until(alice, lambda seen: any(i == 750 for i, _ in seen))
+        self.assertTrue(any(ev == "song_grade" and kw.get("grade") == "all_combo" and not kw.get("in_room") for ev, kw in events))
+        self.assertEqual(self.server.results.stats(self.server.characters.connection, self.alice), (0, 0, 0, 0, 0, 0, 0))
+
+        # Crean sala, entran, juegan partida y envian puntuaciones + 225 (con duplicado ignorado).
+        await alice.send(25, create_room_body())
+        await drain(alice)
+        await bob.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        await drain(bob)
+        await drain(alice)
+
+        await alice.send(42, b"")
+        for client in (alice, bob):
+            await drain_until(client, lambda seen: any(i == 44 for i, _ in seen))
+
+        await alice.send(72, struct.pack("<I", 2000) + bytes(14))
+        await bob.send(72, struct.pack("<I", 800) + bytes(14))
+        await drain(alice)
+        await drain(bob)
+
+        await alice.send(225, bytes((0, 88)))
+        await alice.send(225, bytes((1, 10)))  # duplicado en la misma cancion: ignorado
+        await bob.send(225, bytes((1, 64)))
+        await alice.send(749, b"\x01")
+        await bob.send(749, b"\x01")
+        await drain_until(alice, lambda seen: any(i == 750 for i, _ in seen))
+        await drain_until(bob, lambda seen: any(i == 750 for i, _ in seen))
+        await alice.send(80, b"")
+        await bob.send(80, b"")
+        await drain_until(alice, lambda seen: any(i == 81 for i, _ in seen))
+        await drain_until(bob, lambda seen: any(i == 81 for i, _ in seen))
+
+        # 553 -> 554 devuelve las estadisticas reales para ambos personajes.
+        await alice.send(553, struct.pack("<B20s", 0, b"Alicia".ljust(20, b"\0")))
+        a_info = next(b for c, b in await drain_until(alice, lambda pkts: any(c == 554 for c, _ in pkts)) if c == 554)
+        self.assertEqual(struct.unpack_from("<6IB", a_info, 379), (1, 0, 0, 1, 0, 1, 88))
+        self.assertEqual(a_info[-1], 1)
+
+        await alice.send(553, struct.pack("<B20s", 0, b"Roberto".ljust(20, b"\0")))
+        b_info = next(b for c, b in await drain_until(alice, lambda pkts: any(c == 554 for c, _ in pkts)) if c == 554)
+        self.assertEqual(struct.unpack_from("<6IB", b_info, 379), (0, 1, 0, 1, 1, 0, 64))
+        self.assertEqual(b_info[-1], 1)
+
+        alice.close()
+        bob.close()
+
+
 if __name__ == "__main__":
     unittest.main()
