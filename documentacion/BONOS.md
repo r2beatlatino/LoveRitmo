@@ -136,9 +136,8 @@ accesorios salen del catálogo. Quién recibe cada uno es lo mismo que mira la p
 - Que es un porcentaje lo dice la tabla donde vive. En `pet_evolution_info` el `Bonus_Fam` va de **10 a 45** y el
   `Bonus_Exp` de la misma tabla, que es porcentaje sin discusión, de **15 a 50**: mismo rango y mismo estilo. Los
   accesorios traen de +2 a +30, igual que sus `Bonus_Exp`.
-- `ATTEND_POINTS` se queda en 10 a propósito. Subirlo a la par (1000) dejaría el nivel 2 de la Fam en **una sola
-  asistencia**, porque `famleveltable` lo pone en 1000 puntos. Queda pendiente decidir su peso: ahora una
-  asistencia vale menos que una canción, antes valía diez.
+- La asistencia (`ATTEND_POINTS`) vale 100, lo mismo que una canción: decidido el 27-dic-2026. El nivel 2 de la Fam pide
+  1000 puntos.
 - Con la base en 100 un porcentaje y unos puntos dan el mismo número, así que la semántica no se ve en los
   resultados: la fija `test_the_fam_bonus_is_a_percentage_of_the_base`, que cambia la base para distinguirlas.
 
