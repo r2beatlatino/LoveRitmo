@@ -135,6 +135,46 @@ class SinCashTests(unittest.TestCase):
         _, nueva, objeto = self.emular(self.parcheado, 0x7FBB1B, 0x7FBB29, fila)
         self.assertEqual((nueva[0x1A], struct.unpack_from("<I", objeto, 0x18)[0]), (7, 7))
 
+    def test_deshace_rebaja_80_sin_tocar_otros(self):
+        # Si prices[0] * 5 == iFixedPrice (+0x30 en ropa/acc, +0x31 en conjuntos, +0x33 en generales), deshace el 80 % (x5).
+        casos = (
+            (0x7FBB1B, 0x7FBB29, 0x1A, 0x1B, 0x20, 0x30, "esi", 0x18, 1, 0, (100, 200, 400, 1200), 500, 50, 7, 1),
+            (0x7FBC30, 0x7FBC3E, 0x1A, 0x1B, 0x20, 0x30, "esi", 0x18, 1, 0, (120, 240, 480, 1440), 600, 50, 1, 1),
+            (0x7FBD5C, 0x7FBD6A, 0x1B, 0x1C, 0x21, 0x31, "esi", 0x18, 1, 0, (180, 360, 720, 2160), 900, 50, 1, 1),
+            (0x81C2DC, 0x81C31B, 0x17, 0x1B, 0x23, 0x33, "ebx", 0x9A, 4, 148, (100, 200, 400, 1200), 500, 50, 7, 2),
+            (0x81C2DC, 0x81C31B, 0x17, 0x1B, 0x23, 0x33, "ebx", 0x9A, 4, 244, (40, 80, 160, 480), 200, 100, 7, 2),
+        )
+        for ini, fin, en_cond, en_tipo, en_p, en_fix, en_obj, en_copia, ancho, sn, precios, fixed, factor, c_in, c_out in casos:
+            with self.subTest(sitio=hex(ini), sn=sn):
+                fila = self.fila(2, precios, en_tipo, en_p, tipo_u32=ancho == 4)
+                if sn:
+                    struct.pack_into("<I", fila, 0, sn)
+                fila[en_cond:en_cond + ancho] = c_in.to_bytes(ancho, "little")
+                struct.pack_into("<i", fila, en_fix, fixed)
+                _, nueva, objeto = self.emular(self.parcheado, ini, fin, fila, registro_objeto=en_obj)
+                self.assertEqual(int.from_bytes(nueva[en_cond:en_cond + ancho], "little"), c_out)
+                self.assertEqual(struct.unpack_from("<I", objeto, en_copia)[0], c_out)
+                esperados = tuple(p * factor for p in precios)
+                if ancho == 4:
+                    self.assertEqual(struct.unpack_from("<4i", objeto, 0xA6), esperados)
+                else:
+                    self.assertEqual(struct.unpack_from("<4i", nueva, en_p), esperados)
+        # Un accesorio con bono y rebaja del 80 % va a x100 (x5 y x20), uno con otro descuento (0.7) queda en x10.
+        acc_bono = self.fila(2, (120, 240, 480, 1440), 0x1B, 0x20)
+        struct.pack_into("<i", acc_bono, 0x30, 600)
+        struct.pack_into("<i", acc_bono, 0x54, 15)
+        _, nueva, _ = self.emular(self.parcheado, 0x7FBC30, 0x7FBC3E, acc_bono)
+        self.assertEqual(struct.unpack_from("<4i", nueva, 0x20), (12000, 24000, 48000, 144000))
+        acc_70 = self.fila(2, (14000, 14000, 14000, 14000), 0x1B, 0x20)
+        struct.pack_into("<i", acc_70, 0x30, 20000)
+        _, nueva, _ = self.emular(self.parcheado, 0x7FBC30, 0x7FBC3E, acc_70)
+        self.assertEqual(struct.unpack_from("<4i", nueva, 0x20), (140000, 140000, 140000, 140000))
+        # Pareja, Fam y jardin no leen +0x32: aunque coincida con p0*5, quedan en x10.
+        fam = self.fila(2, (400, 800, 1600, 4800), 0x1A, 0x22, tipo_u32=True)
+        struct.pack_into("<i", fam, 0x32, 2000)
+        _, nueva, _ = self.emular(self.parcheado, 0x83A430, 0x83A439, fam, "edi", "esi", ("ecx", "edx", "ebx"))
+        self.assertEqual(struct.unpack_from("<4i", nueva, 0x22), (4000, 8000, 16000, 48000))
+
     def test_lo_que_ya_es_beat_no_cambia(self):
         fila = self.fila(1, (49500, 99000, 148500, 198000), 0x1B, 0x20)
         eax, nueva, _ = self.emular(self.parcheado, 0x7FBB22, 0x7FBB29, fila)
@@ -351,6 +391,35 @@ class ServidorSinCashTests(unittest.TestCase):
         self.assertEqual(shop.currency_and_price(self.item(8, 166, "Cash", [99999999] * 4), 2, 4), ("beat", 1999999980))
         self.assertEqual(shop.beat_price(300000000), 0x7FFFFFFF)
         self.assertEqual(shop.beat_price(0), 0)
+
+    def test_rebaja_80_se_deshace_en_el_servidor(self):
+        from servidor.juego import shop
+        ropa = dict(self.item(1, 213, "Cash", (100, 200, 400, 1200)), condition="Discount", fixed=500)
+        acc = dict(self.item(7, 9, "Cash", (120, 240, 480, 1440)), fixed=600)
+        acc_bono = dict(acc, bonus=True)
+        conjunto = dict(self.item(9, 1, "Cash", (180, 360, 720, 2160)), fixed=900)
+        gen = dict(self.item(8, 148, "Cash", (100, 200, 400, 1200)), condition="Discount", fixed=500)
+        gen_bono = dict(self.item(8, 244, "Cash", (40, 80, 160, 480)), condition="Discount", fixed=200)
+        self.assertTrue(shop.rebaja_80(ropa))
+        self.assertTrue(shop.rebaja_80(acc))
+        self.assertTrue(shop.rebaja_80(conjunto))
+        self.assertEqual(shop.currency_and_price(ropa, 2, 4), ("beat", 60000))
+        self.assertEqual(shop.sell_price(ropa), 15000)
+        self.assertEqual(shop.currency_and_price(acc, 2, 4), ("beat", 72000))
+        self.assertEqual(shop.currency_and_price(acc_bono, 2, 4), ("beat", 144000))
+        self.assertEqual(shop.currency_and_price(conjunto, 2, 4), ("beat", 108000))
+        self.assertEqual(shop.currency_and_price(gen, 2, 1), ("beat", 5000))
+        self.assertEqual(shop.currency_and_price(gen_bono, 2, 1), ("beat", 4000))
+        # Sin parche sigue en Cash original; otros descuentos (0.7) o GMoney no se multiplican por 5.
+        self.assertEqual(shop.currency_and_price(conjunto, 3, 4), ("cash", 2160))
+        no_80 = dict(self.item(7, 3602, "Cash", (14000, 14000, 14000, 14000)), fixed=20000)
+        self.assertFalse(shop.rebaja_80(no_80))
+        self.assertEqual(shop.currency_and_price(no_80, 2, 4), ("beat", 140000))
+        gmoney = dict(self.item(1, 3, "GMoney", (100, 300, 900, 3600)), fixed=500)
+        self.assertFalse(shop.rebaja_80(gmoney))
+        self.assertEqual(shop.currency_and_price(gmoney, 2, 4), ("beat", 3600))
+        couple = dict(self.item(11, 5, "Cash", (100, 200, 400, 1200)), fixed=500)
+        self.assertFalse(shop.rebaja_80(couple))
 
     def test_la_venta_da_lo_que_muestra_el_cliente(self):
         # 0x487bbe con el parche: el tipo ya es GMoney (1) y el precio permanente ya esta x10 -> trunc(p * 0.25).

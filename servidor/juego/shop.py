@@ -67,10 +67,20 @@ def condition(entry):
     return value
 
 
+def rebaja_80(entry):
+    """La fila de Cash trae la rebaja del 80 % de fabrica (precios al 20 % de iFixedPrice)."""
+    if not entry or entry.get('currency') != 'Cash' or entry.get('kind') not in (1, 7, 8, 9):
+        return False
+    prices = entry.get('prices') or ()
+    fixed = entry.get('fixed') or 0
+    return bool(fixed > 0 and prices and prices[0] > 0 and prices[0] * 5 == fixed)
+
+
 def beat_price(cash, entry=None):
-    """Precio en Beat de un precio en Cash, igual que el parche: x10 (x20 si da bonos) con tope; 0 y negativos
-    quedan igual."""
-    return cash if cash <= 0 else min(cash * (CON_BONO if con_bono(entry) else CASH_A_BEAT), PRECIO_MAXIMO)
+    """Precio en Beat de un precio en Cash, igual que el parche: x10 (x20 si da bonos) con tope, y x5 antes si
+    la fila trae la rebaja del 80 % de fabrica; 0 y negativos quedan igual."""
+    factor = (CON_BONO if con_bono(entry) else CASH_A_BEAT) * (5 if rebaja_80(entry) else 1)
+    return cash if cash <= 0 else min(cash * factor, PRECIO_MAXIMO)
 
 
 def currency_and_price(entry, payment, duration):
