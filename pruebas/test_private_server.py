@@ -32,6 +32,7 @@ from servidor.login.accounts import AccountStore, client_secret
 from servidor.login.auth_protocol import ConnectionGuard, PacketRate, extract_credentials, layout_summary
 from servidor.main import LabServer
 from servidor.comun.transport import Codec, read_packet
+from servidor.juego import couple
 from servidor.juego import room_runtime
 from servidor.juego import rooms
 from servidor.login import enenos_pass
@@ -696,6 +697,108 @@ class LobbyTests(ServerTestCase):
         self.assertIsNone(self.server.couples.couple_of(self.alice))
         alice.close()
         bob.close()
+
+    async def test_an_unhandled_couple_request_says_which_one_it_was(self):
+        """Del 272 solo se apuntaba que llego algo, no que pedia: el selector va en el primer byte y sin el
+        no hay forma de saber cual le falta al servidor (los titulos de pareja piden uno que no se contesta).
+        El 4 no esta entre los que atiende couple_packet, asi que cae en el registro de lo no implementado."""
+        alice = await self.enter("alice", "secret1", "Alicia")
+        self.events = []
+        self.server.event = lambda kind, **fields: self.events.append({"event": kind, **fields})
+        await alice.send(272, b"\x04")
+        await asyncio.sleep(0.2)
+        pendientes = [(e["identifier"], e["subcommand"]) for e in self.events if e.get("event") == "unimplemented"]
+        self.assertEqual(pendientes, [(272, 4)], "sin el selector no se sabe que pidio el cliente")
+        alice.close()
+
+    async def test_saving_the_couple_diary_records_the_title_it_chose(self):
+        """Guardar el diario (272/6) era lo unico del paquete que no dejaba rastro, y es lo unico que nombra
+        el titulo que eligio la pareja. Hace falta para cuadrar el 273/5: su lector (0x005EC179) va leyendo
+        campos en fila y entre las cuatro decoraciones y el nivel se traga tres u32 (22, 26 y 30), de los
+        que el servidor solo rellena el primero."""
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        self.server.couples.propose(self.alice, self.bob)
+        self.server.couples.answer(self.bob, self.alice, True)
+        await drain(alice)
+        await drain(bob)
+        self.events = []
+        self.server.event = lambda kind, **fields: self.events.append({"event": kind, **fields})
+        deco = struct.pack("<8I", 2, 2, 3, 3, 4, 4, 1, 1)   # (sn, uid) de pose, fondo, skin y joya
+        await alice.send(272, b"\x06" + deco + struct.pack("<IB", 7, 1) + b"Juntos".ljust(250, b"\0"))
+        self.assertEqual(await alice.receive(), (273, b"\x06\x01"))
+        campos = [{k: e[k] for k in ("ok", "title", "title_flag", "deco", "message_bytes")}
+                  for e in self.events if e["event"] == "couple_modify"]
+        self.assertEqual(campos, [{"ok": True, "title": 7, "title_flag": 1, "deco": [2, 3, 4, 1],
+                                   "message_bytes": 6}])
+        alice.close()
+        bob.close()
+
+    async def test_the_room_learns_the_couple_name_when_the_diary_is_saved(self):
+        """El nombre de pareja se pinta en la sala, no en el diario: el aviso 273/14 (0x005d92d0) busca a cada
+        miembro, comprueba que lleve ese identificador de pareja y solo entonces le cambia el nombre. Sin este
+        aviso, quien ya esta dentro sigue viendo el de antes hasta que alguien vuelve a entrar."""
+        alice = await self.enter("alice", "secret1", "Alicia")
+        bob = await self.enter("bob_2", "secret2", "Roberto")
+        self.server.couples.propose(self.alice, self.bob)
+        self.server.couples.answer(self.bob, self.alice, True)
+        await drain(alice)
+        await drain(bob)
+        enviados = []
+
+        class SalaDePrueba:
+            def __init__(self, asiento):
+                self.asiento = asiento
+
+            def seat_of(self, account):
+                return self.asiento if account == self.asiento.account else None
+
+            def members(self):
+                return [self.asiento]
+
+            async def deliver(self, seats, packets):
+                enviados.extend(packets)
+
+        asiento = rooms.Seat(self.alice, 0, None, b"Alicia", [1, 2, 3, 4, 5], 1, 1)
+        sala = SalaDePrueba(asiento)
+        deco = struct.pack("<8I", 2, 2, 3, 3, 4, 4, 1, 1)
+        with mock.patch.object(self.server.rooms, "room_of", lambda cuenta: sala if cuenta == self.alice else None):
+            await alice.send(272, b"\x06" + deco + struct.pack("<IB", 7, 1) + b"Juntos".ljust(250, b"\0"))
+            self.assertEqual(await alice.receive(), (273, b"\x06\x01"))
+        info = self.server.couples.couple_of(self.alice)
+        self.assertEqual(enviados, [(273, couple.encode_title_notice(info))])
+        self.assertEqual(enviados[0][1], bytes((14,)) + struct.pack("<IIIIB", info["idx"], info["a"], info["b"], 7, 1))
+        # Y el asiento se queda con el nombre nuevo, para quien entre despues (el 34 lo lleva en 97, 101 y 159).
+        self.assertEqual((asiento.couple, asiento.couple_title, asiento.couple_flag), (info["idx"], 7, 1))
+        alice.close()
+        bob.close()
+
+    def test_the_room_packet_carries_the_couple_name(self):
+        """El 34 rellena +0xc3, +0xc7, +0xf4 y +0xf5 del jugador desde 97, 101, 158 y 159 (0x004073b7). El aviso
+        273/14 compara su primer numero con +0xc3, asi que en 97 va el identificador de la pareja."""
+        from servidor.comun.protocol import encode_room_player
+        body = encode_room_player(1, b"Alicia", [1, 2, 3, 4, 5], couple=9, couple_title=20, couple_flag=1,
+                                  married=1, wedding_ring=12)
+        self.assertEqual(struct.unpack_from("<II", body, 97), (9, 20))
+        self.assertEqual((body[158], body[159], struct.unpack_from("<I", body, 160)[0]), (1, 1, 12))
+        # Sin pareja los cinco campos van a cero, como antes.
+        vacio = encode_room_player(1, b"Alicia", [1, 2, 3, 4, 5])
+        self.assertEqual((struct.unpack_from("<II", vacio, 97), vacio[158], vacio[159]), ((0, 0), 0, 0))
+        self.assertEqual(struct.unpack_from("<I", vacio, 160)[0], 0)
+
+    def test_a_married_couple_gets_the_wedding_ring_and_its_mark(self):
+        """Los anillos del 7 al 12 (weddingring.slk) llevan dos imagenes y con la marca a 0 el cliente no
+        dibuja ninguna: el casado se quedaba sin anillo. El anillo sale del nivel de boda, como el del diario."""
+        from servidor.juego import wedding
+        asiento = rooms.Seat(1, 0, None, b"Alicia", [1, 2, 3, 4, 5], 1, 1)
+        casada = {"idx": 3, "title": 20, "title_flag": 0, "married": 1, "wedding_exp": wedding.LEVELS[-1]["exp"]}
+        self.server.apply_couple_to_seat(asiento, casada)
+        self.assertEqual((asiento.couple, asiento.couple_title, asiento.married), (3, 20, 1))
+        self.assertEqual((asiento.wedding_ring, asiento.couple_flag), (12, 1))
+        # Sin boda no hay anillo y la marca es la que guardo el diario.
+        soltera = {"idx": 3, "title": 20, "title_flag": 0, "married": 0, "wedding_exp": 0}
+        self.server.apply_couple_to_seat(asiento, soltera)
+        self.assertEqual((asiento.wedding_ring, asiento.couple_flag, asiento.married), (0, 0, 0))
 
     async def test_lobby_chat_reaches_other_players(self):
         alice = await self.enter("alice", "secret1", "Alicia")
@@ -1710,7 +1813,7 @@ class RoomTests(LobbyTests):
         # El 2033 (ultimo de la respuesta al 15) siempre lleva la piel basica (en uso). La ropa del 15 sale de
         # la instalacion del juego, que no esta en GitHub: se comprueba solo el 2033.
         inventory = self.server.gardens.inventory(self.alice)
-        self.assertEqual(inventory[:1 + 10], bytes((1,)) + struct.pack("<II", basic, 1) + b"\0\0")
+        self.assertEqual(inventory[:1 + 16], bytes((1,)) + struct.pack("<IIQ", basic, 1, basic))
         self.assertEqual(inventory[17], garden.IN_USE)
         async def ask(*parts):
             await alice.send(2034, b"".join(parts))
@@ -1786,6 +1889,74 @@ class RoomTests(LobbyTests):
         self.assertEqual(self.server.gardens.garden(self.bob)["exp"], 2)
         alice.close()
         bob.close()
+
+    async def test_the_harvest_does_not_name_a_seed_the_client_does_not_have(self):
+        """El 199 de la cosecha borra la semilla por uid, y el cliente la busca en un mapa: si no la tiene, borra
+        con un iterador invalido y lanza «invalid map/set<T> iterator», que nadie atrapa, asi que se cierra el
+        juego. El throw esta en 0x0082800b, lo llama el borrado de 0x0080a7f8, y en la pila del informe del
+        25-dic sale 0x005d57d5, que es el retorno del 199.
+
+        pots() no filtra nada y el 2033 corta en INVENTORY_MAX, asi que el tiesto puede apuntar a un uid que el
+        cliente no tiene. Cuando pasa, no hay que nombrarselo: el sub 11 le hace pedir su jardin de nuevo y ahi
+        ve el tiesto vacio.
+        """
+        from servidor.juego import garden
+        alice = await self.enter("alice", "secret1", "Alicia")
+        self.give(self.alice, beat=100000)
+        pot, seed = (self.server.gardens.buy(self.alice, struct.pack("<BBIBBI", 2, 0x11, sn, 1, 0, 0))[1]["uid"] for sn in (6, 35))
+        for request in (struct.pack("<BI", 1, self.alice), struct.pack("<BBI", 2, 0, pot), struct.pack("<BBI", 4, 0, seed), bytes((6, 0))):
+            await alice.send(2034, request)
+            self.assertEqual((await alice.receive())[1][0], 1)
+        # Relleno el inventario con uids por debajo del de la semilla: el 2033 ordena por uid y corta en
+        # INVENTORY_MAX, asi que la semilla plantada se queda fuera de lo que el cliente llego a saber.
+        with self.server.gardens.connection as conexion:
+            conexion.executemany(
+                "INSERT INTO character_shop_items (uid, account, item_type, item_sn, duration, expires, purchased, "
+                "price, currency, quantity) VALUES (?, ?, ?, 6, 4, 0, 0, 0, 'beat', 1)",
+                [(uid, self.alice, garden.GARDEN_ITEM) for uid in range(seed - garden.INVENTORY_MAX - 1, seed - 1)])
+        self.assertNotIn(seed, self.server.gardens.inventory_rows(self.alice))
+        later = time.time() + 400
+        with mock.patch.object(garden, "clock", lambda: later):
+            await alice.send(2034, bytes((7, 0, 1)))
+            self.assertEqual([i for i, _ in await drain(alice)], [2035, 2035, 136], "el 199 de un uid que no tiene lo cierra")
+        # El tiesto se vacia igual: lo unico que se calla es el 199.
+        self.assertEqual(self.server.gardens.pots(self.alice)[0]["seed_uid"], 0)
+        alice.close()
+
+    async def test_garden_items_use_the_period_type_of_the_shop(self):
+        """El byte de duracion del 105 y del 2033 no es la opcion de compra: 1 sale como "Ilimitado" y cualquier otro
+        valor cuenta contra la fecha (0x006794c5). Una maceta comprada como "indefinido" (4) salia con menos de una hora
+        y una piel de un dia (1), como ilimitada."""
+        from servidor.juego import garden, shop
+        alice = await self.enter("alice", "secret1", "Alicia")
+        self.give(self.alice, beat=500000)
+
+        async def comprar(sn, opcion):
+            await alice.send(104, struct.pack("<BBIBBI", 2, 0x11, sn, opcion, 0, 0))
+            identifier, body = await alice.receive()
+            self.assertEqual((identifier, body[:2]), (105, bytes((1, 0x11))))
+            # RESPONSE = "<BBIIIBBQQH5BI5I": uid en el 2, duracion en el 15, clave en el 16 y fecha en el 32.
+            uid, = struct.unpack_from("<I", body, 2)
+            self.assertEqual(struct.unpack_from("<Q", body, 16)[0], uid)
+            return uid, body[15], struct.unpack_from("<H", body, 32)[0]
+
+        compras = {}
+        for sn, opcion, caduca in ((6, 1, False), (6, 4, False), (35, 4, False), (2, 1, True), (2, 4, False)):
+            uid, duracion, fecha = await comprar(sn, opcion)
+            esperado = shop.PERIOD_TIME if caduca else shop.PERIOD_INFINITE
+            self.assertEqual((duracion, bool(fecha)), (esperado, caduca), (sn, opcion))
+            compras[uid] = esperado
+        # El 2033 dice lo mismo: SET_ITEM = "<IIQBBH5B", 25 B por registro, duracion en el 17 de cada uno.
+        inventario = self.server.gardens.inventory(self.alice)
+        por_uid = {struct.unpack_from("<I", inventario, 1 + i * 25)[0]: inventario[1 + i * 25 + 17]
+                   for i in range(inventario[0])}
+        self.assertEqual({uid: por_uid[uid] for uid in compras}, compras)
+        self.assertEqual(por_uid[garden.BASIC_SKIN_UID + self.alice], shop.PERIOD_INFINITE)
+
+        # La clave (u64 en el 8) es de cada objeto: con la caducidad compartian el 0 y borrar dos cerraba el juego.
+        claves = [struct.unpack_from("<Q", inventario, 1 + i * 25 + 8)[0] for i in range(inventario[0])]
+        self.assertEqual(len(set(claves)), inventario[0])
+        alice.close()
 
     async def test_flower_garden_own_with_the_netsetup_number(self):
         # Con el login directo el cliente cree que su numero es el SN de NetSetup.ini (1 para todos) y pide su jardin
@@ -2311,7 +2482,9 @@ class RoomTests(LobbyTests):
             self.assertEqual([p[0] for p in packets], [81, 273])
             exp = self.server.couples.couple_of(self.alice)["exp"]
             self.assertEqual(packets[1][1], struct.pack("<BBIB", 8, 1, exp, 1))
-        self.assertGreaterEqual(self.server.couples.couple_of(self.alice)["exp"], 100)
+        from servidor.juego import couple
+        # Lo que da la tabla por sus puestos (1o y 2o en una sala de 2), no la Exp de la cancion.
+        self.assertEqual(self.server.couples.couple_of(self.alice)["exp"], couple.CoupleStore.song_amor(1, 2, 2))
         alice.close()
         bob.close()
 
@@ -2457,6 +2630,83 @@ class RoomTests(LobbyTests):
         self.assertEqual(got, [34, 48])
         alice.close()
         bob.close()
+
+    async def leaves_heard_while_returning(self, client, account, mutate):
+        """Corre `mutate` y devuelve (censo guardado, puestos que nombraron los 35 que le llegaron)."""
+        room = self.server.rooms.rooms[1]
+        known = dict(room.seat_of(account).known or {})
+        await mutate()
+        return known, [(body[1], body[0]) for identifier, body in await drain(client) if identifier == 35]
+
+    def assert_no_unknown_leave(self, known, oidos, caso):
+        """La regla que el cliente necesita: ningun 35 puede nombrar un puesto que no tenga montado."""
+        desconocidos = [puesto for puesto in oidos if puesto not in known]
+        self.assertEqual(desconocidos, [], f"{caso}: 35 de un puesto que su cliente no tiene -> 0x0058823b")
+
+    async def test_a_player_who_joined_during_the_results_can_leave_without_closing_anyone(self):
+        """Quien entra mientras los demas vuelven no esta en el censo que guardaron: si luego se va, su 35
+        nombra un puesto que esos clientes no tienen montado y WaitingRoomPlayer_Leave lo usa sin comprobar
+        nulo (0x0058823b: `mov eax, [edi+0xc]` con edi en cero en los cuatro volcados que abri del 24 y el 25
+        de diciembre). catch_up ya cubre el 41 por lo mismo (0x00537fee), asi que el 35 no puede quedar fuera."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        await self.back_from_a_song(alice, bob)
+        self.accounts.create("carol", "secret3")
+        carol = await self.enter("carol", "secret3", "Carolina")
+
+        async def mutate():
+            await carol.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+            await drain(carol)
+            await carol.send(30, b"")
+            await drain(carol)
+
+        known, oidos = await self.leaves_heard_while_returning(alice, self.alice, mutate)
+        self.assert_no_unknown_leave(known, oidos, "entra y se va durante los resultados")
+        alice.close()
+        bob.close()
+        carol.close()
+
+    async def test_a_player_who_turns_watcher_during_the_results_can_leave_without_closing_anyone(self):
+        """Al pasar a espectador, move() le cambia (grupo, puesto): su 35 ya no nombra el puesto con el que
+        quedo en el censo, y el 37 del cambio no lo cubre como lo hace el 34 de quien entra."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        await self.back_from_a_song(alice, bob)
+
+        async def mutate():
+            await bob.send(36, b"")            # CS_TOGGLE_PLAYER_WATCHER: pasa a mirar
+            await drain(bob)
+            await bob.send(30, b"")
+            await drain(bob)
+
+        known, oidos = await self.leaves_heard_while_returning(alice, self.alice, mutate)
+        self.assert_no_unknown_leave(known, oidos, "pasa a espectador y se va")
+        alice.close()
+        bob.close()
+
+    async def test_a_promoted_watcher_can_leave_without_closing_anyone(self):
+        """Cuando se va el ultimo jugador, un espectador asciende al puesto que quedo libre (move con slot).
+        Si ese asciende y despues se va, su 35 sale con el puesto nuevo."""
+        alice, bob, _, _ = await self.two_players_in_a_room()
+        self.accounts.create("carol", "secret3")
+        carol = await self.enter("carol", "secret3", "Carolina")
+        await carol.send(TEST_JOIN, struct.pack("<I", 1) + bytes(8))
+        await drain(carol)
+        await drain(alice)
+        await drain(bob)
+        await self.back_from_a_song(alice, bob, carol)
+
+        async def mutate():
+            await alice.send(36, b"")          # alice se pone a mirar: deja de ocupar puesto
+            await drain(alice)
+            await bob.send(30, b"")            # se van los dos que quedan en pista
+            await drain(bob)
+            await carol.send(30, b"")          # al irse el ultimo, alice asciende a su puesto
+            await drain(carol)
+
+        known, oidos = await self.leaves_heard_while_returning(alice, self.alice, mutate)
+        self.assert_no_unknown_leave(known, oidos, "asciende un espectador y se va")
+        alice.close()
+        bob.close()
+        carol.close()
 
     async def test_a_hung_player_does_not_freeze_the_scoreboard(self):
         """Sin parar redibuja el marcador con los puntos de todos (0x008a3c5c): por quien se calla responde el servidor."""
@@ -3650,8 +3900,6 @@ class RoomTests(LobbyTests):
             "SELECT quantity FROM character_shop_items WHERE uid = 4100002").fetchone()[0], 1)
         await drain(alice)
         # Cancion por encima de MIN_REWARD_S: los dos ganan el doble de EXP y Beat; la pareja, lo de siempre.
-        base_exp, base_beat = rewards.song_rewards(10000, rank=1, humans=2)
-        bob_base_exp, bob_base_beat = rewards.song_rewards(5000, rank=2, humans=2)
         await alice.send(42, b"")
         await drain(alice)
         await drain(bob)
@@ -3660,6 +3908,13 @@ class RoomTests(LobbyTests):
         await bob.send(72, struct.pack("<I", 5000) + bytes(14))
         await drain(alice)
         await drain(bob)
+        # El 72 lleva el juicio en el byte 11 (scoring.JUDGE_AT): con el cuerpo a cero es un UY, asi que el Beat
+        # sale del desempeño (rewards.BEAT_BY_PERFORMANCE) y no de los puntos. Hay que pedirlo con los mismos
+        # juicios y el mismo modo que la sala, como en test_distribution, o se espera el Beat de los puntos.
+        base_exp, base_beat = rewards.song_rewards(10000, rank=1, humans=2, mode=room.session.mode,
+                                                   judges=room.session.judge_tally.get(0))
+        bob_base_exp, bob_base_beat = rewards.song_rewards(5000, rank=2, humans=2, mode=room.session.mode,
+                                                           judges=room.session.judge_tally.get(1))
         exp_before = self.server.characters.profile(self.alice)["experience"]
         beat_before = self.server.characters.profile(self.alice)["beat"]
         couple_before = self.server.couples.couple_of(self.alice)["exp"]
@@ -3673,7 +3928,7 @@ class RoomTests(LobbyTests):
             self.assertEqual(struct.unpack_from("<III", result_pkt, record + 25), (beat, exp, 0))
         self.assertEqual(self.server.characters.profile(self.alice)["experience"], exp_before + base_exp * 2)
         self.assertEqual(self.server.characters.profile(self.alice)["beat"], beat_before + base_beat * 2)
-        expected_couple_gain = couple.EXP_PER_GAME + couple.EXP_SONG_FACTOR * (base_exp + bob_base_exp)
+        expected_couple_gain = couple.CoupleStore.song_amor(1, 2, 2)
         self.assertEqual(self.server.couples.couple_of(self.alice)["exp"], couple_before + expected_couple_gain)
         self.assertEqual(room.session.power_sn, 0)
         alice.close()
@@ -4131,11 +4386,11 @@ class FamTests(unittest.TestCase):
         self.assertEqual([entry[:2] for entry in answer], [(1, 415), (3, 415), ("mail", 3), (None, 471)])
         self.assertEqual(answer[2][2], b"Bienvenida a Bailarines")
         self.assertEqual(self.fams.membership(3)["class"], 5)
-        # Asistencia una vez al dia: +10 puntos de Fam.
+        # Asistencia una vez al dia: +100 puntos de Fam, como una cancion.
         attend = self.send(3, 470, b"\x03")[0][2]
         self.assertEqual((attend[:2], len(attend)), (bytes((3, 1)), 12))
         self.assertEqual(self.send(3, 470, b"\x03"), [(None, 471, bytes((3, 0)))])
-        self.assertEqual(self.fams.fam_of(1)["points"], 10)
+        self.assertEqual(self.fams.fam_of(1)["points"], 100)
         self.assertEqual(self.send(1, 470, b"\x04"), [(None, 471, bytes((4, 0)))])              # faltan puntos para el nivel 2
         # Inventario: el skin y la pagina vacia que cierra la lista.
         inventory = self.send(1, 470, b"\x0f")

@@ -54,7 +54,7 @@ curl http://127.0.0.1:16103/salud
 | `LR_BEAT_TOPE` | `beat_song_cap` | Mucho Beat: Beat extra por canción como mucho. Vacía = 500 |
 | `LR_BONO_SUPERPODER` | `power_percent` | % de EXP, Beat o EXP de pareja que da un superpoder durante una canción. Vacía = 100 |
 | `LR_BONO_TOPE_EXP`, `LR_BONO_TOPE_BEAT` | `exp_bonus_cap`, `beat_bonus_cap` | Tope de la suma de porcentajes de bono; los dobladores van después. Vacías = 300 y 150 |
-| `LR_PUNTOS`, `LR_PUNTOS_MODO` | `score_percent`, `score_mode_percent` | Aumento de la puntuación en %: de todos los modos (vacía = 150) y de cada modo (`17:120,30:90`). No cambia la Exp ni el Beat. Detalle en `documentacion/SERVIDOR.md`, «Puntuación» |
+| `LR_PUNTOS`, `LR_PUNTOS_MODO` | `score_percent`, `score_mode_percent` | Aumento de la puntuación en %: de todos los modos (vacía = 100) y de cada modo (`17:120,30:90`). No cambia la Exp ni el Beat. Detalle en `documentacion/SERVIDOR.md`, «Puntuación» |
 | `LR_PUNTOS_COMBO`, `LR_PUNTOS_LOCURA`, `LR_PUNTOS_BONO`, `LR_PUNTOS_JUICIO` | `score_combo_percent`, `score_fever_percent`, `score_bonus_percent`, `score_judge_points` | Aumentos aparte por racha, locura, bonus y juicio (`WOW,BIEN,NORMAL,MAL,UY` en puntos). Vacías = sin cambio |
 | `LR_DIAGNOSTICO` | `match_diagnostics` | Temporal: `1` escribe un resumen de cada partida en el registro (`match_trace`) y quién salió a mitad (`match_left`). Vacía = apagado |
 

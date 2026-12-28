@@ -117,6 +117,28 @@ memoria.
 - Estado: probado con el emulador para los cinco niveles (`pruebas/test_lab_patch_ip.py`) y visto en el juego el
   2026-12-17: cinco barras y «veloz».
 
+## Movimiento de Pareja con el paseo puesto (`0x00539cee`, `0x0057acc3`, `0x005826c6`)
+- Qué hace el original: al elegir «Tomados de las manos» o «Paseo en la espalda» llama a `0x007fcd4d` con los dos
+  personajes (¿lleva puesto un objeto con movimiento?). Si alguno lleva, enseña el texto 641 y no pide nada. Cuando el otro
+  acepta (67), cada cliente de la sala lo vuelve a mirar antes de enlazarlos: `0x0057acc3` en la sala normal y
+  `0x005826c6` en la VIP.
+- Parche: `test ebx, ebx` pasa a `xor ebx, ebx` y los dos `jne` a `nop`, en los tres sitios. `ebx` se usa después como 0.
+- Hace falta en todos los de la sala: quien no lo tenga no ve la pareja enlazada.
+- `0x00536cfa` no es este menú: es la solicitud de pareja (`NEWCOUPLE_PROPOSE_*`), y queda como en el original.
+- Visto en el juego el 2026-12-27 con tres clientes y un propulsor puesto: de la mano en sala normal y VIP, y a caballito
+  caminando en la VIP. Sin probar: las monturas de dos plazas.
+
+## Paquetes en varios archivos (`cliente/paquetes.py`)
+
+El motor abre un solo `.PAK` por carpeta. Con este arreglo, si después de `mediapath\x\y\` el `PAK.cfg` trae
+`mediapath\x\y\_2\`, `mediapath\x\y\_3\`..., los archivos `y\_2.PAK`, `y\_3.PAK`... son más trozos de la misma carpeta: lo que
+no está en uno se busca en el siguiente. Hasta 9 trozos. Sirve para que ningún archivo pase de lo que guarda la CDN (512 MB).
+
+- `0x009b99e3` (al cargar `PAK.cfg`) enlaza cada trozo con el anterior; `0x009f89c4` (archivo que no está) sigue en el próximo.
+- El código va en `0x00400e00` (`huecos.PAQUETES`), y cada paquete ocupa 4 bytes más (`0x009b99b0`).
+- Un `.spak` suelto le sigue ganando a todos los trozos, así que los parches chicos funcionan igual.
+- Sin trozos en `PAK.cfg` no cambia nada. Con trozos es obligatorio: sin el arreglo faltan archivos (`"exigido": true` en la lista).
+
 ## Sin Cash (`cliente/sin_cash.py`)
 Los objetos de Cash pasan a Beat ×10 (×20 si dan bonos) y el botón de cargar Cash no hace nada. No está en `CLIENT_FIXES` porque lleva
 su propio bloque de código (en la cola de `.rsrc`, `0xda1d60`). Todo en [SIN_CASH.md](SIN_CASH.md).

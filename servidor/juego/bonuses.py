@@ -66,7 +66,7 @@ class BonusStore:
 
     # Los pone el servidor: pareja de una cuenta y Exp de pareja de una partida juntos (servidor/juego/couple.py).
     partner = staticmethod(lambda account: None)
-    couple_exp = staticmethod(lambda song_exp: 0)
+    couple_exp = staticmethod(lambda rank_a, rank_b, humans: 0)
     # Bono del horario en este momento (servidor/juego/bonus_schedule.py), o None.
     event = staticmethod(lambda: None)
     # Los pone el servidor: SN de los accesorios puestos, (id, nivel) de la Fam de una cuenta y joya de su pareja.

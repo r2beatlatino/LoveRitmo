@@ -33,6 +33,8 @@ HANDLED = {CS_REQ_WRITEDESTINY, CS_REQ_READDESTINY, CS_SEND_NEWCOUPLE, CS_REQ_CO
 SEL_PROPOSE, SEL_ANSWER, SEL_ANNOUNCE, SEL_INFO, SEL_MODIFY, SEL_INVENTORY = 1, 2, 3, 5, 6, 7
 SEL_EXP, SEL_BREAKUP, SEL_BREAKUP_ACK, SEL_BREAKUP_NOW = 8, 9, 0xA, 0xB
 SEL_CREATED, SEL_DESTROYED = 0xC, 0xD
+# Solo lo manda el servidor: avisa a la sala del nombre de pareja (0x005d92d0 -> 0x00821b77).
+SEL_TITLE = 0xE
 ANSWER_YES, ANSWER_NO, ANSWER_ERROR = 1, 2, 6
 # Bodas (cliente: 0x005f73d2, 0x005f80ce, 0x005dac1e, 0x00537bcf, 0x00820d75) y divorcio.
 SEL_WEDDING_PROPOSE, SEL_WEDDING_ANSWER, SEL_WEDDING_MARRY = 0x65, 0x66, 0x67
@@ -47,9 +49,15 @@ MESSAGE = 250
 LEVEL_EXP = (0, 1575, 3675, 12075, 23625, 40950, 75950, 140950, 270950, 510950, 744000, 1254950,
              1998950, 3253900, 5252850, 8506750, 13759600, 22266350, 36025950, 58292300)
 MAX_LEVEL = len(LEVEL_EXP)
-# Por cancion terminada juntos en la misma sala: base + 5 x la experiencia de canción de los dos.
+# Por cancion terminada juntos en la misma sala. El juego NO trae pago por cancion en ninguna de sus 19
+# tablas de pareja, asi que esto es regla propia: base por el puesto de cada uno en la sala (1o a 8o),
+# promediada entre los dos, y escalada por la gente que haya. Antes era 100 + 5 x la EXP de los dos, que
+# daba 4.300 en una partida normal sin llevar nada, con el nivel 2 en 1.575: se pasaba en la primera
+# cancion. Los bonos de Amor se suman encima y AMOR_TOPE es el freno; el calculo ya no llega a el.
+AMOR_BASE = (145, 125, 108, 92, 78, 66, 54, 42)
+AMOR_TOPE = 750
+AMOR_JUGADORES_MIN, AMOR_JUGADORES_MAX = 2, 8
 EXP_PER_GAME = 100
-EXP_SONG_FACTOR = 5
 PROPOSAL_TTL_S = 120
 
 # Bodas: tipo 1 "Boda feliz" (objeto general 355, pide nivel de amor 15) y tipo 2 "Gran boda" (356).
@@ -241,9 +249,18 @@ class CoupleStore:
         return True
 
     @staticmethod
-    def game_exp(song_exp):
-        """Exp de una partida juntos, segun la Exp de cancion (sin bonos) que sacaron los dos."""
-        return EXP_PER_GAME + EXP_SONG_FACTOR * song_exp
+    def song_amor(rank_a, rank_b, humans):
+        """Puntos de amor base de una cancion, sin los bonos de Amor.
+
+        Se promedia lo que da el puesto de cada uno para que la mala cancion de uno no le cueste al otro
+        mas de la mitad, y se escala con la gente en la sala para premiar las salas llenas sin dejar en
+        cero a la pareja que juega sola.
+        """
+        def base(rank):
+            return AMOR_BASE[min(max(int(rank), 1), len(AMOR_BASE)) - 1]
+        gente = min(max(int(humans), AMOR_JUGADORES_MIN), AMOR_JUGADORES_MAX)
+        escala = 0.5 + 0.5 * (gente / AMOR_JUGADORES_MAX)
+        return int((base(rank_a) + base(rank_b)) / 2 * escala)
 
     def add_exp(self, account, amount=EXP_PER_GAME):
         """Devuelve (nivel anterior, nivel nuevo, exp) o None si no tiene pareja."""
@@ -393,6 +410,14 @@ def encode_member(account, name, appearance, whole_set=0xFFFFFFFF, accessories=(
             + struct.pack("<7I", form, head, face, top, bottom, shoes, whole_set)
             + struct.pack("<I", 0) + bytes((1, len(acc_list)))
             + b"".join(struct.pack("<I", sn) for sn in acc_list))
+
+
+def encode_title_notice(info, flag=None):
+    """273/14: identificador de la pareja, las dos cuentas, el titulo y su marca. El cliente busca a cada
+    cuenta en la sala y solo le cambia el nombre si ya tenia ese identificador de pareja (el del 34 en 97)."""
+    marca = info["title_flag"] if flag is None else flag
+    return bytes((SEL_TITLE,)) + struct.pack("<IIIIB", info["idx"], info["a"], info["b"],
+                                             info["title"], marca & 0xFF)
 
 
 def encode_info(couple, members, owned=None):

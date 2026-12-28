@@ -86,7 +86,7 @@ DEFAULTS = {
     "pet_evolution_price": 120000,
     # Aumento de la puntuacion (servidor/juego/scoring.py, documentacion/SERVIDOR.md, «Puntuación»), en % (100 = sin cambio). La
     # Exp, el Beat y el daño al jefe salen siempre de los puntos sin aumentar.
-    "score_percent": 150,               # todos los modos
+    "score_percent": 100,               # todos los modos; con otro valor el contador propio no coincide con la tabla
     "score_mode_percent": {},           # ademas, por modo: {"17": 120}
     "score_combo_percent": 100,         # frases dentro de una racha (el bono de combo del cliente ya viene sumado)
     "score_fever_percent": 100,         # frases en locura (el x2 del cliente ya viene sumado)
