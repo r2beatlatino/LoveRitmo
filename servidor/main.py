@@ -953,7 +953,7 @@ class LabServer:
 
     async def messenger_login(self, account, send):
         m = self.messenger
-        await send(messenger.SC_SEND_MSNON, messenger.encode_msnon())
+        await send(messenger.SC_SEND_MSNON, messenger.encode_msnon(m.friend_limit(account)))
         await send(messenger.SC_SEND_GROUPLIST, messenger.encode_group_list(m.groups(account)))
         # Un amigo con el personaje archivado (servidor/gestion/ranuras.py) no tiene nombre: no se muestra,
         # pero la relacion queda guardada y vuelve si el personaje se restaura.
