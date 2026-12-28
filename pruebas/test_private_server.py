@@ -4386,11 +4386,11 @@ class FamTests(unittest.TestCase):
         self.assertEqual([entry[:2] for entry in answer], [(1, 415), (3, 415), ("mail", 3), (None, 471)])
         self.assertEqual(answer[2][2], b"Bienvenida a Bailarines")
         self.assertEqual(self.fams.membership(3)["class"], 5)
-        # Asistencia una vez al dia: +10 puntos de Fam.
+        # Asistencia una vez al dia: +100 puntos de Fam, como una cancion.
         attend = self.send(3, 470, b"\x03")[0][2]
         self.assertEqual((attend[:2], len(attend)), (bytes((3, 1)), 12))
         self.assertEqual(self.send(3, 470, b"\x03"), [(None, 471, bytes((3, 0)))])
-        self.assertEqual(self.fams.fam_of(1)["points"], 10)
+        self.assertEqual(self.fams.fam_of(1)["points"], 100)
         self.assertEqual(self.send(1, 470, b"\x04"), [(None, 471, bytes((4, 0)))])              # faltan puntos para el nivel 2
         # Inventario: el skin y la pagina vacia que cierra la lista.
         inventory = self.send(1, 470, b"\x0f")

@@ -67,8 +67,8 @@ class LocuraTests(sincronizacion.GameTests):
         await self.partida(17, lambda points: points)
 
     async def test_con_el_aumento_general_sigue_siendo_el_triple(self):
-        # El aumento de todos los modos (150 % por defecto) va aparte: el 18 vale el triple que cualquier otro.
-        self.server.scoring = scoring.from_config(server_config.validate({}))
+        # El aumento de todos los modos va aparte: el 18 vale el triple que cualquier otro.
+        self.server.scoring = scoring.from_config(server_config.validate({"score_percent": 150}))
         await self.partida(18, lambda points: points * 3 * 3 // 2)
 
 

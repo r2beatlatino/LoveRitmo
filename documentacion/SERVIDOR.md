@@ -160,7 +160,7 @@ En la plataforma, el servidor corre en un contenedor Linux armado con `despliegu
   | `LR_TIEMPO_CONECTADO` (1/0), `LR_TIEMPO_NIVEL_S` (segundos por nivel, 1200), `LR_TIEMPO_BEAT` (Beat por nivel al cobrar, 100), `LR_TIEMPO_REGALOS` (regalos al día, 5); ver [BONOS.md](BONOS.md#tiempo-conectado) | `connected_time`, `connected_time_level_s`, `connected_time_beat`, `connected_time_gifts` |
   | `LR_MISIONES` (1/0), `LR_MISIONES_CANTIDAD` (misiones diarias al día, 5, de 1 a 50), `LR_MISIONES_EXP` (EXP de la «Sorpresa EXP», 1000), `LR_MISIONES_BEAT` (Beat de la «Sorpresa Beats», 500); ver [BONOS.md](BONOS.md#misiones-diarias) | `daily_quests`, `daily_quests_count`, `daily_quests_exp`, `daily_quests_beat` |
   | `LR_BEAT_LOUNGE` (1/0): las dos salas Beat Lounge (301 y 302) siempre en la lista de salas | `beat_lounge` |
-  | `LR_PUNTOS` (aumento de la puntuación en %, 150) y `LR_PUNTOS_MODO` (por modo: `17:120,30:90`); ver «Puntuación» | `score_percent`, `score_mode_percent` |
+  | `LR_PUNTOS` (aumento de la puntuación en %, 100) y `LR_PUNTOS_MODO` (por modo: `17:120,30:90`); ver «Puntuación» | `score_percent`, `score_mode_percent` |
   | `LR_PUNTOS_COMBO`, `LR_PUNTOS_LOCURA`, `LR_PUNTOS_BONO` (%, 100) | `score_combo_percent`, `score_fever_percent`, `score_bonus_percent` |
   | `LR_PUNTOS_JUICIO` (puntos extra por frase: WOW, BIEN, NORMAL, MAL y UY; `0,0,0,0,0`) | `score_judge_points` |
 
@@ -181,7 +181,7 @@ Lo que ya trae el cliente: flecha correcta 1000 (2000 en locura); espacio de fin
 
 | Opción | Qué hace | Por defecto |
 |---|---|---|
-| `score_percent` | Multiplicador de todos los modos | 150 |
+| `score_percent` | Multiplicador de todos los modos. Hasta el 27-dic-2026 era 150 | 100 |
 | `score_mode_percent` | Multiplicador de cada modo, encima del anterior: `{"17": 120}` | `{}` |
 | `score_judge_points` | Puntos extra por frase, según su juicio (WOW, BIEN, NORMAL, MAL, UY). No cambia los 1000..4000 del cliente: se suma a ellos | `[0, 0, 0, 0, 0]` |
 | `score_combo_percent` | Frases a partir de la 5.ª seguida con NORMAL o mejor. El bono de combo del cliente ya viene sumado: esto es aparte | 100 |
@@ -192,7 +192,7 @@ Ejemplos con 150 %: una frase de 10.547 puntos (6 flechas con su bono de combo y
 
 - **No suben**: la Exp, el Beat y las gemas, ni el daño al jefe del 30. Salen de los puntos sin aumentar (`RoomSession.base_score`).
 - **Son iguales** el marcador, los resultados (81) y lo guardado en `match_results`: los tres llevan el total aumentado. El tope es el de un u32.
-- **Límite del cliente**: en los modos 1, 4, 5, 6, 13, 17, 20, 23, 27, 29 y 30 el contador grande del propio jugador lo escribe el juego con su cuenta local, sin el aumento. La lista de puestos y los resultados sí lo llevan. Con `score_mode_percent` se puede dejar un modo sin aumento.
+- **Límite del cliente**: en los modos 1, 4, 5, 6, 13, 17, 20, 23, 27, 29 y 30 el contador grande del propio jugador lo escribe el juego con su cuenta local, sin el aumento. La lista de puestos y los resultados sí lo llevan: con un aumento, los dos lados de la pantalla no coinciden. Por eso va en 100.
 
 ## Seguridad: leer antes de abrir a Internet
 
