@@ -218,6 +218,38 @@ def _roll_box_rewards(sn, count, package, attend_box, shop_box, xmas, cat, form,
     return rewards
 
 
+def expand_friends(store, account, prices, now):
+    """184 <73>, «Aumento de amigos». El boton «Expandir amigos» del mensajero ensena el precio y, al aceptar, manda solo
+    este 184 (0x0044c1a2): no hay un 104 antes, asi que se cobra aqui. Si ya tiene el objeto (un premio), gasta ese.
+    Resultados del 185 (0x00469925): 1 suma 10 al tope que muestra, 2 «Ha usado el maximo de expansion», 4 sin dinero."""
+    from servidor.juego import messenger
+    sn = messenger.FRIEND_EXPANSION_SN
+    reply = lambda result: (SC_SEND_USEITEM, struct.pack('<IB', sn, result))
+    connection, uid, quantity, price = store.connection, None, 0, 0
+    if messenger.expansions(connection, account) >= messenger.MAX_EXPANSIONS:
+        return [reply(2)], dict(item_sn=sn, result='amigos_al_maximo')
+    with connection:
+        row = connection.execute('SELECT uid, quantity FROM character_shop_items WHERE account=? AND item_type=8 AND item_sn=? '
+                                 'AND (expires=0 OR expires>?) ORDER BY uid', (account, sn, now)).fetchone()
+        if row is not None:
+            uid, quantity = row
+            _consume_general_row(connection, account, uid, quantity)
+        else:
+            entry = prices.get(key(8, sn))
+            paid = currency_and_price(entry, 2, 1) if entry else None
+            if paid is None or paid[1] <= 0:
+                return [reply(0)], dict(item_sn=sn, result='precio_no_disponible')
+            price = paid[1]
+            connection.execute('INSERT OR IGNORE INTO character_settings(account) VALUES (?)', (account,))
+            if not connection.execute('UPDATE character_settings SET beat=beat-? WHERE account=? AND beat>=?',
+                                      (price, account, price)).rowcount:
+                return [reply(4)], dict(item_sn=sn, price=price, result='saldo_insuficiente')
+        messenger.expand(connection, account)
+    spent = _consumed_packets(store, account, uid, quantity) if uid is not None else []
+    return ([reply(1), *spent, (136, store.economic(account))],
+            dict(item_sn=sn, uid=uid, price=price, expansions=messenger.expansions(connection, account), result='usado'))
+
+
 def use_item(store, body, account=1, now=None, mail=None, rng=None):
     """184 <I sn> o <IB sn, count>: gasta el objeto mas antiguo de ese SN (hasta BATCH_BOX_MAX cajas). Devuelve (paquetes, detalle)."""
     now = int(time.time() if now is None else now)
@@ -231,6 +263,9 @@ def use_item(store, body, account=1, now=None, mail=None, rng=None):
     from servidor.juego import random_boxes
     hearts = HEART_PACKS.get(sn)
     title_action = TITLE_ITEMS.get(sn)
+    from servidor.juego import messenger
+    if sn == messenger.FRIEND_EXPANSION_SN and not batch:
+        return expand_friends(store, account, mail.prices if mail is not None and mail.prices is not None else catalog(), now)
     xmas = random_boxes.is_xmas_box(sn)
     package = random_boxes.is_package_box(sn)
     attend_box = random_boxes.is_attend_box(sn)

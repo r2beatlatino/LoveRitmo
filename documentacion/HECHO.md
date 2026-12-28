@@ -130,7 +130,8 @@ Estado a 10 de diciembre de 2026. Lo que falta está en [PENDIENTES.md](PENDIENT
 ## 6. Mensajero
 
 - **Lista de amigos** con grupos: Bloqueados, Enviadas, Solicitudes, Amigos y hasta 18 propios.
-- **Solicitudes, aceptar y borrar amigos**, y bloquear y desbloquear.
+- **Solicitudes, aceptar y borrar amigos**, y bloquear y desbloquear (hasta 50).
+- **Hasta 100 amigos**, y 150 con «Expandir amigos» (+10 por uso, 5 veces).
 - **Susurros y mensajes instantáneos**, con antispam.
 - **Gritar** gratis a todos los conectados (539 → 540, uno cada 2 minutos) y **altavoz** de pago (560 → 561): con Cash al precio de la tienda, con corazones (una décima parte) o con cupón.
 - **Visitar a un amigo** (562 → 563): dice si está conectado y en qué sala.
