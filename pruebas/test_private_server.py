@@ -1813,7 +1813,7 @@ class RoomTests(LobbyTests):
         # El 2033 (ultimo de la respuesta al 15) siempre lleva la piel basica (en uso). La ropa del 15 sale de
         # la instalacion del juego, que no esta en GitHub: se comprueba solo el 2033.
         inventory = self.server.gardens.inventory(self.alice)
-        self.assertEqual(inventory[:1 + 10], bytes((1,)) + struct.pack("<II", basic, 1) + b"\0\0")
+        self.assertEqual(inventory[:1 + 16], bytes((1,)) + struct.pack("<IIQ", basic, 1, basic))
         self.assertEqual(inventory[17], garden.IN_USE)
         async def ask(*parts):
             await alice.send(2034, b"".join(parts))
@@ -1923,16 +1923,11 @@ class RoomTests(LobbyTests):
         self.assertEqual(self.server.gardens.pots(self.alice)[0]["seed_uid"], 0)
         alice.close()
 
-    async def test_pots_and_seeds_are_shown_as_permanent(self):
-        """Macetas y semillas no caducan, pero se compran con la opcion 1: su precio es el mismo en las cuatro
-        casillas, asi que el cliente ensena una sola y manda la primera. Guardando ese 1 tal cual, el cliente lo
-        lee como "1 dia" y, al no haber fecha, pinta el tiempo restante sobre una fecha en cero: en el juego
-        salian con menos de una hora. La piel basica que fabrica el servidor ya iba con 4 (indefinido), que es
-        justo lo que les toca a estas.
-
-        Las pieles si caducan de verdad (cuatro precios distintos) y conservan su opcion.
-        """
-        from servidor.juego import garden
+    async def test_garden_items_use_the_period_type_of_the_shop(self):
+        """El byte de duracion del 105 y del 2033 no es la opcion de compra: 1 sale como "Ilimitado" y cualquier otro
+        valor cuenta contra la fecha (0x006794c5). Una maceta comprada como "indefinido" (4) salia con menos de una hora
+        y una piel de un dia (1), como ilimitada."""
+        from servidor.juego import garden, shop
         alice = await self.enter("alice", "secret1", "Alicia")
         self.give(self.alice, beat=500000)
 
@@ -1940,30 +1935,27 @@ class RoomTests(LobbyTests):
             await alice.send(104, struct.pack("<BBIBBI", 2, 0x11, sn, opcion, 0, 0))
             identifier, body = await alice.receive()
             self.assertEqual((identifier, body[:2]), (105, bytes((1, 0x11))))
-            # RESPONSE = "<BBIIIBBQQH5BI5I": uid en el 2, duracion en el 15 y caducidad en el 16.
-            return struct.unpack_from("<I", body, 2)[0], body[15], struct.unpack_from("<Q", body, 16)[0]
+            # RESPONSE = "<BBIIIBBQQH5BI5I": uid en el 2, duracion en el 15, clave en el 16 y fecha en el 32.
+            uid, = struct.unpack_from("<I", body, 2)
+            self.assertEqual(struct.unpack_from("<Q", body, 16)[0], uid)
+            return uid, body[15], struct.unpack_from("<H", body, 32)[0]
 
-        maceta, duracion_maceta, caduca_maceta = await comprar(6, 1)
-        semilla, duracion_semilla, caduca_semilla = await comprar(35, 1)
-        self.assertEqual((duracion_maceta, duracion_semilla), (garden.PERMANENT, garden.PERMANENT),
-                         "sin caducidad hay que decir indefinido, o el cliente ensena menos de una hora")
-        self.assertEqual((caduca_maceta, caduca_semilla), (0, 0))
-
-        # La piel de un dia si caduca: conserva su opcion, que es la que el cliente cuenta contra la fecha.
-        _, duracion_dia, caduca_dia = await comprar(2, 1)
-        self.assertEqual(duracion_dia, 1)
-        self.assertNotEqual(caduca_dia, 0)
-        # Y la permanente ya venia con 4.
-        _, duracion_siempre, caduca_siempre = await comprar(2, 4)
-        self.assertEqual((duracion_siempre, caduca_siempre), (garden.PERMANENT, 0))
-
+        compras = {}
+        for sn, opcion, caduca in ((6, 1, False), (6, 4, False), (35, 4, False), (2, 1, True), (2, 4, False)):
+            uid, duracion, fecha = await comprar(sn, opcion)
+            esperado = shop.PERIOD_TIME if caduca else shop.PERIOD_INFINITE
+            self.assertEqual((duracion, bool(fecha)), (esperado, caduca), (sn, opcion))
+            compras[uid] = esperado
         # El 2033 dice lo mismo: SET_ITEM = "<IIQBBH5B", 25 B por registro, duracion en el 17 de cada uno.
         inventario = self.server.gardens.inventory(self.alice)
         por_uid = {struct.unpack_from("<I", inventario, 1 + i * 25)[0]: inventario[1 + i * 25 + 17]
                    for i in range(inventario[0])}
-        self.assertEqual(por_uid[maceta], garden.PERMANENT)
-        self.assertEqual(por_uid[semilla], garden.PERMANENT)
-        self.assertEqual(por_uid[garden.BASIC_SKIN_UID + self.alice], garden.PERMANENT)
+        self.assertEqual({uid: por_uid[uid] for uid in compras}, compras)
+        self.assertEqual(por_uid[garden.BASIC_SKIN_UID + self.alice], shop.PERIOD_INFINITE)
+
+        # La clave (u64 en el 8) es de cada objeto: con la caducidad compartian el 0 y borrar dos cerraba el juego.
+        claves = [struct.unpack_from("<Q", inventario, 1 + i * 25 + 8)[0] for i in range(inventario[0])]
+        self.assertEqual(len(set(claves)), inventario[0])
         alice.close()
 
     async def test_flower_garden_own_with_the_netsetup_number(self):

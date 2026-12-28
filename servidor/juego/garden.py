@@ -21,10 +21,7 @@ CS_REQ_FLOWERGARDEN, SC_ANS_FLOWERGARDEN, SC_SEND_INVENTORY_FLOWERGARDEN = 2034,
 CS_ITEM_SELL, SC_ITEM_SELL = 198, 199
 # El 2033 cuenta los objetos en un u8, asi que de ahi no pasa: lo que sobre no llega al cliente.
 INVENTORY_MAX = 255
-# En el objeto del inventario, el byte de duracion del jardin NO es el tipo de periodo que usa el resto de la
-# tienda (shop.period): es la opcion de compra (1 dia, 2 semana, 3 mes, 4 indefinido; CPurchaseDayType
-# 0x005a63cc-0x005a65d6). Por eso la piel basica que fabrica el servidor va con 4.
-PERMANENT = 4
+PERMANENT = 4                 # opcion de compra "indefinido" (1 dia, 2 semana, 3 mes; CPurchaseDayType 0x005a63cc)
 GARDEN_ITEM = 0x11
 SKIN, POT, SEED = 0, 1, 2
 POTS = 56                     # 7 paginas de 8 huecos
@@ -150,14 +147,14 @@ class GardenStore:
 
     @staticmethod
     def shown_duration(duration, expires):
-        """La opcion que hay que ensenarle al cliente: sin fecha de caducidad, indefinido.
+        """Tipo de periodo del objeto, igual que en el resto de la tienda (shop.period): 1 sin caducidad, 2 con fecha.
 
-        Macetas y semillas no caducan (expires = 0), pero se compran con la opcion 1: su precio es el mismo en
-        las cuatro casillas, asi que el cliente ensena una sola y manda la primera. Guardando ese 1 tal cual, el
-        cliente lo lee como "1 dia" y, al no haber fecha, pinta el tiempo restante sobre una fecha en cero: salen
-        menos de una hora. Las pieles con fecha conservan su opcion, que es la que el cliente cuenta contra ella.
+        El cliente escribe "Ilimitado" con 0 o 1 (0x006794c5, 0x00679623) y con cualquier otro valor cuenta contra la
+        fecha: la opcion de compra tal cual (4, indefinido) sale como "Menos de 1 hora", y una piel de un dia (1), como
+        ilimitada. Visto en el juego el 2026-12-27.
         """
-        return duration if expires else PERMANENT
+        from servidor.juego import shop
+        return shop.period(duration or PERMANENT, expires)
 
     def in_use(self, account):
         used = {self.garden(account)["skin_uid"]}
@@ -180,13 +177,19 @@ class GardenStore:
         return dict(list(rows.items())[:INVENTORY_MAX])
 
     def inventory(self, account):
-        """2033: u8 n | n x 25 B (uid, SN, caducidad, estado, duracion, fecha). Cierra la cadena del 15."""
+        """2033: u8 n | n x 25 B (uid, SN, clave, estado, duracion, fecha). Cierra la cadena del 15.
+
+        La clave (u64) tiene que ser distinta en cada objeto, como en los generales: el cliente la usa para un segundo
+        mapa (0x0080b643) y al borrar busca ahi sin comprobar (0x0080a85d). Con la caducidad, todo lo que no caduca
+        compartia el 0: la primera cosecha o venta borraba esa entrada y la siguiente cerraba el juego ("invalid
+        map/set<T> iterator", prod, 2026-12-25). El tiempo restante sale de la fecha, no de aqui (0x0080b3f7).
+        """
         used = self.in_use(account)
         records = []
         for uid, (sn, expires, duration) in self.inventory_rows(account).items():
             expiry = datetime.fromtimestamp(expires) if expires else None
             date = (expiry.year, expiry.month, expiry.day, expiry.hour, expiry.minute, expiry.second) if expiry else (0,) * 6
-            records.append(SET_ITEM.pack(uid, sn, expires, IN_USE if uid in used else FREE,
+            records.append(SET_ITEM.pack(uid, sn, uid, IN_USE if uid in used else FREE,
                                          self.shown_duration(duration, expires), *date))
         return bytes((len(records),)) + b"".join(records)
 
@@ -391,12 +394,8 @@ class GardenStore:
             raise ValueError("la flor aun no ha crecido")
         seed = ITEMS[pot["seed_sn"]]
         harvested = now < pot["spoil_end"]
-        # Antes de borrarla: si su uid no esta en el inventario que tiene el cliente, el 199 lo cerraria. El
-        # cliente borra la semilla buscando el uid en un mapa y borrando por el iterador; si no lo encuentra,
-        # borra con uno invalido y lanza "invalid map/set<T> iterator", que nadie atrapa (el throw esta en
-        # 0x0082800b, lo llama el borrado de 0x0080a7f8, y en la pila sale 0x005d57d5, el retorno del 199).
-        # pots() no filtra nada, inventory_rows() filtra lo caducado y corta en INVENTORY_MAX: por ahi el tiesto
-        # puede apuntar a un uid que el cliente no tiene.
+        # Si el uid no esta en el inventario que tiene el cliente (pots() no filtra nada, inventory_rows() corta en
+        # INVENTORY_MAX), no se le nombra: borraria con un iterador invalido (0x00828012).
         avisable = pot["seed_uid"] in self.inventory_rows(account)
         self.drop_seed(account, index, pot["seed_uid"])
         profile = self.characters.profile(account)
@@ -490,12 +489,11 @@ class GardenStore:
                 return fail("saldo_insuficiente", shop.NOCASH if field == "cash" else shop.NOMONEY)
             uid = connection.execute("SELECT MAX(COALESCE(MAX(uid),2999999)+1,3000000) FROM character_shop_items").fetchone()[0]
             connection.execute("INSERT INTO character_shop_items VALUES (?,?,?,?,?,?,?,?,?,?)",
-                               (uid, account, GARDEN_ITEM, sn, self.shown_duration(duration, expires), expires,
-                                now, price, field, 1))
+                               (uid, account, GARDEN_ITEM, sn, duration, expires, now, price, field, 1))
         profile = self.characters.profile(account)
         balances = tuple(profile[k] for k in ("beat", "cash", "bonus_cash", "hearts", "points"))
         return (shop.encode_reply(shop.OK, uid, sn, balances, kind=GARDEN_ITEM,
-                                  duration=self.shown_duration(duration, expires), expires=expires,
+                                  duration=self.shown_duration(duration, expires), expires=uid, date_expires=expires,
                                   purchased=now, state=FREE),
                 dict(request, result="comprado", uid=uid, name=item["name"], price=price, currency=field, expires=expires))
 

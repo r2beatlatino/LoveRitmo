@@ -356,12 +356,9 @@ class MailStore:
         # fecha de caducidad | cantidad (0x005f2266).
         # Los objetos del jardin van "guardados" (2), como en la compra (105); el estado 1 los esconde.
         state = 2 if kind == GARDEN else 0
-        # El jardin no usa el tipo de periodo sino la opcion de compra, y sin fecha toca "indefinido":
-        # con la opcion tal cual el cliente ensena menos de una hora (GardenStore.shown_duration).
-        from servidor.juego.garden import GardenStore
-        shown = GardenStore.shown_duration(duration, expires) if kind == GARDEN else shop.period(duration, expires)
+        shown = shop.period(duration, expires)
         couple_uid = 0 if kind == 7 else now
         from servidor.juego.pets import is_pet_sn
-        key64 = uid if (kind == 8 or (kind == 7 and is_pet_sn(granted_sn, self.prices))) else expires
+        key64 = uid if (kind in (8, GARDEN) or (kind == 7 and is_pet_sn(granted_sn, self.prices))) else expires
         record = struct.pack("<IIBBQQ", uid, granted_sn, state, shown, key64, couple_uid) + date + struct.pack("<I", quantity)
         return [(SC_SEND_PRESENTITEM, bytes((TAKEN, kind)) + record)]
