@@ -1,5 +1,8 @@
 # Sistema de puntuación
 
+> Desde el 27-dic-2026 el multiplicador global vuelve a 100: con 150, el contador propio (que escribe el cliente) y la tabla
+> no coincidían. La Exp y el Beat no cambian. Lo de abajo describe cómo era con 150.
+
 ## Cómo funciona
 El cliente calcula los puntos de cada nota y manda el incremento ya hecho. El servidor suma y devuelve el total, que el cliente muestra.
 

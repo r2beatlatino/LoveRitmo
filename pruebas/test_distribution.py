@@ -72,7 +72,7 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
         from herramientas.live_console import format_event
         recv_line, recv_style = format_event({"time": 1700000000, "event": "received", "identifier": 25, "name": "CS_CREATE_ROOM", "payload_bytes": 33})
         sent_line, sent_style = format_event({"time": 1700000000, "event": "sent", "identifier": 26, "name": "SC_CREATE_ROOM", "payload_bytes": 3, "body_hex": "010100"})
-        unimpl_line, unimpl_style = format_event({"time": 1700000000, "event": "unimplemented", "identifier": 294, "name": "packet_294", "payload_bytes": 2, "body_hex": "0200"})
+        unimpl_line, unimpl_style = format_event({"time": 1700000000, "event": "unimplemented", "identifier": 294, "name": "packet_294", "payload_bytes": 2, "body_hex": "0200", "subcommand": 2})
         self.assertEqual(recv_style, "recv")
         self.assertIn("<- [CS]", recv_line)
         self.assertIn("25 (0x0019) CS_CREATE_ROOM (33 B)", recv_line)
@@ -83,6 +83,9 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
         self.assertIn("!! [CS]", unimpl_line)
         self.assertIn("294 (0x0126)", unimpl_line)
         self.assertIn("SIN RESPUESTA", unimpl_line)
+        # Sin el subcomando en la linea no se sabe que pidio el cliente de los paquetes que llevan varias
+        # peticiones dentro (272 = parejas, 294 = misiones).
+        self.assertIn("(subcomando 2)", unimpl_line)
 
     def test_opcode_console_logger_writes_realtime_to_console_without_file(self):
         from herramientas.live_console import OpcodeConsoleLogger
@@ -97,9 +100,11 @@ class RealtimeOpcodeConsoleTests(unittest.TestCase):
             self.assertTrue(any("901 (0x0385)" in line for line in lines))
             logger.log_event({"time": 1700000003, "event": "unimplemented", "identifier": 555, "name": "packet_555", "payload_bytes": 4, "body_hex": "01020304"})
             self.assertTrue(any("555 (0x022B) packet_555" in line for line in lines))
+            logger.log_event({"time": 1700000004, "event": "unimplemented", "identifier": 272, "name": "CS_SEND_NEWCOUPLE", "payload_bytes": 1, "subcommand": 4})
             summary = "\n".join(logger.summary_lines())
             self.assertIn("paquetes recibidos: 1, enviados: 0", summary)
             self.assertIn("555 packet_555", summary)
+            self.assertIn("272 CS_SEND_NEWCOUPLE: 1 vez(es), 1 B [subcomandos: 4]", summary)
             logger.close()
             self.assertEqual(list(Path(d).iterdir()), [])
 

@@ -356,9 +356,9 @@ class MailStore:
         # fecha de caducidad | cantidad (0x005f2266).
         # Los objetos del jardin van "guardados" (2), como en la compra (105); el estado 1 los esconde.
         state = 2 if kind == GARDEN else 0
-        shown = duration if kind == GARDEN else shop.period(duration, expires)
+        shown = shop.period(duration, expires)
         couple_uid = 0 if kind == 7 else now
         from servidor.juego.pets import is_pet_sn
-        key64 = uid if (kind == 8 or (kind == 7 and is_pet_sn(granted_sn, self.prices))) else expires
+        key64 = uid if (kind in (8, GARDEN) or (kind == 7 and is_pet_sn(granted_sn, self.prices))) else expires
         record = struct.pack("<IIBBQQ", uid, granted_sn, state, shown, key64, couple_uid) + date + struct.pack("<I", quantity)
         return [(SC_SEND_PRESENTITEM, bytes((TAKEN, kind)) + record)]

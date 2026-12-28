@@ -7,7 +7,6 @@ Estado a 11 de diciembre de 2026. Aquí solo está lo que falta programar o deci
 El juego no trae estos datos; hay que elegirlos antes de programarlos.
 
 - [ ] **Caja aleatoria** (184 → 185): qué da cada una de las 394 cajas y con qué probabilidad.
-- [ ] **Combinación «Lala Jackpot»** (2015 → 2016): qué sale al combinar.
 - [ ] **Árbol del amor**: cómo se consigue el agua del amor (60 aguas en la tabla, 10.000 Beat cada una). Sin agua no se puede jugar.
 - [ ] **Eventos de sellos y de palabras** (208, 210 y 220): cuándo se activan y qué premios dan.
 - [ ] *(Opcional)* Gastar el objeto 124 «Solicitar pareja» al proponer pareja.
@@ -51,6 +50,10 @@ El juego no trae estos datos; hay que elegirlos antes de programarlos.
   tramo (`--desde-sn`). Un aviso: la tienda la dibuja el cliente con sus
   propias tablas, así que no cambia nada para los jugadores hasta que se reparta `itemtable.slk.spak`, cosa que
   `armar_version_cliente.py` hoy no hace.
+- **Batalla Fam (modo 22):** no arranca. El cliente manda 186 `{22, 1}` para pedir los nombres de las dos Fam y el
+  servidor lo rechaza; falta contestar 187 `{22, 1, char[20], char[20]}` (0x008cf5c3).
+- **Sin parar con alguien colgado (17 y 18):** el servidor ya repite su total para que el marcador de los demás no se
+  congele (24-dic-2026), pero solo está probado con prueba automática; falta verlo con clientes reales.
 - **Otros:**
   - XIGNCODE y GameGuard: 167 y 267;
   - aviso de objetos raros en el chat: 2081 → 2082 (depende de la caja aleatoria).

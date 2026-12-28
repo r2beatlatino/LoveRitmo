@@ -102,6 +102,9 @@ PING_RATE_FACTOR = 10          # los 901 tienen su propio limite: este multiplo 
 LOGIN_DEADLINE_S = 60          # tiempo maximo de una conexion sin autenticar
 # Lo unico que envia el cliente real al login server (capturado): claves, login, listas y canales.
 LOGIN_PORT_PACKETS = {CS_REQ_KEY, CS_INTERIMKEY, *LOGIN_PACKETS, CS_REQ_SVRLIST, CS_BKG_SERVERLIST, 0x81, 177, 0x385, 0x387}
+# Paquetes cuyo primer byte es el subcomando. Sin apuntarlo, un "unimplemented" de parejas (272) solo dice
+# que el cliente pidio algo, no que pidio, y no queda mas que adivinar cual de los selectores falta.
+SELECTOR_PACKETS = {couple.CS_SEND_NEWCOUPLE, couple.CS_REQ_WRITEDESTINY, couple.CS_REQ_READDESTINY, 294}
 
 
 def diagnostic_body(identifier, body, in_room=False):
@@ -173,7 +176,7 @@ class LabServer:
         # Cuentas que ya vieron el aviso del bono de ahora (cambiar de canal vuelve a entrar: no se repite).
         self.welcomed = set()
         self.welcomes = set()
-        self.bonuses.partner, self.bonuses.couple_exp = self.couples.partner, self.couples.game_exp
+        self.bonuses.partner, self.bonuses.couple_exp = self.couples.partner, self.couples.song_amor
         # Quien termino una cancion con bonos -> si hay que volver a mandarle la sala (39), y quien ya salio de los
         # resultados (84). Se pone al dia al volver a la sala de espera: refresh_after_song.
         self.after_song = {}
@@ -497,12 +500,15 @@ class LabServer:
             if partner not in present or account in done:
                 continue
             done.update((account, partner))
-            # Sin los bonos por objeto de la cancion: la pareja solo sube mas con su propio superpoder.
-            song_exp = sum(room.session.base_exp.get(present[member].slot, 0) for member in (account, partner))
+            # Los puntos de amor salen del puesto de los dos y de la gente en la sala, no de la Exp de la
+            # cancion: la pareja solo sube mas con sus bonos de Amor y su propio superpoder.
+            ranks = [room.session.ranks.get(present[member].slot, 1) for member in (account, partner)]
             power = room.session.couple_power.get(present[account].slot, 0)
             # La misma que enseño el 81 (con el Amor de la sala y de los accesorios), si la hubo.
             gain = room.session.couple_gain.get(account)
-            old, new, exp = self.couples.add_exp(account, self.couples.game_exp(song_exp) + power if gain is None else gain)
+            if gain is None:
+                gain = min(couple.AMOR_TOPE, self.couples.song_amor(ranks[0], ranks[1], len(room.session.humans)) + power)
+            old, new, exp = self.couples.add_exp(account, gain)
             self.event("couple_exp", room_id=room.id, level=new, exp=exp)
             packets = [(couple.SC_SEND_NEWCOUPLE, couple.encode_exp(old, new, exp))]
             if new != old:
@@ -742,7 +748,17 @@ class LabServer:
                 owned = {item[1] for item in c.inventory(target)}
                 await send(couple.SC_SEND_NEWCOUPLE, self.wedding.apply_info(couple.encode_info(info, members, owned), info["a"]))
         elif body[0] == couple.SEL_MODIFY and len(body) == couple.MODIFY_SIZE:
-            await send(couple.SC_SEND_NEWCOUPLE, bytes((couple.SEL_MODIFY, int(c.modify(account, body)))))
+            # Guardar el diario es lo unico que nombra el titulo elegido: en el 273/5 que lo devuelve, el
+            # titulo (22) y su bandera son los dos campos sin comprobar contra el cliente, y entre las
+            # decoraciones y el nivel caben tres u32 (22, 26 y 30) de los que solo se rellena el primero.
+            # Sin apuntar lo que manda el cliente no hay con que cuadrarlos.
+            saved = c.modify(account, body)
+            event("couple_modify", ok=bool(saved), title=struct.unpack_from("<I", body, 33)[0],
+                  title_flag=body[37], deco=[struct.unpack_from("<I", body, 1 + 8 * i)[0] for i in range(4)],
+                  message_bytes=len(body[38:].split(b"\0", 1)[0]))
+            await send(couple.SC_SEND_NEWCOUPLE, bytes((couple.SEL_MODIFY, int(saved))))
+            if saved:
+                await self.announce_couple_title(account)
         elif body[0] == couple.SEL_INVENTORY and len(body) == 1:
             for packet in couple.encode_inventory(c.inventory(account)):
                 await send(couple.SC_SEND_NEWCOUPLE, packet)
@@ -1129,6 +1145,40 @@ class LabServer:
                                         room.id if room else 0, bool(room and room.session.started)))
         return players
 
+    @staticmethod
+    def apply_couple_to_seat(seat, info):
+        """Lo que el 34 lleva de la pareja: 97 identificador, 101 nombre, 158 casado, 159 marca y 160 anillo
+        de boda. La marca va a 1 en casados porque los anillos del 7 al 12 (weddingring.slk) tienen dos
+        imagenes y con 0 el cliente no dibuja ninguna: el casado se quedaba sin anillo y sin nombre."""
+        married = int(info["married"])
+        seat.couple = int(info["idx"])
+        seat.couple_title = int(info["title"])
+        seat.couple_flag = 1 if married else int(info["title_flag"])
+        seat.married = married
+        # La EXP de boda solo la trae WeddingExtras.state(), que es quien sabe de esas columnas.
+        seat.wedding_ring = wedding.ring(info["wedding_exp"]) if married and "wedding_exp" in info else 0
+        return seat
+
+    async def announce_couple_title(self, account):
+        """Avisa a la sala del nombre de pareja recien guardado (273/14). Sin esto, quien ya esta dentro
+        sigue viendo el de antes: el 34 con los campos de pareja solo llega al entrar."""
+        info = self.wedding.state(account) or self.couples.couple_of(account)
+        if info is None:
+            return
+        afectadas = []
+        for member in (info["a"], info["b"]):
+            room = self.rooms.room_of(member)
+            seat = room.seat_of(member) if room is not None else None
+            if seat is None:
+                continue
+            self.apply_couple_to_seat(seat, info)
+            if room not in afectadas:
+                afectadas.append(room)
+        packet = (couple.SC_SEND_NEWCOUPLE,
+                  couple.encode_title_notice(info, 1 if info["married"] else info["title_flag"]))
+        for room in afectadas:
+            await room.deliver(room.members(), [packet])
+
     async def announce_room(self, send, room, room_id, account=LOCAL_ACCOUNT, theme_id=0, slots=None, seat=None):
         """Informacion de la sala tras SC_CREATE_ROOM (receptores 0x005453f0, 0x005438b5, 0x005356f1)."""
         # El uint32 de este campo es la clave de WaitingRoomThemeTable (0xd5c730), no un id de cancion
@@ -1335,6 +1385,9 @@ class LabServer:
                         self.characters.level(account), max(1, self.characters.profile(account)["experience"]),
                         fam=self.fams.tag(account), titles=titles, keep_title=keep_title,
                         whole_set=look.whole_set, accessories=look.accessories)
+            pareja = (self.wedding.state(account) or self.couples.couple_of(account)) if creation is not None else None
+            if pareja is not None:
+                self.apply_couple_to_seat(seat, pareja)
             if creation is not None:
                 seat.wear(self.characters)
             return seat
@@ -2108,6 +2161,12 @@ class LabServer:
                             seat.titles, seat.keep_title = self.characters.titles(account)
                             # El 34 actualizado para que el resto de la sala vea los titulos nuevos.
                             await room.deliver(room.members(), rooms.Room.player_packets(seat)[:1])
+                elif identifier == shop.CS_REQ_COMBINATION and logged_in:
+                    # 2015: combinacion «Lala Jackpot». Cinco premios por correo (servidor/juego/lala_jackpot.py).
+                    packets, detail = shop.combine_items(self.characters, body, account, mail=self.mail)
+                    event("combination", **detail)
+                    for packet in packets:
+                        await send(*packet)
                 elif identifier == attendance.CS_REQ_ATTENDANCE and logged_in:
                     replies = self.attendance.handle_event(account, body)
                     if body and body[0] == attendance.EVT_SEL_CLAIM and replies:
@@ -2136,7 +2195,7 @@ class LabServer:
                     pass
                 else:
                     extra = diagnostic_body(identifier, body, in_room)
-                    event("unimplemented", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra, subcommand=body[0] if identifier == 294 and body else None)
+                    event("unimplemented", identifier=identifier, name=self.records.get(identifier, {}).get("name"), payload_bytes=len(body), **extra, subcommand=body[0] if body and identifier in SELECTOR_PACKETS else None)
         except (asyncio.IncompleteReadError, ConnectionError) as error:
             event("disconnected", reason=type(error).__name__, last_received=last_received, last_sent=last_sent, in_room=in_room)
         except (ValueError, KeyError, TimeoutError) as error:

@@ -51,6 +51,16 @@ CLIENT_FIXES = (
     # desactivado sin impedir abrir la ayuda manual con el boton AYUDA).
     (0x008519d7, "89480888480c88480d89480ec3", "89480889480c89480efe400dc3",
      "BeginnerHelpManager::ctor: desactivar cartel automatico de ayuda (+0x0d = 1)"),
+    # Movimiento de Pareja («Tomados de las manos», «Paseo en la espalda»): el juego lo rechaza con el texto 641 si
+    # cualquiera de los dos lleva puesto un objeto con movimiento (0x007fcd4d: monturas, propulsores...). Lo mira al
+    # pedirlo y otra vez en todos los clientes de la sala al empezar, con una copia para la sala normal y otra para la
+    # VIP. El primer resultado queda en ebx y se sigue usando como 0: por eso se pone a cero y no basta con saltarlo.
+    (0x00539cee, "85db59590f858e03000085c00f8586030000", "33db595990909090909085c0909090909090",
+     "Movimiento de Pareja con el paseo puesto: pedirlo"),
+    (0x0057acc3, "85db59590f85d900000085c00f85d1000000", "33db595990909090909085c0909090909090",
+     "Movimiento de Pareja con el paseo puesto: empezar en la sala normal"),
+    (0x005826c6, "85db59590f85d900000085c00f85d1000000", "33db595990909090909085c0909090909090",
+     "Movimiento de Pareja con el paseo puesto: empezar en la sala VIP"),
     # CPopupShout (0x0041daec): el juego valida byte a byte con char con signo (cmp al, 0; jl SHOUT_NO_SPECIAL_CHARACTERS),
     # rechazando tildes, enies y signos latinos (0x80..0xff en cp1252). Quitar el salto por signo permite tildes.
     (0x0041daec, "7c4e", "9090",

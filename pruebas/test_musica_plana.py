@@ -16,13 +16,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from pruebas.exe_original import es_el_original
 from herramientas.musica_plana import LAB_KEY, check_ogg, musicdata_body, sample_ogg
 from servidor.juego.musicdata import (CIPHER_SPAN, HEADER_SIZE, Blowfish, MusicCatalog, ogg_from_snb, pi_tables,
                                       snb_from_ogg)
 
 BASE = Path(__file__).resolve().parents[1]
 EXE = Path(os.environ.get("LOVERITMO_EXE") or BASE / "client-firmado" / "LoveRitmo.exe")
-HAS_EXE = EXE.is_file()
+HAS_EXE = es_el_original(EXE)
 
 
 class LlavesTests(unittest.TestCase):

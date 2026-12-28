@@ -270,6 +270,7 @@ class RoomSession:
         self.reward_accounts = {}
         # Exp de la cancion sin bonos y Exp de pareja del superpoder, por puesto (las usa couple_results).
         self.base_exp = {}
+        self.ranks = {}
         self.couple_power = {}
         self.power_love = 0
         # Bonos de sala, accesorios, Fam y joya de la ultima cancion, por puesto (team_bonuses); la Exp de pareja y los
@@ -583,9 +584,11 @@ class RoomSession:
         # De quien es cada premio: se guarda despues de repartir el 81, y mientras alguien puede salir o sentarse.
         self.reward_accounts = {slot: human["account"] for slot, human in self.humans.items()}
         base = {}
+        # El puesto de cada uno, que ademas da los puntos de amor (couple.song_amor).
+        self.ranks = {slot: 1 + sum(score > self.scores[slot] for score in everyone) for slot in self.humans}
         if self.played_s >= MIN_REWARD_S:
             # Los premios salen de los puntos sin aumentar; el puesto, del marcador que ven todos.
-            base = {slot: song_rewards(self.base_score(slot), 1 + sum(score > self.scores[slot] for score in everyone), len(self.humans), self.mode,
+            base = {slot: song_rewards(self.base_score(slot), self.ranks[slot], len(self.humans), self.mode,
                                        self.judge_tally.get(slot))
                     for slot in self.humans}
         self.base_exp = {slot: exp for slot, (exp, _) in base.items()}
@@ -645,7 +648,7 @@ class RoomSession:
             for account, slot in slots.items():
                 partner = slots.get(self.bonuses.partner(account))
                 if partner is not None:
-                    amount = self.bonuses.couple_exp(self.base_exp.get(slot, 0) + self.base_exp.get(partner, 0))
+                    amount = self.bonuses.couple_exp(self.ranks.get(slot, 1), self.ranks.get(partner, 1), len(self.humans))
                     self.couple_power[slot] = amount * love // 100
         struct.pack_into("<I", header, 12, self.power_sn)
         self.power_sn, self.power_spent = 0, True
@@ -658,6 +661,7 @@ class RoomSession:
         from collections import Counter
         from servidor.juego.bonuses import (ACC_BEAT, ACC_EXP, ACC_FAM, ACC_LOVE, ACC_SUPER, ACC_VIP, COUPLE_JEWELS,
                                             FAM_BEAT, FAM_EXP, FAM_MIN_PLAYERS, VIP_ROOMS)
+        from servidor.juego import couple
         from servidor.juego.fam import SONG_POINTS
         from servidor.juego.rewards import FIELD_MAX
         from servidor.juego.pets import song_exp_gain
@@ -699,7 +703,11 @@ class RoomSession:
                                    pet_exp=pet_exp)
             if vip or extra:
                 self.header_extra[account] = (vip, extra)
-            # Puntos de Fam de la cancion: el % de Fam de los accesorios y la mascota solo vale con otro de la Fam en la sala.
+            # Puntos de Fam de la cancion. El Bonus_Fam es un PORCENTAJE, como las demas columnas de la tabla de
+            # evoluciones donde vive (ahi Bonus_Fam va de 10 a 45 y Bonus_Exp, que es porcentaje sin discusion, de
+            # 15 a 50). Lo que fallaba era la base: con SONG_POINTS = 1 la division entera se comia el bono entero
+            # y todo accesorio de Fam valia lo mismo que no llevar ninguno. Con base 100 suma los puntos que dice.
+            # Solo cuenta con otro de la Fam en la sala.
             self.fam_points[account] = SONG_POINTS * (100 + (worn[ACC_FAM] + pet_fam if fam_ok else 0)) // 100
         accounts = {slot: account for account, slot in slots.items()}
         for slot, team in self.team.items():
@@ -710,7 +718,9 @@ class RoomSession:
             # del superpoder de pareja, todo dentro del tope de EXP. Lo que se guarda es lo que enseña el 81 (i16).
             love = min(team["love"] + self.team[partner]["love"] - (room[2] if room else 0) + self.power_love,
                        store.exp_cap)
-            amount = store.couple_exp(self.base_exp.get(slot, 0) + self.base_exp.get(partner, 0)) * (100 + love) // 100
+            amount = min(couple.AMOR_TOPE,
+                         store.couple_exp(self.ranks.get(slot, 1), self.ranks.get(partner, 1), len(self.humans))
+                         * (100 + love) // 100)
             for member in (slot, partner):
                 self.couple_gain[accounts[member]] = min(FIELD_MAX, amount)
 
@@ -771,8 +781,6 @@ class RoomSession:
     def add_bot(self, slot, profile):
         """Sienta un bot en un puesto libre de la sala de espera (GM o panel). Devuelve sus 34/41 (y su
         equipo, 112, en los modos por equipos): los mismos paquetes que ve la sala cuando entra alguien."""
-        from servidor.comun.protocol import encode_room_player
-        from servidor.juego.progression import LEVEL_XP
         if self.started:
             raise ValueError("La partida ya empezó")
         if slot in self.occupied() or not 0 <= slot < self.CAPACITY:
@@ -782,10 +790,17 @@ class RoomSession:
         self.bot_count = len(self.bots)
         self.bot_scores[slot] = self.bot_combos[slot] = self.bot_wows[slot] = 0
         self.teams[slot] = (1 if members.count(1) <= members.count(2) else 2) if self.mode in TEAM_MODES else 0
+        packets = self.bot_packets(slot)
+        return [packets[0], (41, struct.pack("<BBI", 1, slot, 1000 + slot)), *packets[1:]]
+
+    def bot_packets(self, slot):
+        """34 de un bot sentado y su equipo (112). Sin su marca de listo, que es un 41 y se invierte."""
+        from servidor.comun.protocol import encode_room_player
+        from servidor.juego.progression import LEVEL_XP
+        profile = self.bots[slot]
         packets = [(34, encode_room_player(1000 + slot, profile["name"].encode("cp1252"), profile["appearance"], slot=slot,
-                                           level=profile["level"], experience=LEVEL_XP[profile["level"]])),
-                   (41, struct.pack("<BBI", 1, slot, 1000 + slot))]
-        if self.teams[slot]:
+                                           level=profile["level"], experience=LEVEL_XP[profile["level"]]))]
+        if self.teams.get(slot):
             packets.append((112, bytes((slot, self.teams[slot]))))
         return packets
 
@@ -1257,9 +1272,9 @@ class RoomSession:
                     "wait_for_round": None, "wait_deadline": 0.0}
         if self.mode == 16:
             # fighters: puesto que pelea por cada equipo (None si se fue); place: lugar que dejo quien se fue;
-            # closed: ultima secuencia que ya no abre pelea.
+            # closed: ultima secuencia que ya no abre pelea; marks: calificacion sumada de cada luchador.
             return {"fighters": {team: self.dance_team(team)[0] for team in (1, 2)}, "place": {1: 0, 2: 0},
-                    "closed": -1, "played": 0, "points": {1: 0, 2: 0}}
+                    "closed": -1, "played": 0, "points": {1: 0, 2: 0}, "marks": {1: 0, 2: 0}}
         if self.mode == 27:
             # notes: (puntos, juicio, base de respaldo) de la nota en curso; left: puntos de quienes se fueron;
             # dances: ultimo baile visto con cada juicio, para los bots.
@@ -1427,8 +1442,10 @@ class RoomSession:
             if sequence <= state["closed"]:
                 return packets
             if pending is None:
-                pending = self.pending[0] = {"key": sequence, "records": {}, "since": time.monotonic(), "wait": FIGHT_WAIT_S}
+                pending = self.pending[0] = {"key": sequence, "records": {}, "judges": {},
+                                             "since": time.monotonic(), "wait": FIGHT_WAIT_S}
             pending["records"].setdefault(slot, total - before)
+            pending["judges"].setdefault(slot, judge)
             if set(pending["records"]) >= set(self.humans):
                 packets += self.dance_close()
             return packets
@@ -1453,10 +1470,12 @@ class RoomSession:
         pending, state = self.pending.pop(0, None), self.mode_state
         if not self.started or pending is None and not (final and state["played"]):
             return []
-        fighters, points = state["fighters"], state["points"]
+        fighters, points, marks = state["fighters"], state["points"], state["marks"]
         if pending is not None:
             for team in (1, 2):
                 points[team] += pending["records"].get(fighters[team], 0)
+                # Quien no contesta la secuencia se queda con UY (0), el juicio mas bajo.
+                marks[team] += pending["judges"].get(fighters[team], 0)
             state["played"] += 1
             state["closed"] = pending["key"]
         if not final and state["played"] < FIGHT_SEQUENCES and None not in fighters.values():
@@ -1466,15 +1485,23 @@ class RoomSession:
         if None in fighters.values() and fighters[1] != fighters[2]:
             # Sin luchador se pierde: el cliente solo busca al siguiente en el equipo que pierde (0x008c0340).
             winner = 2 if fighters[1] is None else 1
-        else:
+        elif fighters[1] is None:
             # Si se fueron los dos, decide el marcador: con un empate nadie volveria a pelear.
-            first, second = totals if fighters[1] is None else (red, blue)
+            first, second = totals
+            winner = 1 if first > second else 2 if second > first else 0
+        else:
+            # Gana la calificacion, no los puntos (juicios: 0 UY, 1 MAL, 2 NORMAL, 3 BIEN, 4 WOW). Antes
+            # decidian los puntos, y un BIEN con combo sumaba mas que un WOW y le ganaba la pelea. Con la
+            # misma calificacion desempatan los puntos, como hace el cliente al acabar (0x008c1d8c).
+            first, second = marks[1], marks[2]
+            if first == second:
+                first, second = red, blue
             winner = 1 if first > second else 2 if second > first else 0
         if winner:
             # La secuencia siguiente es la del cambio de sitio: nadie manda juicio (0x00903bfb, 0x008c065a).
             state["closed"] = (state["closed"] if sequence is None else sequence) + 1
             self.dance_rotate(3 - winner)
-        state.update(played=0, points={1: 0, 2: 0})
+        state.update(played=0, points={1: 0, 2: 0}, marks={1: 0, 2: 0})
         # ganador 0..2 (sin comprobar en 0x008c0340) | puntos de la pelea (el cliente no los lee) | puntaje
         # acumulado de rojo y azul. Esos dos van al marcador CRndTeamDanceFighterScore (+0x107, 0x0077508d desde
         # 0x008c052a), que solo llena este paquete; al final de la partida desempata cuando los dos equipos tienen los

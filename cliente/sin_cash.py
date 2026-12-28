@@ -98,6 +98,15 @@ ALTAVOZ = (
     (0x41F020, "8b038bcbff50", "8365e400eb0b", "C8 compra rapida de altavoz: no fuerza Cash; el 104 sale con pago 2"),
 )
 
+# Lala Jackpot (GeneralItemContent_Combination): al llenar la lista de materiales descarta lo que se paga en Beat (vfn+0x28
+# == GMoney). Con todo pasado a Beat no quedaba nada que elegir en ninguna pestaña. Se compara con -1, que no es ningun tipo:
+# lo puesto y lo que caduca sigue fuera, como en el juego original.
+JACKPOT = (
+    (0x4EB593, "83f801", "83f8ff", "C10 Lala Jackpot: la ropa en Beat (antes Cash) sirve de material"),
+    (0x4EB67E, "83f801", "83f8ff", "C10 Lala Jackpot: los accesorios en Beat (antes Cash) sirven de material"),
+    (0x4EB743, "83f801", "83f8ff", "C10 Lala Jackpot: los conjuntos en Beat (antes Cash) sirven de material"),
+)
+
 # Boton Tienda del lobby sin la estrella "80%" (cliente/boton_tienda.py): el lobby carga sus tres imagenes con
 # push "itemshop_bt_*.png" (R 0x527313/0x527326/0x527339, carpeta UI\LobbyRenewal); se empuja el mismo texto 4 bytes
 # mas adelante, "shop_bt_*.png", que son las imagenes nuevas. Solo si estan en la carpeta (install(boton_tienda=True)).
@@ -293,7 +302,7 @@ def install(source, boton_tienda=False, en_disco=False):
     output[lugar:lugar + 4] = nuevo
     changes.append({"address": hex(ranura), "file_offset": lugar, "before": struct.pack('<I', antes).hex(), "after": nuevo.hex(),
                     "meaning": motivo})
-    for sitio, antes, despues, motivo in SIN_CARGAR + ALTAVOZ + (BOTON_TIENDA if boton_tienda else ()):
+    for sitio, antes, despues, motivo in SIN_CARGAR + ALTAVOZ + JACKPOT + (BOTON_TIENDA if boton_tienda else ()):
         antes, despues = bytes.fromhex(antes), bytes.fromhex(despues)
         lugar = image.get_offset_from_rva(sitio - IMAGE)
         if source[lugar:lugar + len(antes)] != antes:

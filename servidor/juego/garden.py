@@ -19,6 +19,9 @@ from pathlib import Path
 
 CS_REQ_FLOWERGARDEN, SC_ANS_FLOWERGARDEN, SC_SEND_INVENTORY_FLOWERGARDEN = 2034, 2035, 2033
 CS_ITEM_SELL, SC_ITEM_SELL = 198, 199
+# El 2033 cuenta los objetos en un u8, asi que de ahi no pasa: lo que sobre no llega al cliente.
+INVENTORY_MAX = 255
+PERMANENT = 4                 # opcion de compra "indefinido" (1 dia, 2 semana, 3 mes; CPurchaseDayType 0x005a63cc)
 GARDEN_ITEM = 0x11
 SKIN, POT, SEED = 0, 1, 2
 POTS = 56                     # 7 paginas de 8 huecos
@@ -142,6 +145,17 @@ class GardenStore:
         keys = ("pot_uid", "pot_sn", "seed_uid", "seed_sn", "grow_end", "spoil_end", "helper", "helper_state")
         return {row[0]: dict(zip(keys, row[1:])) for row in rows}
 
+    @staticmethod
+    def shown_duration(duration, expires):
+        """Tipo de periodo del objeto, igual que en el resto de la tienda (shop.period): 1 sin caducidad, 2 con fecha.
+
+        El cliente escribe "Ilimitado" con 0 o 1 (0x006794c5, 0x00679623) y con cualquier otro valor cuenta contra la
+        fecha: la opcion de compra tal cual (4, indefinido) sale como "Menos de 1 hora", y una piel de un dia (1), como
+        ilimitada. Visto en el juego el 2026-12-27.
+        """
+        from servidor.juego import shop
+        return shop.period(duration or PERMANENT, expires)
+
     def in_use(self, account):
         used = {self.garden(account)["skin_uid"]}
         for pot in self.pots(account).values():
@@ -149,18 +163,34 @@ class GardenStore:
         return used
 
     # --- paquetes ---------------------------------------------------------------------------------
-    def inventory(self, account):
-        """2033: u8 n | n x 25 B (uid, SN, caducidad, estado, duracion, fecha). Cierra la cadena del 15."""
+    def inventory_rows(self, account):
+        """Lo que el 2033 le dice al cliente, en su orden y ya cortado: {uid: (SN, caducidad, duracion)}.
+
+        Es la unica fuente de lo que el cliente tiene en su inventario de jardin. harvest() la mira antes de
+        mandar el 199, porque pots() no filtra nada de lo que esta consulta si filtra y el cliente no perdona un
+        uid que no tenga (ver harvest).
+        """
         rows = {uid: (sn, expires, duration) for uid, sn, expires, duration in self.connection.execute(
             "SELECT uid, item_sn, expires, duration FROM character_shop_items WHERE account = ? AND item_type = ? "
             "AND (expires = 0 OR expires > ?) ORDER BY uid", (account, GARDEN_ITEM, int(clock())))}
         rows[BASIC_SKIN_UID + account] = (BASIC_SKIN, 0, 4)
+        return dict(list(rows.items())[:INVENTORY_MAX])
+
+    def inventory(self, account):
+        """2033: u8 n | n x 25 B (uid, SN, clave, estado, duracion, fecha). Cierra la cadena del 15.
+
+        La clave (u64) tiene que ser distinta en cada objeto, como en los generales: el cliente la usa para un segundo
+        mapa (0x0080b643) y al borrar busca ahi sin comprobar (0x0080a85d). Con la caducidad, todo lo que no caduca
+        compartia el 0: la primera cosecha o venta borraba esa entrada y la siguiente cerraba el juego ("invalid
+        map/set<T> iterator", prod, 2026-12-25). El tiempo restante sale de la fecha, no de aqui (0x0080b3f7).
+        """
         used = self.in_use(account)
         records = []
-        for uid, (sn, expires, duration) in list(rows.items())[:255]:
+        for uid, (sn, expires, duration) in self.inventory_rows(account).items():
             expiry = datetime.fromtimestamp(expires) if expires else None
             date = (expiry.year, expiry.month, expiry.day, expiry.hour, expiry.minute, expiry.second) if expiry else (0,) * 6
-            records.append(SET_ITEM.pack(uid, sn, expires, IN_USE if uid in used else FREE, duration, *date))
+            records.append(SET_ITEM.pack(uid, sn, uid, IN_USE if uid in used else FREE,
+                                         self.shown_duration(duration, expires), *date))
         return bytes((len(records),)) + b"".join(records)
 
     def pot_record(self, index, pot, now):
@@ -364,6 +394,9 @@ class GardenStore:
             raise ValueError("la flor aun no ha crecido")
         seed = ITEMS[pot["seed_sn"]]
         harvested = now < pot["spoil_end"]
+        # Si el uid no esta en el inventario que tiene el cliente (pots() no filtra nada, inventory_rows() corta en
+        # INVENTORY_MAX), no se le nombra: borraria con un iterador invalido (0x00828012).
+        avisable = pot["seed_uid"] in self.inventory_rows(account)
         self.drop_seed(account, index, pot["seed_uid"])
         profile = self.characters.profile(account)
         garden = self.garden(account)
@@ -394,8 +427,8 @@ class GardenStore:
         # Ultimo byte = 1: el cliente avisa de que hay un premio en el buzon (GARDEN_RANDOMREWARD, 0x0085361e).
         payload = struct.pack("<BIIIIIBIB", int(harvested), profile["experience"], profile["beat"], garden_exp, int(harvested),
                               love, index, profile["hearts"], int(prize is not None))
-        removed = (SC_ITEM_SELL, struct.pack("<BBII", 1, GARDEN_ITEM, pot["seed_uid"], profile["beat"]))
-        packets = [(SC_ANS_FLOWERGARDEN, bytes((1, 7)) + payload), removed, (SC_ANS_FLOWERGARDEN, bytes((1, 11))), self.balances(account)]
+        removed = [(SC_ITEM_SELL, struct.pack("<BBII", 1, GARDEN_ITEM, pot["seed_uid"], profile["beat"]))] if avisable else []
+        packets = [(SC_ANS_FLOWERGARDEN, bytes((1, 7)) + payload), *removed, (SC_ANS_FLOWERGARDEN, bytes((1, 11))), self.balances(account)]
         return packets + ([prize] if prize is not None else [])
 
     def prize(self, account, seed, pot):
@@ -459,7 +492,9 @@ class GardenStore:
                                (uid, account, GARDEN_ITEM, sn, duration, expires, now, price, field, 1))
         profile = self.characters.profile(account)
         balances = tuple(profile[k] for k in ("beat", "cash", "bonus_cash", "hearts", "points"))
-        return (shop.encode_reply(shop.OK, uid, sn, balances, kind=GARDEN_ITEM, duration=duration, expires=expires, purchased=now, state=FREE),
+        return (shop.encode_reply(shop.OK, uid, sn, balances, kind=GARDEN_ITEM,
+                                  duration=self.shown_duration(duration, expires), expires=uid, date_expires=expires,
+                                  purchased=now, state=FREE),
                 dict(request, result="comprado", uid=uid, name=item["name"], price=price, currency=field, expires=expires))
 
     def sell(self, account, body):

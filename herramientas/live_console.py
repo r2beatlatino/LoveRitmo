@@ -58,6 +58,8 @@ def format_event(event, limit=CONSOLE_BODY_BYTES):
             head += f" ({event['payload_bytes']} B)"
         if kind == "unimplemented":
             head += "  SIN RESPUESTA"
+            if event.get("subcommand") is not None:
+                head += f" (subcomando {event['subcommand']})"
         body = body_text(event, limit)
         style = "warn" if kind == "unimplemented" else ("recv" if kind == "received" else "sent")
         return head + (f"  {body}" if body else ""), style
@@ -124,8 +126,12 @@ class Session:
             self.last_packet = f"{kind} {identifier} {event.get('name') or '?'}"
         text, style = format_event(event, self.limit)
         if kind == "unimplemented":
-            entry = self.pending.setdefault(identifier, {"name": event.get("name") or "?", "count": 0, "size": event.get("payload_bytes"), "bodies": []})
+            entry = self.pending.setdefault(identifier, {"name": event.get("name") or "?", "count": 0, "size": event.get("payload_bytes"), "bodies": [], "subs": []})
             entry["count"] += 1
+            # El subcomando (primer byte) de los paquetes que llevan varias peticiones dentro: sin el,
+            # el resumen solo dice que falta "algo del 272" y no cual de sus selectores.
+            if event.get("subcommand") is not None and event["subcommand"] not in entry.setdefault("subs", []):
+                entry["subs"].append(event["subcommand"])
             body = body_text(event, FILE_BODY_BYTES)
             if body and body not in entry["bodies"] and len(entry["bodies"]) < 3:
                 entry["bodies"].append(body)
@@ -150,7 +156,9 @@ class Session:
             lines.append("SOLICITUDES SIN RESPUESTA (lo que hay que implementar):")
             for identifier, entry in self.pending.items():
                 size = f", {entry['size']} B" if entry["size"] is not None else ""
-                lines.append(f"  {identifier} {entry['name']}: {entry['count']} vez(es){size}")
+                subs = ", ".join(str(sub) for sub in sorted(entry.get("subs") or []))
+                lines.append(f"  {identifier} {entry['name']}: {entry['count']} vez(es){size}"
+                             + (f" [subcomandos: {subs}]" if subs else ""))
                 for body in entry["bodies"]:
                     lines.append(f"      cuerpo (hex): {body}")
         else:

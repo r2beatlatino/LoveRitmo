@@ -155,6 +155,12 @@ class Seat:
     fam: tuple = None
     titles: tuple = (0, 0, 0)
     keep_title: int = 0
+    # Pareja: el 34 la lleva en 97 (identificador), 101 (titulo), 158 (casado) y 159 (marca del titulo).
+    couple: int = 0
+    couple_title: int = 0
+    couple_flag: int = 0
+    married: int = 0
+    wedding_ring: int = 0
     whole_set: int = 0xFFFFFFFF
     accessories: tuple = ()
     accessory_uids: tuple = ()
@@ -390,7 +396,10 @@ class Room:
                                         experience=seat.experience, group=seat.group, fam=seat.fam,
                                         titles=seat.titles, keep_title=seat.keep_title,
                                         whole_set=seat.whole_set, accessories=seat.accessory_uids or seat.accessories,
-                                        ready=seat.ready, in_shop=seat.in_shop, pet=seat.pet))]
+                                        ready=seat.ready, in_shop=seat.in_shop, pet=seat.pet,
+                                        couple=seat.couple, couple_title=seat.couple_title,
+                                        couple_flag=seat.couple_flag, married=seat.married,
+                                        wedding_ring=seat.wedding_ring))]
 
     # --- listo ----------------------------------------------------------------------------------
     @staticmethod
@@ -455,15 +464,26 @@ class Room:
         await self.deliver([seat], packets)
 
     def hold(self, seat, packets):
-        """Lo que se le puede mandar ya a quien esta volviendo; el resto queda en seat.held. Los bots no estan en known
-        ni los repite catch_up: lo suyo pasa siempre."""
+        """Lo que se le puede mandar ya a quien esta volviendo; el resto queda en seat.held."""
         now = []
         for packet in packets:
             identifier, body = packet
-            if identifier == 34:
-                wait = self.seat_of(int.from_bytes(body[:4], "little")) is not None
+            if identifier in (34, SC_BROADCAST_READY):
+                # Quien entra (persona o bot) lo repone catch_up, y las marcas de listo, settle. Un 41 antes que su 34
+                # lo cerraria (0x00537fee).
+                wait = True
             elif identifier in (SC_BROADCAST_LEAVE_ROOM, SC_BROADCAST_SLOT):
-                wait = (body[1], body[0]) in seat.known or any(other == 34 and held[4] == body[0] for other, held in seat.held)
+                conocido = ((body[1], body[0]) in seat.known
+                            or any(other == 34 and held[4] == body[0] for other, held in seat.held))
+                if not conocido and identifier == SC_BROADCAST_LEAVE_ROOM:
+                    # Su cliente no tiene montado ese puesto: el 35 lo cerraria, porque
+                    # WaitingRoomPlayer_Leave usa el jugador sin comprobar nulo (0x0058823b). Se tira en vez
+                    # de retenerlo porque no hay nada que quitarle, y catch_up rehace su sala desde el censo
+                    # al volver. Pasaba con quien cambia de grupo mientras los demas vuelven: move() le da
+                    # (grupo, puesto) nuevos, asi que su 35 ya no nombra el puesto del censo y el 37 del
+                    # cambio no lo tapa como el 34 de quien entra.
+                    continue
+                wait = conocido
             else:
                 wait = identifier == SC_TOGGLE_PLAYER_WATCHER or bool(seat.held) and identifier in AFTER_ROSTER
             (seat.held if wait else now).append(packet)
@@ -481,7 +501,9 @@ class Room:
         return packets + [packet for packet in held if packet[0] in AFTER_ROSTER]
 
     def roster(self):
-        return {(other.group, other.slot): other.account for other in self.members()}
+        """Quien ocupa cada (grupo, puesto): la cuenta, o ("bot", nombre)."""
+        return {(other.group, other.slot): other.account for other in self.members()} | {
+            (0, slot): ("bot", profile["name"]) for slot, profile in self.session.bots.items()}
 
     def catch_up(self, seat):
         """35/88 de quien se fue y 34 de quien entro mientras el jugador estaba en la partida o en los resultados.
@@ -497,7 +519,7 @@ class Room:
             return [], set()
         now = self.roster()
         packets, fresh = [], set()
-        for (group, slot), account in sorted(known.items()):
+        for (group, slot), account in sorted(known.items(), key=lambda item: item[0]):
             if account != seat.account and (account is None or now.get((group, slot)) != account):
                 if account is not None:
                     packets.append((SC_BROADCAST_LEAVE_ROOM, bytes((slot, group))))
@@ -508,6 +530,9 @@ class Room:
             if other is not seat and known.get((other.group, other.slot)) != other.account:
                 packets += self.player_packets(other)
                 fresh.add(other.account)
+        for slot in sorted(self.session.bots):
+            if known.get((0, slot)) != now[0, slot]:
+                packets += self.session.bot_packets(slot)   # su 41 sale con el de los demas bots, en settle
         if self.master_seat() is not None and known_master != (self.master_group, self.master):
             packets.append(self.master_packet())
         return packets, fresh

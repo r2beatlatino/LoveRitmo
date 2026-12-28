@@ -74,17 +74,18 @@ class SessionCase(unittest.TestCase):
 
 
 class ScoringConfigTests(unittest.TestCase):
-    def test_default_raise_and_neutral_values(self):
+    def test_default_is_neutral_so_both_sides_of_the_screen_match(self):
+        # El contador propio lo escribe el cliente con sus puntos: un aumento solo se veria en la tabla.
         config = server_config.validate({})
-        self.assertEqual(scoring.from_config(config), scoring.Scoring(percent=150))
+        self.assertEqual(scoring.from_config(config), scoring.NEUTRAL)
         # Sin configuracion (laboratorio viejo) no cambia nada.
         self.assertEqual(scoring.from_config({}), scoring.NEUTRAL)
 
-    def test_example_file_has_the_default_raise(self):
+    def test_example_file_has_the_default(self):
         path = Path(__file__).resolve().parents[1] / "server.example.json"
         if not path.is_file():
             self.skipTest("la imagen de Docker no lleva server.example.json")
-        self.assertEqual(scoring.from_config(json.loads(path.read_text(encoding="utf-8"))), scoring.Scoring(percent=150))
+        self.assertEqual(scoring.from_config(json.loads(path.read_text(encoding="utf-8"))), scoring.NEUTRAL)
 
     def test_server_json_and_environment(self):
         config = server_config.validate({"score_percent": 200, "score_mode_percent": {"17": 120},
@@ -443,7 +444,7 @@ class ServerScoreTests(base.ServerTestCase):
 
     async def test_two_clients_see_and_save_the_same_raised_score(self):
         self.assertEqual(self.server.scoring, scoring.from_config(self.server.config))
-        self.server.scoring = scoring.from_config(server_config.validate({}))
+        self.server.scoring = scoring.from_config(server_config.validate({"score_percent": 150}))
         alice, bob, _, _ = await self.two_players_in_a_room()
         await bob.send(40, b"\x01")   # sin su listo no empieza
         await base.drain_until(alice, lambda got: any(i == 41 for i, _ in got))
