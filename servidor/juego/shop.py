@@ -158,6 +158,8 @@ def consolidate_general_stacks(store, account=1):
 # "Corazon" a secas, no lleva numero en el nombre: se le ponen 50 porque cuesta lo mismo que el x50.
 HEART_PACKS = {34: 10, 35: 50, 36: 100, 37: 50, 68: 62, 69: 130, 130: 1000, 336: 10, 337: 50, 338: 100}
 TITLE_ITEMS = {16: "reset_titles", 17: "set_keep_title", 19: "pop_title"}
+RENAME_ITEM_SN = 8
+RENAME_OK, RENAME_TAKEN, RENAME_INVALID, RENAME_DENIED = 1, 2, 3, 4
 CS_REQ_USEITEM, SC_SEND_USEITEM, CS_ITEM_DELETE, SC_ITEM_DELETE, SC_SEND_INVENTORY_EVENT = 184, 185, 127, 128, 24
 BATCH_BOX_MAX = 10
 
@@ -250,9 +252,54 @@ def expand_friends(store, account, prices, now):
             dict(item_sn=sn, uid=uid, price=price, expansions=messenger.expansions(connection, account), result='usado'))
 
 
-def use_item(store, body, account=1, now=None, mail=None, rng=None):
-    """184 <I sn> o <IB sn, count>: gasta el objeto mas antiguo de ese SN (hasta BATCH_BOX_MAX cajas). Devuelve (paquetes, detalle)."""
+def rename_character(store, body, account=1, now=None):
+    """184 <I 8><20s apodo>: usa 'Cambiar ID' (SN 8). Devuelve 185 <IB20s> (codigo 1 + apodo) o <IB> (2/3/4/0)."""
     now = int(time.time() if now is None else now)
+    sn, raw_field = struct.unpack('<I20s', body)
+    raw_name = raw_field.split(b'\0', 1)[0]
+    reply = lambda code, name_bytes=b'': (
+        SC_SEND_USEITEM,
+        struct.pack('<IB20s', sn, code, name_bytes) if code == RENAME_OK else struct.pack('<IB', sn, code),
+    )
+    creation = store.get(account)
+    if creation is None:
+        return [reply(RENAME_DENIED)], dict(item_sn=sn, result='sin_personaje')
+    connection = store.connection
+    with connection:
+        rows = connection.execute(
+            'SELECT uid, quantity FROM character_shop_items '
+            'WHERE account=? AND item_type=8 AND item_sn=? AND (expires=0 OR expires>?) ORDER BY uid',
+            (account, sn, now),
+        ).fetchall()
+        if not rows:
+            return [reply(0)], dict(item_sn=sn, result='sin_objeto')
+        try:
+            decoded = raw_name.decode('cp1252')
+        except UnicodeDecodeError:
+            decoded = None
+        if not raw_name or raw_name != raw_name.strip() or len(raw_name) > 19 or decoded is None or any(c < 32 or c == 127 for c in raw_name):
+            return [reply(RENAME_INVALID)], dict(item_sn=sn, result='nombre_invalido')
+        current = bytes(creation[:20]).split(b'\0', 1)[0]
+        existing = store.account_by_name(raw_name)
+        if (existing is not None and existing != account) or raw_name == current:
+            return [reply(RENAME_TAKEN)], dict(item_sn=sn, result='nombre_ocupado')
+        uid, _qty = rows[0]
+        available = sum(q for _, q in rows)
+        deleted_uids = _consume_general_rows(connection, account, rows, 1)
+        remaining_after = available - 1
+        padded = raw_name.ljust(20, b'\0')
+        connection.execute('UPDATE characters SET creation=? WHERE account=?', (padded + creation[20:], account))
+    consume_packets = _consumed_batch_packets(store, account, deleted_uids, remaining_after)
+    return ([reply(RENAME_OK, padded), *consume_packets],
+            dict(item_sn=sn, uid=uid, old_name=current.decode('cp1252', errors='replace'),
+                 new_name=decoded, remaining=remaining_after, result='renombrado'))
+
+
+def use_item(store, body, account=1, now=None, mail=None, rng=None):
+    """184 <I sn>, <IB sn, count> o <I 8><20s apodo>: gasta el objeto mas antiguo de ese SN. Devuelve (paquetes, detalle)."""
+    now = int(time.time() if now is None else now)
+    if len(body) == 24 and struct.unpack_from('<I', body)[0] == RENAME_ITEM_SN:
+        return rename_character(store, body, account=account, now=now)
     if len(body) == 4:
         sn, count, batch = struct.unpack('<I', body)[0], 1, False
     elif len(body) == 5:
