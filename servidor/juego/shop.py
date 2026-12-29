@@ -13,7 +13,7 @@ CS_ITEM_BUY, SC_ITEM_BUY = 104,105
 REQUEST=struct.Struct('<BBIBBI')
 RESPONSE=struct.Struct('<BBIIIBBQQH5BI5I')
 ITEM_BUY_REQUEST_SIZE,ITEM_BUY_REPLY_SIZE=REQUEST.size,RESPONSE.size
-OK,NOBUY,NOMONEY,NOCASH=1,2,4,5
+OK,NOBUY,NOMONEY,NOCASH,NOHEART=1,2,4,5,9
 SALE_FOR_COUPLE,WRONG_CONDITION=10,20
 COUPLE_ITEM=11   # objetos de pareja (newcoupleiteminfotable)
 FAM_ITEM=12      # skins de Fam (famitemtable)
@@ -73,8 +73,18 @@ def beat_price(cash, entry=None):
     return cash if cash <= 0 else min(cash * (CON_BONO if con_bono(entry) else CASH_A_BEAT), PRECIO_MAXIMO)
 
 
+def heart_price(entry, duration):
+    """Precio en corazones (`CGeneralItemData`, 0x7fbcdd): parte entera de Cash // 80."""
+    if entry.get('kind') != 8 or entry.get('heart') != 'Yes' or entry.get('currency') != 'Cash':
+        return None
+    return entry['prices'][duration - 1] // 80
+
+
 def currency_and_price(entry, payment, duration):
-    """(campo, precio) para el byte de pago del 104, 527 y 239 (2 Beat, 3 Cash), o None si no corresponde."""
+    """(campo, precio) para el byte de pago del 104, 527 y 239 (2 Beat, 3 Cash, 4 corazones), o None."""
+    if payment == 4:
+        hearts = heart_price(entry, duration)
+        return ('hearts', hearts) if hearts is not None else None
     field = {2: 'beat', 3: 'cash'}.get(payment)
     currency = {'GMoney': 'beat', 'Cash': 'cash'}.get(entry.get('currency'))
     if field is None or currency is None:
@@ -559,6 +569,8 @@ def check(store,prices,request,account=1,now=None,evolution_price=None):
         if pago is None:
             return fail('moneda_incompatible')
         field, price = pago
+        if field == 'hearts' and request['coupon']:
+            return fail('cupon_invalido')
         if price <= 0 and is_box and entry['currency'] == 'Cash' and sn in BOX_CASH_PRICES:
             price = BOX_CASH_PRICES[sn] if field == 'cash' else beat_price(BOX_CASH_PRICES[sn], entry)
     if price <= 0:
@@ -574,7 +586,7 @@ def check(store,prices,request,account=1,now=None,evolution_price=None):
         return fail('cuerpo_o_genero_incompatible')
     if kind in (1, 7, 9) and entry['avatar_class'].startswith('Form_') and entry['avatar_class'] not in forms:
         return fail('cuerpo_o_genero_incompatible')
-    if kind==8 and entry['server_sn']!=sn and sn not in HEART_PACKS and sn not in random_boxes.PACK_ITEMS:return fail('efecto_de_paquete_pendiente')
+    if kind==8 and entry['server_sn']!=sn and sn not in HEART_PACKS and sn not in random_boxes.PACK_ITEMS and key(kind,entry['server_sn']) not in prices:return fail('efecto_de_paquete_pendiente')
     if kind==8 and random_boxes.is_shop_box(sn):
         # Hay cajas sin ropa para algunos cuerpos: no se cobran si ninguno de los del personaje puede usarlas.
         from servidor.juego.avatar_inventory import owned_body_forms
@@ -629,7 +641,7 @@ def buy(store,prices,body,account=1,now=None,evolution_price=None):
             if limit>0 and owned_qty+granted_qty>limit:raise _BuyRejected('limite_del_objeto')
             connection.execute('INSERT OR IGNORE INTO character_settings(account) VALUES (?)',(account,))
             changed=connection.execute(f'UPDATE character_settings SET {field}={field}-? WHERE account=? AND {field}>=?',(price,account,price)).rowcount
-            if not changed:raise _BuyRejected('saldo_insuficiente',NOCASH if field=='cash' else NOMONEY)
+            if not changed:raise _BuyRejected('saldo_insuficiente',NOHEART if field=='hearts' else NOCASH if field=='cash' else NOMONEY)
             if coupon_used is not None:
                 if coupon_used['quantity'] > 1:
                     coupon_rem_qty = coupon_used['quantity'] - 1
