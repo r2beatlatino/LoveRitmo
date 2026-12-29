@@ -268,6 +268,7 @@ class RoomSession:
         self.played_s = 0.0
         self.rewards = {}
         self.reward_accounts = {}
+        self.grade_recorded = set()
         # Exp de la cancion sin bonos y Exp de pareja del superpoder, por puesto (las usa couple_results).
         self.base_exp = {}
         self.ranks = {}
@@ -499,6 +500,7 @@ class RoomSession:
         self.match_id = uuid.uuid4().hex
         self.final_result = None
         self.power_spent = False
+        self.grade_recorded = set()
         self.song_event = self.bonuses.event() if self.bonuses is not None else None
         self.started_at = time.monotonic()
         # 0x00538116 confirma; 0x0053e3ed comienza la carga con la cancion sincronizada.
@@ -626,13 +628,89 @@ class RoomSession:
             # Respaldo: si nadie cerro la votacion, el ganador va antes del 81 (0x008c4952; 255 = nadie).
             self.result_extras = self.title_close()
         if self.results is not None:
+            outcomes, aces = self.match_outcomes() if self.played_s >= MIN_REWARD_S else ({}, set())
             for slot, human in self.humans.items():
                 match = self.match_id if slot == 0 else f"{self.match_id}-{slot}"
                 self.results.save(match, self.song_id, self.mode, self.scores[slot], self.judgement_counts[slot], human["account"])
+                if self.played_s >= MIN_REWARD_S:
+                    self.results.record_match(human["account"], outcomes.get(slot), ace=(slot in aces))
         self.started = False
         if self.mode == 27:
             self.pending = {}
         return self.final_result
+
+    def match_outcomes(self):
+        """(resultado por puesto humano: 'win'|'loss'|'draw'|None, puestos con Ace) al terminar una cancion."""
+        everyone = {**{slot: self.scores[slot] for slot in self.humans}, **self.bot_scores}
+        if not everyone or not any(score > 0 for score in everyone.values()):
+            return {}, set()
+        top_score = max(everyone.values())
+        top_slots = {slot for slot, score in everyone.items() if score == top_score}
+        aces = top_slots if len(everyone) >= 2 and len(top_slots) == 1 and top_score > 0 else set()
+
+        if self.mode == 30:
+            won = self.mode_state.get("hp", 1) <= 0
+            return {slot: ("win" if won else "loss") for slot in self.humans}, aces
+
+        if self.mode == 27:
+            players = self.mode_state.get("left", 0) + sum(everyone.values())
+            npc = self.mode_state.get("npc", 0)
+            outcome = "win" if players > npc else "loss" if players < npc else "draw"
+            return {slot: outcome for slot in self.humans}, aces
+
+        if self.mode in TEAM_MODES:
+            if not any(self.teams.get(s) == 1 for s in everyone) or not any(self.teams.get(s) == 2 for s in everyone):
+                return {}, set()
+            if self.mode in (16, 22):
+                wins = (self.round_state if self.mode == 22 else self.mode_state).get("wins", {})
+                red, blue = (wins.get(1, 0), self.team_total(1)), (wins.get(2, 0), self.team_total(2))
+            elif self.mode == 12:
+                wins, pts = self.mode_state.get("wins", {}), self.mode_state.get("points", {})
+                red = (wins.get(1, 0), pts.get(1, 0), self.team_total(1))
+                blue = (wins.get(2, 0), pts.get(2, 0), self.team_total(2))
+            elif self.mode == 8:
+                rounds = self.mode_state.get("rounds", {})
+                red, blue = (rounds.get(1, 0), self.team_total(1)), (rounds.get(2, 0), self.team_total(2))
+            else:
+                red, blue = self.team_total(1), self.team_total(2)
+            winner = 1 if red > blue else 2 if blue > red else 0
+            return {slot: ("draw" if winner == 0 else "win" if self.teams.get(slot) == winner else "loss")
+                    for slot in self.humans}, aces
+
+        if self.mode in PAIR_MODES:
+            groups = {}
+            for slot, score in everyone.items():
+                team = self.teams.get(slot, 0)
+                if team > 0:
+                    groups[team] = groups.get(team, 0) + score
+            if len(groups) < 2:
+                return {}, set()
+            top_pair = max(groups.values())
+            tied = sum(1 for value in groups.values() if value == top_pair) > 1
+            return {slot: ("draw" if tied else "win" if groups.get(self.teams.get(slot, 0)) == top_pair else "loss")
+                    for slot in self.humans if self.teams.get(slot, 0) in groups}, aces
+
+        if len(everyone) < 2:
+            return {}, set()
+        tied = len(top_slots) > 1
+        return {slot: ("draw" if tied else "win") if slot in top_slots else "loss" for slot in self.humans}, aces
+
+    def record_song_grade(self, account, grade, spacebar):
+        """Anota all_combo / all_wow / Space % del 225 una vez por jugador y partida valida."""
+        if self.results is None or account in self.grade_recorded:
+            return False
+        if self.started:
+            elapsed = time.monotonic() - self.started_at if self.started_at is not None else 0.0
+            in_match = any(human["account"] == account for human in self.humans.values())
+        else:
+            elapsed = self.played_s
+            in_match = account in self.reward_accounts.values()
+        from servidor.juego.rewards import MIN_REWARD_S
+        if not in_match or elapsed < MIN_REWARD_S:
+            return False
+        self.grade_recorded.add(account)
+        self.results.record_grade(account, grade, spacebar)
+        return True
 
     def song_power(self, header):
         """Superpoder de la sala para esta cancion: (% Exp, % Beat). Se gasta si la cancion da premio; si no, sigue
@@ -1274,7 +1352,7 @@ class RoomSession:
             # fighters: puesto que pelea por cada equipo (None si se fue); place: lugar que dejo quien se fue;
             # closed: ultima secuencia que ya no abre pelea; marks: calificacion sumada de cada luchador.
             return {"fighters": {team: self.dance_team(team)[0] for team in (1, 2)}, "place": {1: 0, 2: 0},
-                    "closed": -1, "played": 0, "points": {1: 0, 2: 0}, "marks": {1: 0, 2: 0}}
+                    "closed": -1, "played": 0, "points": {1: 0, 2: 0}, "marks": {1: 0, 2: 0}, "wins": {1: 0, 2: 0}}
         if self.mode == 27:
             # notes: (puntos, juicio, base de respaldo) de la nota en curso; left: puntos de quienes se fueron;
             # dances: ultimo baile visto con cada juicio, para los bots.
@@ -1498,6 +1576,8 @@ class RoomSession:
                 first, second = red, blue
             winner = 1 if first > second else 2 if second > first else 0
         if winner:
+            wins = state.setdefault("wins", {1: 0, 2: 0})
+            wins[winner] = wins.get(winner, 0) + 1
             # La secuencia siguiente es la del cambio de sitio: nadie manda juicio (0x00903bfb, 0x008c065a).
             state["closed"] = (state["closed"] if sequence is None else sequence) + 1
             self.dance_rotate(3 - winner)
