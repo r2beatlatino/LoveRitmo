@@ -2161,6 +2161,21 @@ class LabServer:
                             seat.titles, seat.keep_title = self.characters.titles(account)
                             # El 34 actualizado para que el resto de la sala vea los titulos nuevos.
                             await room.deliver(room.members(), rooms.Room.player_packets(seat)[:1])
+                        elif detail.get("result") == "renombrado":
+                            new_name = self.player_name(account)
+                            notify = struct.pack("<I20s", account, messenger.name_field(new_name))
+                            targets = set(self.messenger.friends(account))
+                            partner = self.couples.partner(account)
+                            if partner is not None:
+                                targets.add(partner)
+                            targets.discard(account)
+                            for target in sorted(targets):
+                                await self.push(target, messenger.SC_MSN_NOTIFYRENAME, notify)
+                            if seat is not None and room is not None:
+                                seat.name = new_name
+                                if seat.slot in room.session.humans:
+                                    room.session.humans[seat.slot]["name"] = new_name
+                                await room.deliver(room.members(), rooms.Room.player_packets(seat)[:1])
                 elif identifier == shop.CS_REQ_COMBINATION and logged_in:
                     # 2015: combinacion «Lala Jackpot». Cinco premios por correo (servidor/juego/lala_jackpot.py).
                     packets, detail = shop.combine_items(self.characters, body, account, mail=self.mail)
