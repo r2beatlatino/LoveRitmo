@@ -67,8 +67,15 @@ class ModeScaleTests(unittest.TestCase):
     def test_crazy_pays_like_nonstop_because_it_already_triples(self):
         # El 18 multiplica por 3 (room_runtime.NONSTOP_FACTOR), asi que su divisor es el triple y pagan igual.
         for score in self.REAL_17:
-            self.assertEqual(rewards.song_rewards(score * 3, mode=18)[1],
-                             rewards.song_rewards(score, mode=17)[1])
+            self.assertEqual(rewards.song_rewards(score * 3, mode=18),
+                             rewards.song_rewards(score, mode=17))
+
+    def test_exp_balance_and_cap_across_normal_scores(self):
+        low = rewards.song_rewards(200_000)[0]
+        mid = rewards.song_rewards(1_000_000)[0]
+        high = rewards.song_rewards(4_000_000)[0]
+        self.assertEqual((low, mid, high), (100, 300, rewards.MAX_EXP))
+        self.assertLess(mid, 500)
 
     def test_jump_jump_lands_in_the_same_band_as_the_rest(self):
         # 27 saltos: 49 puntos en la mision 1, 98 en la 3. Ni por debajo de jugar mal, ni el tope siempre.

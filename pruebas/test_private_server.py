@@ -4046,12 +4046,13 @@ class CreationAndShopTests(unittest.TestCase):
             self.assertEqual(lobby_reply(470, bytes((15, flag))), (471, bytes((15, 1, 0))))
 
     def test_song_rewards_and_levels(self):
+        from servidor.juego import rewards
         from servidor.juego.rewards import song_rewards, level_for_experience
         self.assertEqual(song_rewards(0), (0, 0))
         self.assertEqual(song_rewards(40180, 1, 2), (72, 360))   # primer puesto con dos personas: +20 %
         self.assertEqual(song_rewards(40180, 1, 1), (60, 300))
-        # La Exp llega al int16 del paquete 81; el Beat sin juicios, al tope del all combo (rewards.BEAT_BY_PERFORMANCE).
-        self.assertEqual(song_rewards(10 ** 9), (32767, 1400))
+        # La Exp base tiene su tope (rewards.MAX_EXP) y el Beat sin juicios, al tope del all combo (rewards.BEAT_BY_PERFORMANCE).
+        self.assertEqual(song_rewards(10 ** 9), (rewards.MAX_EXP, 1400))
         from servidor.juego.progression import LEVEL_XP
         self.assertEqual((level_for_experience(LEVEL_XP[2] - 1), level_for_experience(LEVEL_XP[2])), (1, 2))
 

@@ -12,7 +12,7 @@ from servidor.juego.progression import LEVEL_XP
 
 # Las partidas más cortas no dan premio: empezar y terminar al instante no puede servir para acumular.
 MIN_REWARD_S = 30.0
-BASE_EXP, SCORE_PER_EXP = 20, 1000
+BASE_EXP, SCORE_PER_EXP, MAX_EXP = 50, 4000, 800
 BASE_BEAT, SCORE_PER_BEAT = 100, 200
 WINNER_BONUS = 1.2  # primer puesto con dos o más personas en la sala
 FIELD_MAX = 32767   # int16 del paquete
@@ -25,7 +25,7 @@ FIELD_MAX = 32767   # int16 del paquete
 #   Salta salta (19) puntua de 1 en 1 (1 o 2 por salto) y una cancion da unos 27 saltos (medido sobre las 237
 #   canciones), asi que se quedaba corto en las dos: pagaba menos que jugar mal en cualquier otro modo.
 # Solo tocan la formula por puntos: los modos que mandan juicios cobran el Beat por desempeno y no pasan por aqui.
-EXP_SCALE = {19: (5000, 1)}
+EXP_SCALE = {18: (1, 3), 19: (15000, 1)}
 BEAT_SCALE = {17: (1, 7), 18: (1, 21), 19: (1800, 1)}
 # Beat por desempeño (regla propia, 20-dic-2026, pedida por Eñeños). Antes el Beat salía del puntaje (100 + puntos/200) y
 # con puntajes de millones daba ~20 000 por canción. El cliente no trae tabla de premio por canción (la del modo evento,
@@ -57,12 +57,12 @@ def performance(judges):
 
 
 def song_rewards(score, rank=1, humans=1, mode=None, judges=None):
-    """(exp, beat) por una canción con esa puntuación. Sin puntuación no hay premio. La Exp sale de los puntos; el
-    Beat, del desempeño (judges). Los modos que no mandan juicios (17, 18 y 19) cobran por puntos, con el tope del
-    all combo y cada uno con su escala (EXP_SCALE, BEAT_SCALE)."""
+    """(exp, beat) por una canción con esa puntuación. Sin puntuación no hay premio. La Exp sale de los puntos
+    (con tope MAX_EXP antes del primer puesto y los bonos); el Beat, del desempeño (judges). Los modos que no mandan
+    juicios (17, 18 y 19) cobran por puntos, con el tope del all combo y cada uno con su escala (EXP_SCALE, BEAT_SCALE)."""
     if score <= 0:
         return 0, 0
-    exp = BASE_EXP + scaled(score, EXP_SCALE, mode) // SCORE_PER_EXP
+    exp = min(BASE_EXP + scaled(score, EXP_SCALE, mode) // SCORE_PER_EXP, MAX_EXP)
     level = performance(judges)
     beat = (BEAT_BY_PERFORMANCE[level] if level else
             min(BASE_BEAT + scaled(score, BEAT_SCALE, mode) // SCORE_PER_BEAT, BEAT_BY_PERFORMANCE["all_combo"]))

@@ -27,12 +27,12 @@ class PerformanceTableTests(unittest.TestCase):
         self.assertIsNone(rewards.performance(None))
 
     def test_beat_is_from_the_table_and_exp_from_the_points(self):
-        score = 4_000_000
-        for judges, beat in (({4: 100}, 1400), ({4: 90, 1: 10}, 1000), ({4: 60, 1: 40}, 600), ({1: 10}, 200)):
-            self.assertEqual(rewards.song_rewards(score, 2, 2, judges=judges),
-                             (rewards.BASE_EXP + score // rewards.SCORE_PER_EXP, beat))
+        for score in (1_000_000, 4_000_000):
+            expected_exp = min(rewards.BASE_EXP + score // rewards.SCORE_PER_EXP, rewards.MAX_EXP)
+            for judges, beat in (({4: 100}, 1400), ({4: 90, 1: 10}, 1000), ({4: 60, 1: 40}, 600), ({1: 10}, 200)):
+                self.assertEqual(rewards.song_rewards(score, 2, 2, judges=judges), (expected_exp, beat))
         # El primero, con dos o más personas, sigue con su 20 %.
-        self.assertEqual(rewards.song_rewards(score, 1, 2, judges={4: 100})[1], 1680)
+        self.assertEqual(rewards.song_rewards(4_000_000, 1, 2, judges={4: 100}), (960, 1680))
 
     def test_without_judgements_the_points_pay_up_to_the_all_combo(self):
         # Modos que no mandan juicios: siguen por puntos, pero nunca más que un all combo (control al revés: antes
