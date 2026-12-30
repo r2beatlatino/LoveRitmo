@@ -5124,10 +5124,26 @@ class EnenosLoginTests(TicketGateTestCase):
         self.accounts.ban("e10000231", 3600, "prueba")
         self.assertEqual(await self.http("POST", "/canje", {"pase": make_pass()}), (403, {"error": "cuenta_suspendida"}))
 
-    async def test_ticket_is_bound_to_the_ip(self):
+    async def test_ticket_from_another_ip(self):
+        # VPN, acelerador o dos conexiones: el lanzador canjea por una IP y el juego entra por otra.
         _, ticket, _ = self.accounts.redeem_pass(enenos_pass.check_pass(make_pass(), portero_keys(), "r2beat-portero", "loveritmo"), "203.0.113.9", 120, 10)
-        self.assertEqual(self.accounts.redeem_ticket("e10000231", ticket, "127.0.0.1", self.config), (None, "ticket_invalido"))
-        self.assertEqual(self.accounts.redeem_ticket("e10000231", ticket, "203.0.113.9", self.config)[1], None)
+        # Sigue siendo de esa cuenta, de un solo uso y con vencimiento.
+        self.assertEqual(self.accounts.redeem_ticket("e10000999", ticket, "198.51.100.7", self.config), (None, "ticket_invalido"))
+        account, reason = self.accounts.redeem_ticket("e10000231", ticket, "198.51.100.7", self.config)
+        self.assertIsNone(reason)
+        for ip in ("198.51.100.7", "203.0.113.9"):
+            self.assertEqual(self.accounts.redeem_ticket("e10000231", ticket, ip, self.config), (None, "ticket_invalido"))
+        # La sesion del juego queda atada a la IP que entro, no a la del canje.
+        self.accounts.open_session(account, "198.51.100.7", 60)
+        key = self.accounts.session_key(account)
+        self.assertIsNone(self.accounts.claim_by_key("203.0.113.9", key, 60))
+        self.assertEqual(self.accounts.claim_by_key("198.51.100.7", key, 60), account)
+        _, expired, _ = self.accounts.redeem_pass(enenos_pass.check_pass(make_pass(), portero_keys(), "r2beat-portero", "loveritmo"), "203.0.113.9", -1, 10)
+        self.assertEqual(self.accounts.redeem_ticket("e10000231", expired, "203.0.113.9", self.config), (None, "ticket_invalido"))
+        # Y una IP bloqueada no entra aunque el ticket sea bueno.
+        _, blocked, _ = self.accounts.redeem_pass(enenos_pass.check_pass(make_pass(), portero_keys(), "r2beat-portero", "loveritmo"), "203.0.113.9", 120, 10)
+        self.accounts.ban_ip("198.51.100.8", 3600, "prueba")
+        self.assertEqual(self.accounts.redeem_ticket("e10000231", blocked, "198.51.100.8", self.config), (None, "ip_bloqueada"))
 
     async def test_direct_login_with_enenos_ticket(self):
         status, answer = await self.http("POST", "/canje", {"pase": make_pass()})

@@ -454,6 +454,11 @@ class AccountStore:
         """Entrada al login server con un ticket. Devuelve (cuenta, None) o (None, motivo).
 
         username=None: login directo del cliente, que solo envia el ID (ahi va el ticket).
+
+        No se exige la IP que lo pidio: con una VPN, un acelerador o dos conexiones, el lanzador y el
+        juego salen por IPs distintas y el jugador veia "Revise su contraseña". El ticket ya es secreto
+        (10 caracteres al azar), de un solo uso y de pocos minutos; la IP de quien entra sigue contando
+        para los bloqueos y es la que ata la sesion del game server.
         """
         if self.ip_banned(ip):
             return None, "ip_bloqueada"
@@ -466,8 +471,8 @@ class AccountStore:
         now = self.clock()
         candidates = (_digest(secret), _digest(secret.upper()), _digest(secret.lower()))
         query = ("SELECT t.plain_digest, t.account, a.banned_until FROM tickets t JOIN accounts a ON a.id = t.account "
-                 "WHERE t.ip = ? AND t.expires >= ? AND (t.plain_digest IN (?, ?, ?) OR t.md5_digest IN (?, ?, ?))")
-        params = [ip, now, *candidates, *candidates]
+                 "WHERE t.expires >= ? AND (t.plain_digest IN (?, ?, ?) OR t.md5_digest IN (?, ?, ?))")
+        params = [now, *candidates, *candidates]
         if username is not None:
             query += " AND a.username = ?"
             params.append(username)

@@ -10,7 +10,7 @@ import unittest
 
 from pruebas.comun_plataforma import make_pass, platform_env
 from servidor.comun import red, server_config
-from servidor.login.accounts import AccountStore
+from servidor.login.accounts import AccountStore, _digest
 from servidor.login.enenos_canje import CanjeServer, config_keys
 
 
@@ -66,11 +66,10 @@ class PlatformCanjeTests(unittest.IsolatedAsyncioTestCase):
         return int(head.split()[1]), json.loads(data)
 
     def ticket_ip(self, ticket):
-        for ip in ("203.0.113.9", "198.51.100.1", "127.0.0.1"):
-            account, _ = self.accounts.redeem_ticket("e10000231", ticket, ip, self.config)
-            if account is not None:
-                return ip
-        return None
+        """IP que el canje anoto para ese ticket; despues lo gasta, como haria el juego."""
+        row = self.accounts.connection.execute("SELECT ip FROM tickets WHERE plain_digest = ?", (_digest(ticket),)).fetchone()
+        self.assertIsNotNone(self.accounts.redeem_ticket("e10000231", ticket, "127.0.0.1", self.config)[0])
+        return row[0]
 
     async def test_health(self):
         self.assertEqual(await self.http("GET", "/salud"), (200, {"ok": True, "juego": "loveritmo", "entorno": "prueba", "en_linea": 3}))
