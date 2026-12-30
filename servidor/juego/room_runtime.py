@@ -68,7 +68,7 @@ FIGHT_WAIT_S = 1.0       # espera a los que faltan por juzgar: entre el juicio y
 # dibuja sus puntos seguidos de "x3" (0x008a6dbc, 0x00779533), igual que en el 17, donde si los multiplica. En el 17
 # el bono de combo queda fuera del multiplicador (se suma despues, 0x00903216); en el 18 llega junto y va dentro. El
 # cartel «Puntajes x3» que sale un momento en cada parte es solo una imagen (0x008a7311): el x3 vale toda la partida.
-NONSTOP_FACTOR = {17: 1, 18: 3}
+NONSTOP_FACTOR = {17: 1, 18: 3, 26: 3}
 ROUND_TOTAL = 4
 ROUND_RATES = (30, 30, 40, 40)
 # Monstruo (30). Un juicio por jugador y secuencia; las secuencias son las de songs.json ("Length"), 24 en una
@@ -1008,7 +1008,7 @@ class RoomSession:
         sub = body[2]
         if mode != self.mode:
             raise ValueError(f"Modo distinto del de la sala: {mode}")
-        if mode in (13, 17, 18, 20, 21, 22):
+        if mode in (13, 17, 18, 20, 21, 22, 26):
             return self.round_mode_score(mode, sub, body, slot)
         handler = {12: self.ace_score, 14: self.title_score, 16: self.dance_fighter_score, 23: self.wow_fighter_score,
                    25: self.team_pang_score, 27: self.tournament_score}.get(mode)
@@ -1067,7 +1067,7 @@ class RoomSession:
                 raise ValueError(f"Juicio del modo {mode} demasiado corto")
             total = self.add_score(slot, struct.unpack_from("<I", body, 3)[0])
             return body[:3] + bytes((slot,)) + struct.pack("<I", total) + body[7:size] + extra
-        if mode in (17, 18):
+        if mode in (17, 18, 26):
             # Sin parar (0x008a2f7b): sub 1 de 16 bytes; 187 sub 1 de 20 con 12 ceros (0x008a3c21).
             if sub == 1 and len(body) == 16:
                 # Puntos de un tramo de notas, con el bono de combo (0x009029b7); el combo sigue entre rondas.

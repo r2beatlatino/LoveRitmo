@@ -1,0 +1,103 @@
+"""Modo 26 («Sin parar de locura 0 space»): mismo x3 que el 18, sin notas de Espacio."""
+import struct
+import unittest
+
+from cliente import apply_lab_patch, sin_parar_0_space as ns0
+from herramientas import parches_cliente
+from pruebas import test_reparacion2_locura as locura
+from servidor.juego import rewards, room_runtime
+
+
+_SAMPLE_GAMEMODE_SYLK = "\r\n".join([
+    "ID;PWXL;N;E",
+    "B;Y3;X9;D0 0 2 8",
+    'C;Y1;X1;N;K"Serial"',
+    'C;X2;N;K"GameMode Name"',
+    'C;X3;N;K"GameMode Index"',
+    'C;X4;N;K"Show"',
+    'C;X5;N;K"Icon FileName"',
+    'C;X6;N;K"GameModeInfo Title"',
+    'C;X7;N;K"GameModeInfo1"',
+    'C;X8;N;K"GameModeInfo2"',
+    "C;Y2;X1;N;K11",
+    'C;X2;N;K"Sin parar de locura"',
+    "C;X3;N;K18",
+    'C;X4;N;K"Yes"',
+    'C;X5;N;K"loby_nonstopcrazymode_icon.png"',
+    'C;X6;N;K"Modo de teclas ilimitadas"',
+    'C;X7;N;K"Encárgate de todas las notas que salen sin parar."',
+    'C;X8;N;K"Un juego de notas sucesivas solo para Super Pros."',
+    "C;Y3;X1;K27",
+    'C;X2;K"Castillo de la Princesa"',
+    "C;X3;K32",
+    'C;X4;N;K"No"',
+    'C;X5;K"loby_frozenmode_setup_icon.png"',
+    'C;X6;K"Sobrevive"',
+    'C;X7;K"1~8 jugadores"',
+    'C;X8;K"Pelea"',
+    "E",
+    "",
+])
+
+
+class SinParar0SpaceServerTests(locura.LocuraTests):
+    async def test_x3_del_principio_al_final(self):
+        # El modo 26 hereda exactamente la dinamica y el multiplicador x3 del modo 18 en partida real.
+        await self.partida(ns0.NONSTOP_0SPACE_MODE, lambda points: points * 3)
+
+    def test_room_session_mode_26_applies_x3_and_rewards_match_mode_18(self):
+        self.assertEqual(room_runtime.NONSTOP_FACTOR[26], 3)
+        session = room_runtime.RoomSession({}, mode=26, bot_count=0, songs_path=self.server.songs_path)
+        session.songs = {1: {"BPM": 120.0, "StartDelayTime": 0.0, "Second": 60.0}}
+        session.song_id = 1
+        session.add_human(1, 101, b"P1", 1, 1)
+        session.start()
+
+        _, body = session.handle(186, struct.pack("<HBIHHfB", 26, 1, 1500, 0, 0, 1.0, 1), slot=0)[0]
+        self.assertEqual(body[:4], struct.pack("<HBB", 26, 1, 0))
+        self.assertEqual(struct.unpack_from("<I", body, 4)[0], 4500)
+
+        _, combo_body = session.handle(186, struct.pack("<HBH", 26, 2, 42), slot=0)[0]
+        self.assertEqual(combo_body, struct.pack("<HBBH", 26, 2, 0, 42))
+
+        for score in (1000, 125_000, 1_400_000):
+            for humans, rank in ((1, 1), (3, 1), (3, 2)):
+                self.assertEqual(
+                    rewards.song_rewards(score, rank=rank, humans=humans, mode=26),
+                    rewards.song_rewards(score, rank=rank, humans=humans, mode=18),
+                )
+
+
+class SinParar0SpaceClientTests(unittest.TestCase):
+    def test_client_fixes_include_nonstop_0space_sites(self):
+        entries = ns0.nonstop_0space_patch_entries()
+        by_va = {va: (before, after) for va, before, after, _ in entries}
+        self.assertIn(ns0.FACTORY_SLOT_26_VA, by_va)
+        self.assertEqual(bytes.fromhex(by_va[ns0.FACTORY_SLOT_26_VA][1]), struct.pack("<I", ns0.FACTORY_NONSTOP_CRAZY))
+        self.assertEqual(by_va[ns0.FLAG_TABLE_26_IMM_VA], ("01", "00"))
+
+        for va in (ns0.HOOK_BEAT_VA, ns0.HOOK_PKT186_1_VA, ns0.HOOK_PKT186_2_VA):
+            self.assertIn(va, by_va)
+
+        # Toda entrada llega tanto a CLIENT_FIXES como a arreglos() para el launcher.
+        fix_vas = {va for va, *_ in apply_lab_patch.CLIENT_FIXES}
+        launcher_vas = {va for va, *_ in parches_cliente.arreglos([])}
+        for va in by_va:
+            self.assertIn(va, fix_vas)
+            self.assertIn(va, launcher_vas)
+
+    def test_patch_gamemodetable_sylk_adds_mode_26_idempotently(self):
+        patched = ns0.patch_gamemodetable_sylk(_SAMPLE_GAMEMODE_SYLK)
+        self.assertEqual(ns0.patch_gamemodetable_sylk(patched), patched)
+        self.assertIn("B;Y4;X9;D0 0 3 8", patched)
+        rows = ns0.sylk_rows(patched)
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[-1][1], "28")
+        self.assertEqual(rows[-1][2], ns0.NONSTOP_0SPACE_NAME)
+        self.assertEqual(rows[-1][3], "26")
+        self.assertEqual(rows[-1][4], "Yes")
+        self.assertTrue(patched.rstrip("\r\n").endswith("E"))
+
+
+if __name__ == "__main__":
+    unittest.main()
