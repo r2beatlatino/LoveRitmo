@@ -1,4 +1,5 @@
 """Modo 26 («Sin parar de locura 0 space»): mismo escenario x3 que el 18, sin notas de Espacio."""
+from pathlib import Path
 import re
 import struct
 
@@ -7,6 +8,9 @@ from herramientas.clothing_porter import sylk_rows
 NONSTOP_CRAZY_MODE = 18
 NONSTOP_0SPACE_MODE = 26
 NONSTOP_0SPACE_NAME = "Sin parar de locura 0 space"
+NONSTOP_0SPACE_ICON = "loby_nonstop0spacemode_icon.png"
+NONSTOP_0SPACE_LOADING = "nonstop0space_loading.png"
+QPACK_SINGLE_HEADER = b"QPACK\0\0\0\x80\x3f\x01\0\0\0\0\x01\0\0\0\0\0"
 
 FACTORY_SLOT_26_VA = 0x00AC6131
 FACTORY_ORIG_ZERO = 0x00907D97
@@ -26,10 +30,8 @@ RESULT_ORIG_DEFAULT = 0x00718EA9
 RESULT_NONSTOP = 0x00718CF2
 
 # Pantalla de carga (CGameStage_Loading::ctor, 0x0085eced): busca [0xd5cae4]+0x2a en loadingimageinfotable.slk,
-# donde 26 apunta a "Newmeetingmodeloading.png" (inexistente -> NULL en 0x993240 -> BugTrap en 0x009B8D6B).
-# Mapear 26 -> 18 carga "nonstopcrazy_loading.png" incluso sin cambiar el .slk.spak del cliente.
-HOOK_LOADING_VA = 0x0085ECED    # mov eax, [0x00D5CAE4] (5B) + push dword ptr [eax+0x2a] (3B)
-HOOK_LOADING_RET_VA = 0x0085ECF5
+# donde ahora la fila 26 apunta a NONSTOP_0SPACE_LOADING ("nonstop0space_loading.png"), asi que 0x0085eced se deja
+# sin gancho para que cargue el fondo propio del modo sin afectar al modo 18.
 
 # Puntos de gancho en CKeyNoteBar_Nonstop::ctor y emision del 186 en CGameStage_MainGame_Nonstop_Crazy.
 HOOK_BEAT_VA = 0x0090A910       # mov al, [eax+ecx+4] (4B) + cmp al, 4 (2B) -> ret a 0x0090A916
@@ -46,8 +48,6 @@ CAVE_SUB1_VA = 0x00AC7451       # 15 B
 CAVE_SUB2_VA = 0x00A027C0       # 16 B
 CAVE_GETMODE_1_VA = 0x00AC50C1  # 15 B
 CAVE_GETMODE_2_VA = 0x00AC3CD1  # 15 B
-CAVE_LOAD_1_VA = 0x00AC3AA1     # 15 B
-CAVE_LOAD_2_VA = 0x00AC3A11     # 15 B
 
 
 def _rel32(src_va, dst_va, insn_len=5):
@@ -133,23 +133,6 @@ def nonstop_0space_patch_entries():
     hook_186_1_after = b"\xe8" + _rel32(HOOK_PKT186_1_VA, CAVE_SUB1_VA) + b"\x90\x90"
     hook_186_2_after = b"\xe8" + _rel32(HOOK_PKT186_2_VA, CAVE_SUB2_VA) + b"\x90" * 5
 
-    # CAVE_LOAD_1 (13B): mov eax, [0x00D5CAE4]; mov eax, [eax+0x2a]; jmp CAVE_LOAD_2
-    cave_load_1 = (
-        b"\xa1" + p32(ROOM_GLOBAL_PTR)
-        + bytes((0x8B, 0x40, ROOM_MODE_OFFSET))
-        + b"\xe9" + _rel32(CAVE_LOAD_1_VA + 8, CAVE_LOAD_2_VA)
-    )
-    assert len(cave_load_1) == 13
-
-    # CAVE_LOAD_2 (13B): cmp eax, 0x1a; jnz +2; mov al, 0x12; push eax; jmp 0x0085ECF5
-    cave_load_2 = (
-        bytes((0x83, 0xF8, NONSTOP_0SPACE_MODE, 0x75, 0x02, 0xB0, NONSTOP_CRAZY_MODE, 0x50))
-        + b"\xe9" + _rel32(CAVE_LOAD_2_VA + 8, HOOK_LOADING_RET_VA)
-    )
-    assert len(cave_load_2) == 13
-
-    hook_loading_after = b"\xe9" + _rel32(HOOK_LOADING_VA, CAVE_LOAD_1_VA) + b"\x90\x90\x90"
-
     return (
         (FACTORY_SLOT_26_VA, p32(FACTORY_ORIG_ZERO).hex(), p32(FACTORY_NONSTOP_CRAZY).hex(),
          "Tabla de escenarios[26]: asignar CGameStage_MainGame_Nonstop_Crazy (0x0085DE5F)"),
@@ -157,12 +140,6 @@ def nonstop_0space_patch_entries():
          "Tabla de modos[0xd5d0cc + 26]: poner en 0 como Sin parar de locura (18)"),
         (RESULT_SLOT_26_VA, p32(RESULT_ORIG_DEFAULT).hex(), p32(RESULT_NONSTOP).hex(),
          "Tabla de resultados[26]: usar pantalla de resultados Nonstop (0x00718CF2) como el 17 y 18"),
-        (CAVE_LOAD_1_VA, "cc" * len(cave_load_1), cave_load_1.hex(),
-         "Pantalla de carga (1/2): leer modo actual de [0x00D5CAE4]+0x2a"),
-        (CAVE_LOAD_2_VA, "cc" * len(cave_load_2), cave_load_2.hex(),
-         "Pantalla de carga (2/2): mapear modo 26 a imagen de carga del 18 (nonstopcrazy_loading.png)"),
-        (HOOK_LOADING_VA, "a1e4cad500ff702a", hook_loading_after.hex(),
-         "CGameStage_Loading::ctor: evitar textura inexistente Newmeetingmodeloading.png en modo 26"),
         (CAVE_ZS_4_VA, "cc" * len(cave_zs_4), cave_zs_4.hex(),
          "Modo 26 (4/4): sustituir beat 0 (Espacio) por 1 flecha y volver a 0x0090A916"),
         (CAVE_ZS_3_VA, "cc" * len(cave_zs_3), cave_zs_3.hex(),
@@ -188,13 +165,43 @@ def nonstop_0space_patch_entries():
     )
 
 
-def patch_gamemodetable_sylk(sylk_text: str) -> str:
-    """Agrega la fila del modo 26 («Sin parar de locura 0 space») a gamemodetable.slk de forma idempotente."""
-    rows = sylk_rows(sylk_text)
-    if any(r.get(3, "").strip() == str(NONSTOP_0SPACE_MODE) for r in rows[1:]):
-        return sylk_text
+def _replace_sylk_row_cell(lines: list[str], y_target: int, col: int, new_line: str) -> list[str]:
+    """Reemplaza la celda C;X{col};... dentro de la fila SYLK y_target (o la inserta al final de la fila)."""
+    out = []
+    in_row = False
+    replaced = False
+    for line in lines:
+        y_match = re.match(r"^C;Y(\d+);", line)
+        if y_match:
+            if in_row and not replaced:
+                out.append(new_line)
+                replaced = True
+            in_row = int(y_match.group(1)) == y_target
+        elif line == "E":
+            if in_row and not replaced:
+                out.append(new_line)
+                replaced = True
+            in_row = False
+        if in_row and re.match(rf"^C;(?:Y\d+;)?X{col};", line):
+            line = new_line
+            replaced = True
+        out.append(line)
+    return out
 
+
+def patch_gamemodetable_sylk(sylk_text: str) -> str:
+    """Agrega o actualiza la fila del modo 26 («Sin parar de locura 0 space») en gamemodetable.slk."""
+    rows = sylk_rows(sylk_text)
     newline = "\r\n" if "\r\n" in sylk_text else "\n"
+    trailing = newline if sylk_text.endswith(("\n", "\r\n")) else ""
+
+    for idx, row in enumerate(rows[1:], start=2):
+        if row.get(3, "").strip() == str(NONSTOP_0SPACE_MODE):
+            if row.get(5, "").strip() == NONSTOP_0SPACE_ICON:
+                return sylk_text
+            lines = _replace_sylk_row_cell(sylk_text.splitlines(), idx, 5, f'C;X5;K"{NONSTOP_0SPACE_ICON}"')
+            return newline.join(lines) + trailing
+
     next_y = len(rows) + 1
     next_serial = max((int(r[1]) for r in rows[1:] if r.get(1, "").strip().isdigit()), default=0) + 1
 
@@ -203,7 +210,7 @@ def patch_gamemodetable_sylk(sylk_text: str) -> str:
         f'C;X2;K"{NONSTOP_0SPACE_NAME}"',
         f"C;X3;K{NONSTOP_0SPACE_MODE}",
         'C;X4;N;K"Yes"',
-        'C;X5;K"loby_nonstopcrazymode_icon.png"',
+        f'C;X5;K"{NONSTOP_0SPACE_ICON}"',
         'C;X6;K"Modo de teclas ilimitadas (0 Space)"',
         'C;X7;K"Encárgate de todas las notas que salen sin parar."',
         'C;X8;K"Un juego de notas sucesivas solo con flechas (sin Espacio)."',
@@ -226,5 +233,90 @@ def patch_gamemodetable_sylk(sylk_text: str) -> str:
     if not inserted:
         out.extend(new_cells)
         out.append("E")
-    trailing = newline if sylk_text.endswith(("\n", "\r\n")) else ""
     return newline.join(out) + trailing
+
+
+def patch_loadingimageinfotable_sylk(sylk_text: str) -> str:
+    """Asigna NONSTOP_0SPACE_LOADING a la fila 26 de loadingimageinfotable.slk de forma idempotente."""
+    rows = sylk_rows(sylk_text)
+    newline = "\r\n" if "\r\n" in sylk_text else "\n"
+    trailing = newline if sylk_text.endswith(("\n", "\r\n")) else ""
+
+    for idx, row in enumerate(rows[1:], start=2):
+        if row.get(1, "").strip() == str(NONSTOP_0SPACE_MODE):
+            if row.get(2, "").strip() == NONSTOP_0SPACE_LOADING:
+                return sylk_text
+            lines = _replace_sylk_row_cell(sylk_text.splitlines(), idx, 2, f'C;X2;N;K"{NONSTOP_0SPACE_LOADING}"')
+            return newline.join(lines) + trailing
+
+    next_y = len(rows) + 1
+    new_cells = [
+        f"C;Y{next_y};X1;K{NONSTOP_0SPACE_MODE}",
+        f'C;X2;N;K"{NONSTOP_0SPACE_LOADING}"',
+    ]
+    out = []
+    inserted = False
+    for line in sylk_text.splitlines():
+        if line.startswith("B;Y"):
+            match = re.match(r"^B;Y(\d+);X(\d+);D(\d+) (\d+) (\d+) (\d+)$", line)
+            if match:
+                cols = match.group(2)
+                d0, d1, _, d3 = match.group(3), match.group(4), match.group(5), match.group(6)
+                line = f"B;Y{next_y};X{cols};D{d0} {d1} {next_y - 1} {d3}"
+        elif line == "E" and not inserted:
+            out.extend(new_cells)
+            inserted = True
+        out.append(line)
+    if not inserted:
+        out.extend(new_cells)
+        out.append("E")
+    return newline.join(out) + trailing
+
+
+def build_qpack_spak(member_name: str, payload: bytes) -> bytes:
+    """Empaqueta un archivo individual (.png) en un contenedor QPACK de un solo miembro."""
+    encoded_name = member_name.encode("cp1252") + b"\0"
+    if len(encoded_name) > 512:
+        raise ValueError(f"Nombre QPACK demasiado largo: {member_name}")
+    name_field = encoded_name.ljust(512, b"\xfd")
+    return QPACK_SINGLE_HEADER + name_field + struct.pack("<II", len(payload), 541) + payload
+
+
+def install_mode26_assets(
+    client_dir: Path,
+    icon_png: bytes,
+    loading_png: bytes,
+    executable: Path | None = None,
+) -> dict[str, Path]:
+    """Instala el icono y fondo de carga del modo 26 en MediaPath y actualiza gamemodetable/loadingimageinfotable."""
+    from herramientas.music_porter import decode_spak_table, encode_spak_table
+
+    client_dir = Path(client_dir)
+    media_dir = client_dir / "MediaPath"
+    exe_path = Path(executable) if executable is not None else client_dir / "LoveRitmo.exe"
+
+    targets = {
+        "icon_lobby": media_dir / "UI" / "LobbyRenewal" / f"{NONSTOP_0SPACE_ICON}.spak",
+        "icon_waiting": media_dir / "UI" / "WaitingRoom" / f"{NONSTOP_0SPACE_ICON}.spak",
+        "loading": media_dir / "Game2D" / f"{NONSTOP_0SPACE_LOADING}.spak",
+    }
+    for path in (targets["icon_lobby"], targets["icon_waiting"]):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(build_qpack_spak(NONSTOP_0SPACE_ICON, icon_png))
+
+    targets["loading"].parent.mkdir(parents=True, exist_ok=True)
+    targets["loading"].write_bytes(build_qpack_spak(NONSTOP_0SPACE_LOADING, loading_png))
+
+    param_dir = media_dir / "PARAM"
+    for filename, patcher in (
+        ("gamemodetable.slk.spak", patch_gamemodetable_sylk),
+        ("loadingimageinfotable.slk.spak", patch_loadingimageinfotable_sylk),
+    ):
+        table_path = param_dir / filename
+        prefix, text, enc = decode_spak_table(table_path, exe_path)
+        updated = patcher(text)
+        if updated != text:
+            table_path.write_bytes(encode_spak_table(prefix, updated, exe_path, encoding=enc))
+        targets[filename] = table_path
+
+    return targets

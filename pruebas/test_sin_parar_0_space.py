@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from cliente import apply_lab_patch, sin_parar_0_space as ns0
-from herramientas import parches_cliente
+from herramientas import music_porter, parches_cliente
 from pruebas import test_reparacion2_locura as locura
 from servidor.juego import rewards, room_runtime
 
@@ -38,6 +38,20 @@ _SAMPLE_GAMEMODE_SYLK = "\r\n".join([
     'C;X6;K"Sobrevive"',
     'C;X7;K"1~8 jugadores"',
     'C;X8;K"Pelea"',
+    "E",
+    "",
+])
+
+
+_SAMPLE_LOADING_SYLK = "\r\n".join([
+    "ID;PWXL;N;E",
+    "B;Y3;X3;D0 0 2 2",
+    'C;Y1;X1;K"SN"',
+    'C;X2;K"FileName"',
+    "C;Y2;X1;K18",
+    'C;X2;N;K"nonstopcrazy_loading.png"',
+    "C;Y3;X1;K26",
+    'C;X2;N;K"Newmeetingmodeloading.png"',
     "E",
     "",
 ])
@@ -103,8 +117,9 @@ class SinParar0SpaceClientTests(unittest.TestCase):
         self.assertEqual(bytes.fromhex(by_va[ns0.RESULT_SLOT_26_VA][1]), struct.pack("<I", ns0.RESULT_NONSTOP))
         self.assertEqual(by_va[ns0.FLAG_TABLE_26_IMM_VA], ("01", "00"))
 
-        for va in (ns0.HOOK_LOADING_VA, ns0.HOOK_BEAT_VA, ns0.HOOK_PKT186_1_VA, ns0.HOOK_PKT186_2_VA):
+        for va in (ns0.HOOK_BEAT_VA, ns0.HOOK_PKT186_1_VA, ns0.HOOK_PKT186_2_VA):
             self.assertIn(va, by_va)
+        self.assertNotIn(0x0085ECED, by_va)
 
         # Toda entrada llega tanto a CLIENT_FIXES como a arreglos() para el launcher.
         fix_vas = {va for va, *_ in apply_lab_patch.CLIENT_FIXES}
@@ -113,17 +128,57 @@ class SinParar0SpaceClientTests(unittest.TestCase):
             self.assertIn(va, fix_vas)
             self.assertIn(va, launcher_vas)
 
-    def test_patch_gamemodetable_sylk_adds_mode_26_idempotently(self):
+    def test_patch_gamemodetable_sylk_adds_and_replaces_icon_idempotently(self):
         patched = ns0.patch_gamemodetable_sylk(_SAMPLE_GAMEMODE_SYLK)
         self.assertEqual(ns0.patch_gamemodetable_sylk(patched), patched)
         self.assertIn("B;Y4;X9;D0 0 3 8", patched)
         rows = ns0.sylk_rows(patched)
         self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[1][5], "loby_nonstopcrazymode_icon.png")
         self.assertEqual(rows[-1][1], "28")
         self.assertEqual(rows[-1][2], ns0.NONSTOP_0SPACE_NAME)
         self.assertEqual(rows[-1][3], "26")
         self.assertEqual(rows[-1][4], "Yes")
+        self.assertEqual(rows[-1][5], ns0.NONSTOP_0SPACE_ICON)
         self.assertTrue(patched.rstrip("\r\n").endswith("E"))
+
+        legacy = patched.replace(ns0.NONSTOP_0SPACE_ICON, "loby_nonstopcrazymode_icon.png", 1)
+        # Simular fila 26 existente con el icono del modo 18 -> solo cambia la fila 26.
+        legacy_rows = legacy.splitlines()
+        for i, line in enumerate(legacy_rows):
+            if "C;Y4;" in line:
+                legacy = "\r\n".join(legacy_rows[:i] + [
+                    line,
+                    *[l.replace(ns0.NONSTOP_0SPACE_ICON, "loby_nonstopcrazymode_icon.png") for l in legacy_rows[i + 1:]]
+                ]) + "\r\n"
+                break
+        migrated = ns0.patch_gamemodetable_sylk(legacy)
+        migrated_rows = ns0.sylk_rows(migrated)
+        self.assertEqual(migrated_rows[1][5], "loby_nonstopcrazymode_icon.png")
+        self.assertEqual(migrated_rows[-1][5], ns0.NONSTOP_0SPACE_ICON)
+        self.assertEqual(ns0.patch_gamemodetable_sylk(migrated), migrated)
+
+    def test_patch_loadingimageinfotable_and_qpack_spak(self):
+        updated = ns0.patch_loadingimageinfotable_sylk(_SAMPLE_LOADING_SYLK)
+        self.assertEqual(ns0.patch_loadingimageinfotable_sylk(updated), updated)
+        rows = ns0.sylk_rows(updated)
+        self.assertEqual(rows[1][2], "nonstopcrazy_loading.png")
+        self.assertEqual(rows[2][2], ns0.NONSTOP_0SPACE_LOADING)
+
+        without_26 = "\r\n".join(_SAMPLE_LOADING_SYLK.splitlines()[:6] + ["E", ""])
+        added = ns0.patch_loadingimageinfotable_sylk(without_26)
+        self.assertIn("B;Y3;X3;D0 0 2 2", added)
+        self.assertEqual(ns0.sylk_rows(added)[-1], {1: "26", 2: ns0.NONSTOP_0SPACE_LOADING})
+
+        payload = b"\x89PNG\r\n\x1a\nmode26"
+        raw = ns0.build_qpack_spak(ns0.NONSTOP_0SPACE_ICON, payload)
+        with tempfile.TemporaryDirectory() as tmp:
+            spak = Path(tmp) / f"{ns0.NONSTOP_0SPACE_ICON}.spak"
+            spak.write_bytes(raw)
+            entries = list(music_porter.qpack_entries(spak))
+            self.assertEqual(len(entries), 1)
+            self.assertEqual(entries[0]["name"], ns0.NONSTOP_0SPACE_ICON)
+            self.assertEqual(music_porter.read_member(spak, entries[0]), payload)
 
 
 if __name__ == "__main__":
