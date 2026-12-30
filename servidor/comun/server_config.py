@@ -106,6 +106,10 @@ DEFAULTS = {
     "daily_quests_count": 5,
     "daily_quests_exp": 1000,
     "daily_quests_beat": 500,
+    # Monedas iniciales para personajes recien creados (servidor/juego/characters.py).
+    "starting_beat": 500000,
+    "starting_points": 1000,
+    "starting_hearts": 500,
     # Beat Lounge (salas 301 y 302, servidor/main.py open_lounges): 1 = siempre en la lista de salas, aunque vacias.
     "beat_lounge": 1,
 }
@@ -138,6 +142,9 @@ ENVIRONMENT = (
     ("LR_BEAT_BIEN_MIN", "beat_good_min", int),
     ("LR_BEAT_BIEN_MAX", "beat_good_max", int),
     ("LR_BEAT_TOPE", "beat_song_cap", int),
+    ("LR_BEAT_INICIAL", "starting_beat", int),
+    ("LR_ESTRELLAS_INICIALES", "starting_points", int),
+    ("LR_CORAZONES_INICIALES", "starting_hearts", int),
     ("LR_BONO_SUPERPODER", "power_percent", int),
     ("LR_BONO_TOPE_EXP", "exp_bonus_cap", int),
     ("LR_BONO_TOPE_BEAT", "beat_bonus_cap", int),
@@ -313,6 +320,9 @@ def validate(raw, environ=None):
     _integer(config["beat_good_min"], "beat_good_min (LR_BEAT_BIEN_MIN)", 0, 1000)
     _integer(config["beat_good_max"], "beat_good_max (LR_BEAT_BIEN_MAX)", 0, 1000)
     _integer(config["beat_song_cap"], "beat_song_cap (LR_BEAT_TOPE)", 0, 30000)
+    _integer(config["starting_beat"], "starting_beat (LR_BEAT_INICIAL)", 0, 2000000000)
+    _integer(config["starting_points"], "starting_points (LR_ESTRELLAS_INICIALES)", 0, 2000000000)
+    _integer(config["starting_hearts"], "starting_hearts (LR_CORAZONES_INICIALES)", 0, 2000000000)
     _integer(config["power_percent"], "power_percent (LR_BONO_SUPERPODER)", 0, 1000)
     _integer(config["exp_bonus_cap"], "exp_bonus_cap (LR_BONO_TOPE_EXP)", 0, 1000)
     _integer(config["beat_bonus_cap"], "beat_bonus_cap (LR_BONO_TOPE_BEAT)", 0, 1000)

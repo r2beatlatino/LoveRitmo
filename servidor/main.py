@@ -144,6 +144,9 @@ class LabServer:
         self.log_writer = None
         # config=None conserva el laboratorio original: solo 127.0.0.1 y una unica cuenta.
         self.config = config or {"mode": "local"}
+        self.starting_beat = self.config.get("starting_beat", CharacterStore.STARTING_BEAT)
+        self.starting_points = self.config.get("starting_points", CharacterStore.STARTING_POINTS)
+        self.starting_hearts = self.config.get("starting_hearts", CharacterStore.STARTING_HEARTS)
         self.public = self.config["mode"] == "public"
         if self.public and accounts is None:
             raise ValueError("El modo publico necesita la base de cuentas")
@@ -1606,7 +1609,8 @@ class LabServer:
                         problem = creation_problem(body)
                         if problem:
                             raise ValueError(f"Ropa de creacion no valida: {problem}")
-                        self.characters.create(body, account)
+                        self.characters.create(body, account, starting_beat=self.starting_beat,
+                                               starting_points=self.starting_points, starting_hearts=self.starting_hearts)
                     except ValueError as error:
                         await send(12, struct.pack("<IB", account, 4))
                         self.event("character_rejected", detail=str(error), account=account)
