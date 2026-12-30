@@ -233,7 +233,7 @@
     "pruebas/test_premio_desempeno.py": "5d86adb0e50b97f7abab655560f8dea7bc9f9c4bd94d6e380255432489193a6a",
     "pruebas/test_private_server.py": "1307b5884955a9892e4c41b2c738c8ccd5edbc03da5be6568bb32f727b94e1ba",
     "pruebas/test_ranuras.py": "bf46fea5347e4e62e497dca4448e1c4cf23654dada6fb7329ce76004ddc9a66e",
-    "pruebas/test_recompensas_nivel.py": "feae8075041e2a328c3e01eee9697b093e4ea92899c313f0d11ea7a5ec3803b1",
+    "pruebas/test_recompensas_nivel.py": "94561d94c19f873cece4fb81c42183cef5b8c966c0ef46ff76ce16420b6e5a22",
     "pruebas/test_reparacion2_bomba.py": "5e45bed8a35cd58acec912d0b9dca2dc15826746985b73215fe338fc24c6fe65",
     "pruebas/test_reparacion2_escalera.py": "2d0d8cc7a0954f1f4fc3263d24c76c10fa990d1622151c0ce65f39db6f0b60f4",
     "pruebas/test_reparacion2_locura.py": "75bd046984147cd0c04e5dc5d92014b6e25fdc7a8d4a3bd08c2b9eba86e194f1",

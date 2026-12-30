@@ -195,7 +195,7 @@ class ServerCoupleWeddingIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         # Playing a song together in couple_results adds wedding_exp & sends rewards.
         seat1 = rooms.Seat(1, 0, send, b"Esposo", [1, 1, 1, 1, 1], 1, 1)
-        session = room_runtime.RoomSession(None, songs_path=self.songs_path)
+        session = room_runtime.RoomSession(None, songs_path=self.songs_path, bot_profiles=[])
         room = rooms.Room(1, session, seat1)
         room.seats[1] = rooms.Seat(2, 1, send, b"Esposa", [2, 2, 2, 2, 2], 1, 1)
         room.session.humans = {0: {"account": 1}, 1: {"account": 2}}
@@ -214,7 +214,7 @@ class ServerCoupleWeddingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"Aniversario pareja 1d", titles)
 
     async def test_super_love_power_gives_two_to_three_thousand_and_stacks_with_buffs(self):
-        session = room_runtime.RoomSession(None, songs_path=self.songs_path)
+        session = room_runtime.RoomSession(None, songs_path=self.songs_path, bot_profiles=[])
         session.bonuses = self.server.bonuses
         self.server.bonuses.worn = lambda acc: (3694,) if acc == 1 else ()  # Amor +30%
         session.humans = {i: {"account": i + 1} for i in range(6)}  # 6-player room
