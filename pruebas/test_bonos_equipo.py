@@ -234,8 +234,8 @@ class TeamBonusTests(test_bonos.BonusRoomTests):
         first, second = self.plain()
         # «Superpoder +25 %» no sube la EXP de pareja: no se paga ni se enseña.
         self.assertEqual(struct.unpack_from("<II", header, 16), (0, 0))
-        # Exp de pareja: +20 % del Amor del anillo y +100 % del superpoder, sumados.
-        gain = couple.CoupleStore.song_amor(1, 2, 2) * 220 // 100
+        # Exp de pareja: +20 % del Amor del anillo y +1300 % del Super Love Power, sumados.
+        gain = couple.CoupleStore.song_amor(1, 2, 2) * (100 + 20 + bonuses.POWER_PERCENT * bonuses.POWER_COUPLE_MULTIPLIER) // 100
         self.assertEqual([struct.unpack_from("<hI", r, 11) for r in records], [(gain, couple.DEFAULT_DECO[3])] * 2)
         for _ in range(100):
             if connection.execute("SELECT exp FROM couples").fetchone()[0]:
@@ -289,11 +289,10 @@ class AmorPorCancionTests(unittest.TestCase):
         self.assertEqual(self.amor(1, 8, 8), self.amor(8, 1, 8))
 
     def test_nothing_reaches_the_cap_even_with_every_love_bonus(self):
-        # Los objetos reales dan +300 % como mucho, +400 % con el superpoder 351. El tope es una red:
+        # Los objetos reales dan +300 % como mucho, +1300 % aparte con el superpoder 351 (hasta +1600 %). El tope es una red:
         # el calculo no debe llegar a el ni en el mejor de los casos.
-        techo = self.amor(1, 1, 8) * (100 + 400) // 100
+        techo = self.amor(1, 1, 8) * (100 + 300 + bonuses.POWER_PERCENT * bonuses.POWER_COUPLE_MULTIPLIER) // 100
         self.assertLess(techo, couple.AMOR_TOPE)
-        self.assertLess(techo, 1000)
 
     def test_out_of_range_placements_and_room_sizes_are_clamped(self):
         # Con bots en la sala el puesto puede pasar de 8, y la sala nunca baja de 2 para la escala.

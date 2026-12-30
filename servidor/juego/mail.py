@@ -95,7 +95,11 @@ class MailStore:
                 sent INTEGER NOT NULL, expires INTEGER NOT NULL, state INTEGER NOT NULL DEFAULT 2,
                 item_kind INTEGER NOT NULL DEFAULT 0, item_sn INTEGER NOT NULL DEFAULT 0,
                 item_duration INTEGER NOT NULL DEFAULT 0, item_state INTEGER NOT NULL DEFAULT 0,
-                price INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT '')""")
+                price INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT '',
+                item_quantity INTEGER NOT NULL DEFAULT 1)""")
+            columns = {row[1] for row in self.connection.execute("PRAGMA table_info(mail)")}
+            if "item_quantity" not in columns:
+                self.connection.execute("ALTER TABLE mail ADD COLUMN item_quantity INTEGER NOT NULL DEFAULT 1")
             self.connection.execute("CREATE INDEX IF NOT EXISTS mail_owner ON mail(owner)")
 
     # --- consulta -------------------------------------------------------------------------------
@@ -127,16 +131,17 @@ class MailStore:
                 + struct.pack("<II", mail["item_kind"], mail["item_sn"]))
 
     # --- enviar ---------------------------------------------------------------------------------
-    def deliver(self, owner, kind, sender, receiver, title=b"", text=b"", item=None, item_state=NONE, price=0, currency=""):
+    def deliver(self, owner, kind, sender, receiver, title=b"", text=b"", item=None, item_state=NONE, price=0, currency="",
+                item_quantity=1):
         """Guarda un correo y devuelve el 526 para avisar al destinatario si esta conectado."""
         now = int(clock())
         item = item or dict(kind=0, sn=0, duration=0)
         with self.connection:
             cursor = self.connection.execute(
                 "INSERT INTO mail (owner, type, sender, receiver, title, text, sent, expires, item_kind, item_sn, item_duration, "
-                "item_state, price, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "item_state, price, currency, item_quantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (owner, kind, bytes(sender), bytes(receiver), bytes(title), bytes(text)[:TEXT_MAX], now, now + MAIL_DAYS * 86400,
-                 item["kind"], item["sn"], item["duration"], item_state, price, currency))
+                 item["kind"], item["sn"], item["duration"], item_state, price, currency, max(1, int(item_quantity))))
         return SC_MSN_MAIL, self.encode(self.mail(owner, cursor.lastrowid))
 
     # --- notas (mensajes instantaneos guardados) -------------------------------------------------
@@ -173,10 +178,10 @@ class MailStore:
                 return SC_ANS_NOTE, struct.pack("<BBQ", NOTE_DELETE, 1, note_id)
         return SC_ANS_NOTE, bytes((body[0] if body else 0, 0))
 
-    def system_mail(self, owner, title, text, kind, sn, duration=4):
-        """Correo con un objeto de regalo del propio servidor (premio del jardin)."""
+    def system_mail(self, owner, title, text, kind, sn, duration=4, quantity=1):
+        """Correo con un objeto de regalo del propio servidor (jardin o recompensas de nivel)."""
         return self.deliver(owner, GIFT, SYSTEM_NAME, self.messenger.name_of(owner) or b"", title, text,
-                            dict(kind=kind, sn=sn, duration=duration), PENDING)
+                            dict(kind=kind, sn=sn, duration=duration), PENDING, item_quantity=quantity)
 
     def prize(self, owner, kind, sn, title, text):
         """Regalo del servidor con un objeto de la tienda; la duracion es la primera que se vende."""
@@ -317,7 +322,8 @@ class MailStore:
             if entry is None or duration not in (1, 2, 3, 4):
                 return failed  # un SN que el cliente no tiene en su tabla lo cerraria (0x005f2551)
             from servidor.juego import random_boxes
-            granted_sn, quantity = random_boxes.resolve_pack(kind, sn, entry, shop.HEART_PACKS)
+            granted_sn, pack_qty = random_boxes.resolve_pack(kind, sn, entry, shop.HEART_PACKS)
+            quantity = pack_qty * max(1, int(mail.get("item_quantity") or 1))
             granted_entry = self.prices.get(shop.key(kind, granted_sn), entry)
             expires = shop.expiry(granted_entry, duration, now)
             stackable = kind == 8 and expires == 0 and granted_entry.get("dates") == "NoneDateType"

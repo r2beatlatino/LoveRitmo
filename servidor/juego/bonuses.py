@@ -46,6 +46,7 @@ RARE_PARTS = ("Rare_1", "Rare_2")
 
 # Porcentajes y topes por defecto; se cambian en server.json o con LR_BONO_* (documentacion/BONOS.md).
 POWER_PERCENT = 100
+POWER_COUPLE_MULTIPLIER = 13
 EXP_CAP, BEAT_CAP = 300, 150
 
 
@@ -58,7 +59,7 @@ def power_bonus(kind, percent=POWER_PERCENT):
     """(% de EXP, % de Beat, % de EXP de pareja) que da un tipo de superpoder."""
     return (percent if kind in (POWER_EXP, POWER_BOTH) else 0,
             percent if kind in (POWER_BEAT, POWER_BOTH) else 0,
-            percent if kind == POWER_COUPLE else 0)
+            percent * POWER_COUPLE_MULTIPLIER if kind == POWER_COUPLE else 0)
 
 
 class BonusStore:

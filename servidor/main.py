@@ -42,6 +42,7 @@ from servidor.juego.bonus_schedule import BonusSchedule
 from servidor.juego import manito
 from servidor.juego import fam_quickmatch
 from servidor.juego.manito import ManitoStore
+from servidor.juego import level_rewards
 from servidor.juego import messenger
 from servidor.juego.messenger import MessengerStore
 from servidor.juego import couple
@@ -199,6 +200,7 @@ class LabServer:
         self.mail.evolution_price = self.pet_evolution_price
         self.quickmatch = fam_quickmatch.FamQuickMatch(self.fams, self.is_online)
         self.wedding = wedding.WeddingExtras(self.couples, self.characters, self.mail, gender=self.gender_name)
+        self.level_rewards = level_rewards.LevelRewardStore(self.characters, self.mail)
         self.attendance = attendance.AttendanceStore(self.characters.connection, self.characters, mail=self.mail)
         # Tiempo conectado: la barra de tiempo del lobby (774/775, 2018/2019) con premio por correo.
         self.timegauge = tiempo_conectado.ConnectedTime.from_config(self.characters.connection, self.config, mail=self.mail)
@@ -352,11 +354,13 @@ class LabServer:
             if self.characters.get(account) is None:
                 continue
             profile = self.characters.profile(account)
+            old_level = profile["level"]
             total = min(2147483647, profile["experience"] + experience)
-            profile["level"] = min(99, max(profile["level"], level_for_experience(total)))
+            profile["level"] = min(99, max(old_level, level_for_experience(total)))
             profile["experience"] = total
             profile["beat"] = min(2147483647, profile["beat"] + beat)
             self.characters.update_profile(profile, account)
+            await self.deliver_level_rewards(self.level_rewards.grant_personal(account, old_level, profile["level"]))
             # La siguiente partida parte de la XP nueva (el cliente suma sobre la de la sala).
             human = room.session.humans.get(slot)
             if human is not None and human["account"] == account:
@@ -514,6 +518,15 @@ class LabServer:
             if new != old:
                 packets.append((couple.SC_ANS_COUPLELEVELINFO, bytes((new,))))
             await room.deliver([present[account], present[partner]], packets)
+            couple_row = self.couples.couple_of(account)
+            await self.deliver_level_rewards(self.level_rewards.grant_couple(couple_row, old, new))
+            await self.deliver_level_rewards(self.level_rewards.grant_couple_days(couple_row))
+            if couple_row and couple_row["married"]:
+                w_res = self.wedding.add_exp(account, gain)
+                if w_res is not None:
+                    w_old, w_new, w_exp = w_res
+                    self.event("wedding_exp", room_id=room.id, level=w_new, exp=w_exp)
+                    await self.deliver_level_rewards(self.level_rewards.grant_wedding(couple_row, w_old, w_new))
 
     async def ring_purchase(self, account, body, send, event):
         """239 -> 240. Con exito, a cada miembro conectado: su anillo (2006) y la pareja de anillo
@@ -753,6 +766,8 @@ class LabServer:
             # decoraciones y el nivel caben tres u32 (22, 26 y 30) de los que solo se rellena el primero.
             # Sin apuntar lo que manda el cliente no hay con que cuadrarlos.
             saved = c.modify(account, body)
+            if saved:
+                self.wedding.choose_ring(account, body[37])
             event("couple_modify", ok=bool(saved), title=struct.unpack_from("<I", body, 33)[0],
                   title_flag=body[37], deco=[struct.unpack_from("<I", body, 1 + 8 * i)[0] for i in range(4)],
                   message_bytes=len(body[38:].split(b"\0", 1)[0]))
@@ -778,6 +793,7 @@ class LabServer:
             await send(couple.SC_SEND_NEWCOUPLE, bytes((couple.SEL_BREAKUP_ACK, 1)))
         elif body[0] in wedding.SELECTORS:
             # Historias de amor y de boda, arbol del amor y recuerdo infinito (servidor/juego/wedding.py).
+            before = self.wedding.state(account)
             reply, notices, detail = self.wedding.request(account, body)
             event("wedding_extra", selector=body[0], **detail)
             if reply is None:
@@ -789,6 +805,11 @@ class LabServer:
                         await send(*packet)
                     else:
                         await self.push(member, *packet)
+            after = self.wedding.state(account)
+            if before is not None and after is not None:
+                w_old = wedding.wedding_level(before["wedding_exp"])
+                w_new = wedding.wedding_level(after["wedding_exp"])
+                await self.deliver_level_rewards(self.level_rewards.grant_wedding(after, w_old, w_new))
         elif body[0] >= couple.SEL_WEDDING_PROPOSE:
             return await self.wedding_packet(account, body, send, event, names)
         else:
@@ -838,6 +859,11 @@ class LabServer:
     async def fam_packet(self, account, identifier, body, send, event):
         """Fam: guild antigua (404-497), Fam nueva (470/471) y tablon (2036/2037)."""
         packets = self.fams.request(account, identifier, body, self.is_online)
+        upgraded = (
+            identifier == fam.CS_GENERIC
+            and body == bytes((fam.SUB_UPGRADE,))
+            and any(target in (None, account) and pkt == (fam.SC_GENERIC, bytes((fam.SUB_UPGRADE, 1))) for target, *pkt in packets)
+        )
         event("fam", identifier=identifier, subcommand=body[0] if identifier in (fam.CS_GENERIC, fam.CS_BOARD) and body else None, replies=len(packets))
         for target, *packet in packets:
             if target == "mail":
@@ -851,6 +877,12 @@ class LabServer:
                 await send(*packet)
             else:
                 await self.push(target, *packet)
+        if upgraded:
+            updated = self.fams.fam_of(account)
+            if updated is not None:
+                await self.deliver_level_rewards(
+                    self.level_rewards.grant_fam(updated, self.fams.accounts(updated["id"]), self.body_form)
+                )
 
     async def fam_presence(self, account, state):
         """486 a los demas miembros de su Fam al entrar (1) o salir (2)."""
@@ -969,6 +1001,9 @@ class LabServer:
                 await send(messenger.SC_SEND_CONNECT, struct.pack("<I", other))
                 if account in m.friends(other):
                     await self.push(other, messenger.SC_SEND_CONNECT, mine)
+        couple_row = self.couples.couple_of(account)
+        if couple_row is not None:
+            self.level_rewards.grant_couple_days(couple_row)
         # El cliente no pide el buzon: un 526 por correo (0x00450400).
         for packet in self.mail.packets(account):
             await send(*packet)
@@ -993,12 +1028,16 @@ class LabServer:
             for packet in self.mail.item_info(account, body):
                 await send(*packet)
         elif identifier == mail.CS_REQ_PRESENTITEM:
+            prev_level = self.characters.level(account) if self.characters.get(account) is not None else 0
             packets = self.mail.take(account, body)
             for packet in packets:
                 await send(*packet)
             if packets and packets[0][0] == mail.SC_SEND_PRESENTITEM and len(packets[0][1]) >= 10:
                 res, item_kind = packets[0][1][0], packets[0][1][1]
-                if res == mail.TAKEN and item_kind == 7:
+                if res == mail.TAKEN and item_kind == mail.EXP and prev_level:
+                    new_level = self.characters.level(account)
+                    await self.deliver_level_rewards(self.level_rewards.grant_personal(account, prev_level, new_level))
+                elif res == mail.TAKEN and item_kind == 7:
                     uid, sn = struct.unpack_from("<II", packets[0][1], 2)
                     from servidor.juego import pets
                     if pets.is_pet_sn(sn, self.item_prices):
@@ -1121,6 +1160,18 @@ class LabServer:
         except (OSError, ValueError, KeyError):
             return "Male"
 
+    def body_form(self, account):
+        from servidor.juego.avatar_inventory import avatar_body
+        try:
+            gender, form = avatar_body(self.characters.current_appearance(account))
+            return f"Form_0{form}_{'Female' if gender else 'Male'}"
+        except (OSError, ValueError, KeyError):
+            return "Form_00_Male"
+
+    async def deliver_level_rewards(self, notices):
+        for member, packet in notices:
+            await self.push(member, *packet)
+
     def account_gender(self, account):
         from servidor.juego.avatar_inventory import avatar_body
         if self.characters.get(account) is not None:
@@ -1156,7 +1207,7 @@ class LabServer:
         seat.couple_flag = 1 if married else int(info["title_flag"])
         seat.married = married
         # La EXP de boda solo la trae WeddingExtras.state(), que es quien sabe de esas columnas.
-        seat.wedding_ring = wedding.ring(info["wedding_exp"]) if married and "wedding_exp" in info else 0
+        seat.wedding_ring = wedding.selected_ring(info) if married and "wedding_exp" in info else 0
         return seat
 
     async def announce_couple_title(self, account):

@@ -33,7 +33,7 @@ _table = json.loads(Path(__file__).with_name("wedding_tables.json").read_text(en
 LOVE_STORY = _table["love_story"]
 WEDDING_STORY = _table["wedding_story"]
 LEVELS = _table["levels"]
-COLUMNS = ("wedding_exp", "love_idx", "love_count", "love_done", "story_idx", "story_progress", "story_done")
+COLUMNS = ("wedding_exp", "love_idx", "love_count", "love_done", "story_idx", "story_progress", "story_done", "wedding_ring")
 
 
 def wedding_level(exp):
@@ -46,6 +46,13 @@ def wedding_level(exp):
 
 def ring(exp):
     return LEVELS[wedding_level(exp) - 1]["ring"]
+
+
+def selected_ring(state):
+    """Anillo elegido por la pareja dentro del rango desbloqueado (1..max_ring); sin eleccion, el maximo."""
+    max_ring = ring(state.get("wedding_exp", 0))
+    chosen = int(state.get("wedding_ring") or 0)
+    return chosen if 1 <= chosen <= max_ring else max_ring
 
 
 class WeddingExtras:
@@ -74,13 +81,36 @@ class WeddingExtras:
         with self.connection:
             self.connection.execute(f"UPDATE couples SET {', '.join(f'{k} = ?' for k in values)} WHERE idx = ?", (*values.values(), idx))
 
+    def add_exp(self, account, amount):
+        """Suma EXP de boda cuando los esposos juegan juntos; devuelve (nivel_anterior, nivel_nuevo, exp) o None."""
+        state = self.state(account)
+        if state is None or amount <= 0:
+            return None
+        old_exp = state["wedding_exp"]
+        new_exp = min(LEVELS[-1]["exp"], old_exp + amount)
+        self.save(state["idx"], wedding_exp=new_exp)
+        return wedding_level(old_exp), wedding_level(new_exp), new_exp
+
+    def choose_ring(self, account, chosen):
+        """Guarda el estilo de anillo elegido en el diario si esta desbloqueado por nivel de boda."""
+        state = self.state(account)
+        if state is None:
+            return None
+        max_ring = ring(state["wedding_exp"])
+        if 1 <= chosen <= max_ring:
+            self.save(state["idx"], wedding_ring=chosen)
+            return chosen
+        return None
+
     def apply_info(self, payload, account):
-        """273/5 de casados: anillo por nivel de boda (40), historia de amor (41/45), historia de boda (49/57)."""
+        """273/5 de casados: nivel (34), exp de boda (35), anillo elegido (40), historia de amor (41/45) y de boda (49/57)."""
         state = self.state(account)
         if state is None:
             return payload
         body = bytearray(payload)
-        body[40] = ring(state["wedding_exp"])
+        body[34] = wedding_level(state["wedding_exp"])
+        struct.pack_into("<I", body, 35, state["wedding_exp"])
+        body[40] = selected_ring(state)
         struct.pack_into("<II", body, 41, state["love_idx"], state["love_count"])
         struct.pack_into("<I", body, 49, state["story_idx"])
         struct.pack_into("<I", body, 57, state["story_progress"])
