@@ -16,6 +16,7 @@ Variante de **Sin parar de locura (18)** sin notas de barra espaciadora (**0 Spa
 ## Cambios en servidor (`servidor/juego/room_runtime.py`, `servidor/juego/rewards.py`)
 - `NONSTOP_FACTOR[26] = 3` y manejo en `mode_score` / `round_mode_score` para paquete 186 sub 1 y sub 2.
 - `REWARD_SCALE_ALIAS = {26: 18}` en `rewards.scaled()` para compartir las escalas de Exp y Beat con el modo 18.
+- `_song_in_catalog()` en `RoomSession.__init__`: acepta canciones cuyo audio está indexado en `music-catalog.json` por `SoundSourceSN` además de `ID` (desbloqueando las 959 dificultades alternativas de `MusicTable` que comparten audio `0:<SoundSourceSN>`, evitando `Cancion no disponible en el catalogo local` al elegirlas con el paquete 68).
 
 ## Pruebas
-- `pruebas/test_sin_parar_0_space.py`: partida completa en red con modo 26 (`×3` y guardado en `match_results`), `RoomSession` y equivalencia de `rewards.song_rewards(mode=26)` vs `18`, verificación de sitios `CLIENT_FIXES` / `arreglos()` y parche SYLK idempotente.
+- `pruebas/test_sin_parar_0_space.py`: partida completa en red con modo 26 (`×3` y guardado en `match_results`), `RoomSession`, selección de varias canciones con `SoundSourceSN` compartido en paquete 68 (`change()`), equivalencia de `rewards.song_rewards(mode=26)` vs `18`, verificación de sitios `CLIENT_FIXES` / `arreglos()` y parche SYLK idempotente.

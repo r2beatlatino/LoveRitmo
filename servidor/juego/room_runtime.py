@@ -182,6 +182,14 @@ def room_ping_reply(body, pings):
         struct.pack("<BH", s, min(int(pings.get(s, 0)), PING_SCALE_MS)) for s in range(8))
 
 
+def _song_in_catalog(song, entries):
+    """Comprueba si la canción tiene audio en el catálogo por su ID o por SoundSourceSN."""
+    if f"0:{int(song['ID'])}" in entries:
+        return True
+    sound_sn = song.get("SoundSourceSN")
+    return sound_sn not in (None, "") and f"0:{int(sound_sn)}" in entries
+
+
 class RoomSession:
     def __init__(self, catalog, mode=1, songs_path=None, character_name=b"Jugador", level=1, results=None, experience=1, room_name=b"Sala local", password=bytes(8), theme_id=0, bot_count=0, bot_profiles=None, account=1, beat_reward=None, score_config=None, beat_good=None, beat_cap=None):
         self.account = account
@@ -209,8 +217,9 @@ class RoomSession:
         self.bot_combos = dict.fromkeys(self.bots, 0)
         self.bot_wows = dict.fromkeys(self.bots, 0)
         self.bot_scores = {slot: 0 for slot in range(1, self.bot_count + 1)}
+        entries = getattr(catalog, "entries", None) or {}
         self.songs = {int(song["ID"]): song for song in songs
-                      if catalog and f"0:{song['ID']}" in catalog.entries}
+                      if _song_in_catalog(song, entries)}
         # Entrada elegida en la lista de canciones: 0 = una concreta, 1 = al azar entre todas, 2 o mas = al azar
         # dentro de la lista n-2. La sala nace al azar entre todas, con una cancion real ya sorteada.
         self.song_id = self.draw_song()

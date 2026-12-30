@@ -1,6 +1,9 @@
 """Modo 26 («Sin parar de locura 0 space»): mismo x3 que el 18, sin notas de Espacio."""
+import json
 import struct
+import tempfile
 import unittest
+from pathlib import Path
 
 from cliente import apply_lab_patch, sin_parar_0_space as ns0
 from herramientas import parches_cliente
@@ -66,6 +69,29 @@ class SinParar0SpaceServerTests(locura.LocuraTests):
                     rewards.song_rewards(score, rank=rank, humans=humans, mode=26),
                     rewards.song_rewards(score, rank=rank, humans=humans, mode=18),
                 )
+
+    def test_room_session_accepts_songs_sharing_sound_source_sn(self):
+        class Catalog:
+            entries = {"0:951": {}, "0:13021": {}}
+
+        sample_songs = [
+            {"ID": 951, "Title": "Base", "Difficulty": 4, "BPM": 180.0, "SoundSourceSN": 951, "Second": 172.0, "StartDelayTime": 1.0},
+            {"ID": 952, "Title": "Alt 8*", "Difficulty": 8, "BPM": 180.0, "SoundSourceSN": 951, "Second": 172.0, "StartDelayTime": 1.0},
+            {"ID": 13022, "Title": "Alt 5*", "Difficulty": 5, "BPM": 292.0, "SoundSourceSN": 13021, "Second": 171.0, "StartDelayTime": 1.0},
+            {"ID": 9999, "Title": "Sin audio", "Difficulty": 6, "BPM": 120.0, "SoundSourceSN": 9999, "Second": 100.0, "StartDelayTime": 1.0},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            songs_path = Path(tmp) / "songs.json"
+            songs_path.write_text(json.dumps(sample_songs), encoding="utf-8")
+            session = room_runtime.RoomSession(Catalog(), mode=26, bot_count=0, songs_path=songs_path)
+            self.assertEqual(sorted(session.songs), [951, 952, 13022])
+            session.change(struct.pack("<BBIBBBBBBHHBB", 26, 1, 951, 1, 1, 1, 0, 0, 0, 70, 310, 0, 0))
+            for song_id in (952, 13022):
+                info = session.change(struct.pack("<BBIBBBBBBHHBB", 26, 1, song_id, 1, 1, 1, 0, 0, 0, 70, 310, 0, 0))
+                self.assertEqual(struct.unpack_from("<I", info, 2)[0], song_id)
+                self.assertEqual(session.song_id, song_id)
+            with self.assertRaises(ValueError):
+                session.change(struct.pack("<BBIBBBBBBHHBB", 26, 1, 9999, 1, 1, 1, 0, 0, 0, 70, 310, 0, 0))
 
 
 class SinParar0SpaceClientTests(unittest.TestCase):
