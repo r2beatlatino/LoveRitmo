@@ -74,9 +74,10 @@ class SinParar0SpaceClientTests(unittest.TestCase):
         by_va = {va: (before, after) for va, before, after, _ in entries}
         self.assertIn(ns0.FACTORY_SLOT_26_VA, by_va)
         self.assertEqual(bytes.fromhex(by_va[ns0.FACTORY_SLOT_26_VA][1]), struct.pack("<I", ns0.FACTORY_NONSTOP_CRAZY))
+        self.assertEqual(bytes.fromhex(by_va[ns0.RESULT_SLOT_26_VA][1]), struct.pack("<I", ns0.RESULT_NONSTOP))
         self.assertEqual(by_va[ns0.FLAG_TABLE_26_IMM_VA], ("01", "00"))
 
-        for va in (ns0.HOOK_BEAT_VA, ns0.HOOK_PKT186_1_VA, ns0.HOOK_PKT186_2_VA):
+        for va in (ns0.HOOK_LOADING_VA, ns0.HOOK_BEAT_VA, ns0.HOOK_PKT186_1_VA, ns0.HOOK_PKT186_2_VA):
             self.assertIn(va, by_va)
 
         # Toda entrada llega tanto a CLIENT_FIXES como a arreglos() para el launcher.
