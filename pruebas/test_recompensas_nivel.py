@@ -152,6 +152,9 @@ class LevelRewardsUnitTests(unittest.TestCase):
 
 class ServerCoupleWeddingIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.songs_path = Path(self.tmp.name) / "songs.json"
+        self.songs_path.write_text("[]", encoding="utf-8")
         registry = Path(__file__).resolve().parents[1] / "servidor" / "packet_contracts.json"
         self.server = LabServer(registry, database=":memory:")
         self.server.event = lambda *a, **kw: None
@@ -166,6 +169,7 @@ class ServerCoupleWeddingIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         self.server.characters.connection.close()
+        self.tmp.cleanup()
 
     async def test_couple_modify_persists_married_ring_and_couple_results_adds_wedding_exp(self):
         sent = []
@@ -191,7 +195,7 @@ class ServerCoupleWeddingIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         # Playing a song together in couple_results adds wedding_exp & sends rewards.
         seat1 = rooms.Seat(1, 0, send, b"Esposo", [1, 1, 1, 1, 1], 1, 1)
-        session = room_runtime.RoomSession(None)
+        session = room_runtime.RoomSession(None, songs_path=self.songs_path)
         room = rooms.Room(1, session, seat1)
         room.seats[1] = rooms.Seat(2, 1, send, b"Esposa", [2, 2, 2, 2, 2], 1, 1)
         room.session.humans = {0: {"account": 1}, 1: {"account": 2}}
@@ -210,7 +214,7 @@ class ServerCoupleWeddingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"Aniversario pareja 1d", titles)
 
     async def test_super_love_power_gives_two_to_three_thousand_and_stacks_with_buffs(self):
-        session = room_runtime.RoomSession(None)
+        session = room_runtime.RoomSession(None, songs_path=self.songs_path)
         session.bonuses = self.server.bonuses
         self.server.bonuses.worn = lambda acc: (3694,) if acc == 1 else ()  # Amor +30%
         session.humans = {i: {"account": i + 1} for i in range(6)}  # 6-player room

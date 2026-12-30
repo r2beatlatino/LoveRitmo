@@ -24,7 +24,7 @@ class BoostTests(unittest.TestCase):
 
     def test_each_power_gives_only_its_bonus(self):
         self.assertEqual([bonuses.power_bonus(kind, 100) for kind in (1, 2, 3, 4, 5)],
-                         [(0, 100, 0), (100, 0, 0), (100, 100, 0), (0, 0, 0), (0, 0, 100)])
+                         [(0, 100, 0), (100, 0, 0), (100, 100, 0), (0, 0, 0), (0, 0, 100 * bonuses.POWER_COUPLE_MULTIPLIER)])
 
     def test_single_doublers_bring_100_songs(self):
         self.assertEqual([random_boxes.resolve_pack(8, sn) for sn in (9, 10)], [(9, 100), (10, 100)])
@@ -261,9 +261,10 @@ class BonusRoomTests(base.RoomTests):
         header, records = await self.play((alice, bob), {0: SCORE, 1: 0})
         # Exp de pareja normal: por el puesto de los dos (1o y 2o en una sala de 2), no por la Exp.
         normal = couple.CoupleStore.song_amor(1, 2, 2)
-        self.assertEqual([struct.unpack_from("<III", r, 25) for r in records], [(0, 0, normal)] * 2)
+        bonus = normal * bonuses.POWER_COUPLE_MULTIPLIER
+        self.assertEqual([struct.unpack_from("<III", r, 25) for r in records], [(0, 0, bonus)] * 2)
         self.assertEqual(self.prize(records[0]), (144, 360))
-        self.assertEqual(connection.execute("SELECT exp FROM couples").fetchone()[0], normal * 2)
+        self.assertEqual(connection.execute("SELECT exp FROM couples").fetchone()[0], normal + bonus)
         alice.close()
         bob.close()
 
