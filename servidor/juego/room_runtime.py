@@ -714,10 +714,10 @@ class RoomSession:
             partner = team["partner"]
             if partner is None or accounts[slot] in self.couple_gain:
                 continue
-            # Exp de pareja: la de jugar juntos con el Amor de la sala (una vez), el de los accesorios de los dos y el
-            # del superpoder de pareja, todo dentro del tope de EXP. Lo que se guarda es lo que enseña el 81 (i16).
-            love = min(team["love"] + self.team[partner]["love"] - (room[2] if room else 0) + self.power_love,
-                       store.exp_cap)
+            # Exp de pareja: los bonos de Amor de sala y accesorios respetan el tope; el Super Love Power suma aparte.
+            love_buffs = min(team["love"] + self.team[partner]["love"] - (room[2] if room else 0),
+                             store.exp_cap)
+            love = love_buffs + self.power_love
             amount = min(couple.AMOR_TOPE,
                          store.couple_exp(self.ranks.get(slot, 1), self.ranks.get(partner, 1), len(self.humans))
                          * (100 + love) // 100)

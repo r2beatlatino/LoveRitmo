@@ -54,8 +54,8 @@ MAX_LEVEL = len(LEVEL_EXP)
 # promediada entre los dos, y escalada por la gente que haya. Antes era 100 + 5 x la EXP de los dos, que
 # daba 4.300 en una partida normal sin llevar nada, con el nivel 2 en 1.575: se pasaba en la primera
 # cancion. Los bonos de Amor se suman encima y AMOR_TOPE es el freno; el calculo ya no llega a el.
-AMOR_BASE = (145, 125, 108, 92, 78, 66, 54, 42)
-AMOR_TOPE = 750
+AMOR_BASE = (240, 210, 184, 158, 134, 112, 92, 74)
+AMOR_TOPE = 10000
 AMOR_JUGADORES_MIN, AMOR_JUGADORES_MAX = 2, 8
 EXP_PER_GAME = 100
 PROPOSAL_TTL_S = 120
@@ -236,16 +236,17 @@ class CoupleStore:
         return "comprado", uid
 
     def modify(self, account, body):
-        """272/6: decoraciones (4 x (sn, uid)), titulo, bandera de titulo y mensaje."""
+        """272/6: decoraciones (4 x (sn, uid)), titulo, bandera de titulo (o anillo si casados) y mensaje."""
         couple = self.couple_of(account)
         if couple is None or len(body) != MODIFY_SIZE:
             return False
         deco = b"".join(body[1 + 8 * i:5 + 8 * i] for i in range(4))   # solo los sn
         title, flag = struct.unpack_from("<IB", body, 33)
+        saved_flag = couple["title_flag"] if couple.get("married") else flag
         message = body[38:38 + MESSAGE].split(b"\0", 1)[0]
         with self.connection:
             self.connection.execute("UPDATE couples SET deco = ?, title = ?, title_flag = ?, message = ? WHERE idx = ?",
-                                    (deco, title, flag, message, couple["idx"]))
+                                    (deco, title, saved_flag, message, couple["idx"]))
         return True
 
     @staticmethod
