@@ -1,4 +1,4 @@
-"""Pruebas del Beat inicial (500 000 Beats) al crear un personaje nuevo."""
+"""Pruebas de monedas iniciales (500 000 Beats, 1000 estrellas, 500 corazones) al crear personaje."""
 if __package__ in (None, ""):  # ejecutado como archivo: la raiz del repositorio da acceso a los paquetes
     import sys as _sys, pathlib as _pathlib; _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
 import struct
@@ -15,31 +15,51 @@ REGISTRY = Path(__file__).resolve().parents[1] / "servidor" / "packet_contracts.
 
 
 class StartingBeatUnitTests(unittest.TestCase):
-    def test_server_config_defaults_to_500k_and_honors_env(self):
+    def test_server_config_defaults_and_honors_env(self):
         cfg = server_config.validate({"mode": "local"})
-        self.assertEqual(cfg["starting_beat"], 500_000)
+        self.assertEqual((cfg["starting_beat"], cfg["starting_points"], cfg["starting_hearts"]), (500_000, 1_000, 500))
         pub = server_config.validate({
             "mode": "public",
             "bind_address": "127.0.0.1",
             "public_address": "198.51.100.20",
         })
-        self.assertEqual(pub["starting_beat"], 500_000)
+        self.assertEqual((pub["starting_beat"], pub["starting_points"], pub["starting_hearts"]), (500_000, 1_000, 500))
         env_cfg = server_config.validate({
             "mode": "local",
-            **server_config.env_overrides({"LR_BEAT_INICIAL": "750000"}),
+            **server_config.env_overrides({
+                "LR_BEAT_INICIAL": "750000",
+                "LR_ESTRELLAS_INICIALES": "2500",
+                "LR_CORAZONES_INICIALES": "800",
+            }),
         })
-        self.assertEqual(env_cfg["starting_beat"], 750_000)
-        with self.assertRaises(ValueError):
-            server_config.validate({"mode": "local", "starting_beat": -1})
+        self.assertEqual((env_cfg["starting_beat"], env_cfg["starting_points"], env_cfg["starting_hearts"]),
+                         (750_000, 2_500, 800))
+        for bad in ("starting_beat", "starting_points", "starting_hearts"):
+            with self.assertRaises(ValueError):
+                server_config.validate({"mode": "local", bad: -1})
 
-    def test_character_store_grants_starting_beat_once_to_new_characters(self):
+    def test_character_store_grants_starting_currencies_once_to_new_characters(self):
         store = CharacterStore(":memory:")
         body = struct.pack("<20s5I", b"Nuevo", 1, 2, 3, 4, 5)
-        store.create(body, account=10, starting_beat=CharacterStore.STARTING_BEAT)
-        self.assertEqual(store.profile(10)["beat"], 500_000)
+        store.create(
+            body,
+            account=10,
+            starting_beat=CharacterStore.STARTING_BEAT,
+            starting_points=CharacterStore.STARTING_POINTS,
+            starting_hearts=CharacterStore.STARTING_HEARTS,
+        )
+        profile = store.profile(10)
+        self.assertEqual((profile["beat"], profile["points"], profile["hearts"]), (500_000, 1_000, 500))
         # Re-calling create for an existing character does not double-grant.
-        store.create(body, account=10, starting_beat=CharacterStore.STARTING_BEAT)
-        self.assertEqual(store.profile(10)["beat"], 500_000)
+        store.create(
+            body,
+            account=10,
+            starting_beat=CharacterStore.STARTING_BEAT,
+            starting_points=CharacterStore.STARTING_POINTS,
+            starting_hearts=CharacterStore.STARTING_HEARTS,
+        )
+        profile = store.profile(10)
+        self.assertEqual((profile["beat"], profile["points"], profile["hearts"]), (500_000, 1_000, 500))
         store.close()
 
 
@@ -55,8 +75,9 @@ class StartingBeatServerTests(base.ServerTestCase):
         })):
             await super().asyncSetUp()
 
-    async def test_new_player_receives_500k_beats_on_character_creation(self):
-        self.assertEqual(self.server.starting_beat, 500_000)
+    async def test_new_player_receives_starting_currencies_on_character_creation(self):
+        self.assertEqual((self.server.starting_beat, self.server.starting_points, self.server.starting_hearts),
+                         (500_000, 1_000, 500))
         nuevo_id = self.accounts.create("nuevo", "secret1")
         client, _ = await self.login_as("nuevo", "secret1")
         client.close()
@@ -66,19 +87,20 @@ class StartingBeatServerTests(base.ServerTestCase):
         self.assertEqual(await game.receive(), (6, b"\x01\x00\x00"))
         await game.send(11, b"NuevoJug".ljust(20, b"\0") + struct.pack("<5I", 1, 2, 3, 4, 5))
         self.assertEqual(await game.receive(), (12, struct.pack("<IB", nuevo_id, 1)))
-        self.assertEqual(self.server.characters.profile(nuevo_id)["beat"], 500_000)
-        # Al pedir sus datos (8 -> 9 y 10), el paquete 10 ya lleva los 500 000 Beats.
+        profile = self.server.characters.profile(nuevo_id)
+        self.assertEqual((profile["beat"], profile["points"], profile["hearts"]), (500_000, 1_000, 500))
+        # Al pedir sus datos (8 -> 9 y 10), el paquete 10 lleva 500 000 Beats, 1000 estrellas y 500 corazones.
         await game.send(8, b"")
         self.assertEqual(await game.receive(), (9, b"\x01"))
         ident, detail = await game.receive()
         self.assertEqual(ident, 10)
-        self.assertEqual(struct.unpack_from("<I", detail, 45)[0], 500_000)
+        self.assertEqual(struct.unpack_from("<III", detail, 45), (500_000, 1_000, 500))
         game.close()
 
-    async def test_local_mode_server_also_defaults_to_500k_starting_beats(self):
+    async def test_local_mode_server_defaults_to_500k_beats_1000_stars_500_hearts(self):
         srv = LabServer(REGISTRY, database=":memory:")
         try:
-            self.assertEqual(srv.starting_beat, 500_000)
+            self.assertEqual((srv.starting_beat, srv.starting_points, srv.starting_hearts), (500_000, 1_000, 500))
         finally:
             srv.characters.connection.close()
 
