@@ -196,6 +196,7 @@
     "pruebas/exe_original.py": "41136dae82c72e5f5fb40ca3ec2433fdd0631dc9ad6ebebe99dfd8c2bafa4b3d",
     "pruebas/reloj.py": "682a5a0d3a976bd58a999e21c41f1d7ee8190fa20251fd2190498f396ad51d25",
     "pruebas/test_apagado.py": "8f321fc1ab75f4a6779793183cec984552a1cbb74ff8bffaf30062fd3207ca04",
+    "pruebas/test_beat_inicial.py": "b1a1347ca72ef53b9ecfbc0c19b093b84bdd11ca41c732d12b3bbb67903df2c6",
     "pruebas/test_beat_lounge.py": "d984aa377017e48c19f5a18fcb9e0f1be02d7db28ab83a950696e5263251ca85",
     "pruebas/test_bonos.py": "a101ccf9c889c274a3d271cb952c9e532fd32a888ecfae60f359d69e6186c4ed",
     "pruebas/test_bonos_equipo.py": "0c257b2eaf004c51507bc73e51a34822402b49c3c38b6856bed759cac819c8cd",
@@ -218,6 +219,7 @@
     "pruebas/test_huecos.py": "7f1ae483f652b263526655fa70809cf3eb93b5dc41ef242d7c52c1320043f220",
     "pruebas/test_lab_patch_ip.py": "30faa075ebdf8d891e2e3e74571c02ccad22a2d7397e7831899430932b77f22a",
     "pruebas/test_lala_jackpot.py": "1f04c657fac59a99ff3d170a1299d99912c57b22423755a6068c709131957ab9",
+    "pruebas/test_lista_amigos.py": "1fc0ed4e6d1535c61ff7f530ce634f45fc850cccc7a6a2879d6cc4c9293c10e6",
     "pruebas/test_lista_salas.py": "50365c97a654dd5a5e7ec51b28469a44b8687549c3ba38e59ec899914ae83de0",
     "pruebas/test_logo_inicio.py": "6eb3012d1b24dc2d926c41cc8c184577d3c3a13c8a8b56b793d9654ccd8e2aba",
     "pruebas/test_mascotas_evolutivas.py": "c0cb1d56e350b940a20aaa9b2dcce8d1fced6bdbe1bc000ca35e1c3fb080d499",
@@ -230,7 +232,7 @@
     "pruebas/test_parches_cliente.py": "054d574a6b960bb8f25aa5df324c38853318fc67e801d704e1031817aa299b81",
     "pruebas/test_pets_and_boxes.py": "7774927550dcf30bc7ce9e3011befc3b11a156a79c03c4122c82d5adb8ae508d",
     "pruebas/test_premio_desempeno.py": "5d86adb0e50b97f7abab655560f8dea7bc9f9c4bd94d6e380255432489193a6a",
-    "pruebas/test_private_server.py": "1307b5884955a9892e4c41b2c738c8ccd5edbc03da5be6568bb32f727b94e1ba",
+    "pruebas/test_private_server.py": "6a83ac40174fed749d0d0f2407a99074927a2ad2a56b877bb04926dbaa51f7db",
     "pruebas/test_ranuras.py": "bf46fea5347e4e62e497dca4448e1c4cf23654dada6fb7329ce76004ddc9a66e",
     "pruebas/test_reparacion2_bomba.py": "5e45bed8a35cd58acec912d0b9dca2dc15826746985b73215fe338fc24c6fe65",
     "pruebas/test_reparacion2_escalera.py": "2d0d8cc7a0954f1f4fc3263d24c76c10fa990d1622151c0ce65f39db6f0b60f4",
@@ -258,7 +260,7 @@
     "servidor/comun/registro.py": "1ca09153fa1ef0e5ce29204f675672c5c1d76fbeceb1585f34dd32ef9f6de3d8",
     "servidor/comun/resources.py": "524a787571f650030b4686109270a4bf2c21d41e77a58aac436c7123916ba744",
     "servidor/comun/rutas.py": "f19d87261243b26a41baa1f1fb08491211da3427986f6478afa2840109653ae6",
-    "servidor/comun/server_config.py": "7f123619ff02ebbe03079f5fd1aa5ba427dbe8409430d5279a4399f312b746dd",
+    "servidor/comun/server_config.py": "70bc9302b6824728cd79516a04dc38885bf35b159eb35a67cb7df98f8d55d84b",
     "servidor/comun/sylk.py": "b06570409fa74b001746a6d23b2e25e77b3a513c12362096600ffdde46bc4fa8",
     "servidor/comun/transport.py": "3d601c604cdf6134e096b0e54715f68d6e11991fb910b63bb69726d004e5ca71",
     "servidor/comun/version.py": "9ce5c75623505331c1a9122222c44ae6ee37ce9d38348f0b81c74c0976fc40ac",
@@ -277,7 +279,7 @@
     "servidor/juego/bonus_schedule.py": "d54605d6286b225b6b48620d90e8d36c5c4b005ffcc86d691d8d236bff888ae9",
     "servidor/juego/bonuses.py": "e1e2a7ffb21b57ea6d02ef3b797ee393a69a6bc21d8eb76fb93c8830741a5405",
     "servidor/juego/bots.py": "ccaf51619f0194753df8bffcd17d17e84f4de86c042577de775d4a3500d28b2b",
-    "servidor/juego/characters.py": "2059d449c2df2890f3f1e628cfe0b96b6a8a5df495690b6e9cbb82daaa2242cc",
+    "servidor/juego/characters.py": "2ce276cae05b97b8a10a7d41c1a93733c21efe0612f87203e642c64a572e5340",
     "servidor/juego/colecciones.py": "81948017450f79e8515d4de7b4375f443b7d438fde1f6facf83c51a44e74835f",
     "servidor/juego/couple.py": "c0d4b127865f0099a697ee932c91bfb86baecbef010a491e0c014c39016686ab",
     "servidor/juego/fam.py": "ae05134e1bbe3f6542196f024724007c2ed3c6505b5f52757be930fd61c6ae18",
@@ -322,8 +324,7 @@
     "servidor/login/bkg_http.py": "cf594e6f39b27eceef33184bccc68b6f4f730ffe0351cf7bf7535d93d48a822a",
     "servidor/login/enenos_canje.py": "f599833e8b27df4c37845ee0e0db3efdf8f3fcdc2acdc90dd5e42886d483a2be",
     "servidor/login/enenos_pass.py": "b6f328031e00a07d2279158b3b03e5d6a688c0fc95ceebafda41c4e3916f29d2",
-    "servidor/main.py": "1e5fc502431ecd236089866dca194f791925dc74624464c3d1a0d16a9a6fabf7",
-    "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e",
-    "pruebas/test_lista_amigos.py": "1fc0ed4e6d1535c61ff7f530ce634f45fc850cccc7a6a2879d6cc4c9293c10e6"
+    "servidor/main.py": "5b94a537a7001f1bf00c7aa85c232f6980a022fc481e6bf2e9fba6223dd1d584",
+    "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e"
   }
 }

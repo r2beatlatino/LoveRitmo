@@ -56,7 +56,7 @@ def public_config(**overrides):
     # Puntos sin aumento: estas pruebas miran los paquetes de cada modo (el aumento, en test_gameplay_motor).
     # Sin Beat Lounge: estas pruebas cuentan las salas de la lista (los lounges se prueban en test_beat_lounge.py).
     return server_config.validate({"score_percent": 100, "mode": "public", "bind_address": "127.0.0.1", "public_address": "198.51.100.20",
-                                   "beat_lounge": 0, **overrides})
+                                   "beat_lounge": 0, "starting_beat": 0, **overrides})
 
 
 class AccountTests(unittest.TestCase):

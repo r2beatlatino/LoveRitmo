@@ -4,6 +4,8 @@ from servidor.juego.progression import experience_for_level
 
 
 class CharacterStore:
+    STARTING_BEAT = 500_000
+
     def __init__(self, path=":memory:"):
         self.connection = sqlite3.connect(path)
         self.connection.execute("CREATE TABLE IF NOT EXISTS characters (account INTEGER PRIMARY KEY, creation BLOB NOT NULL CHECK(length(creation) = 40))")
@@ -137,7 +139,7 @@ class CharacterStore:
         row = self.connection.execute("SELECT creation FROM characters WHERE account = ?", (account,)).fetchone()
         return row[0] if row else None
 
-    def create(self, body, account=1):
+    def create(self, body, account=1, starting_beat=0):
         if len(body) != 40:
             raise ValueError("Character creation must contain 40 bytes")
         name = body[:20].split(b"\0", 1)[0]
@@ -150,8 +152,17 @@ class CharacterStore:
             name.decode("cp1252")
         except UnicodeDecodeError as error:
             raise ValueError("El nombre debe usar caracteres occidentales") from error
+        beat = max(0, min(2147483647, int(starting_beat)))
         with self.connection:
-            self.connection.execute("INSERT OR IGNORE INTO characters(account, creation) VALUES (?, ?)", (account, body))
+            inserted = self.connection.execute(
+                "INSERT OR IGNORE INTO characters(account, creation) VALUES (?, ?)", (account, body)
+            ).rowcount
+            if inserted and beat:
+                self.connection.execute(
+                    "INSERT INTO character_settings(account, beat) VALUES (?, ?) "
+                    "ON CONFLICT(account) DO UPDATE SET beat = MIN(2147483647, character_settings.beat + excluded.beat)",
+                    (account, beat),
+                )
         return self.get(account)
 
     def detail(self, account=1, tutorial_skip=False):
