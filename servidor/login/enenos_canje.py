@@ -1,7 +1,7 @@
 """Puerta de tickets del servidor publico (HTTP minimo, solo biblioteca estandar).
 
 La copia de laboratorio entra con el login directo: solo envia el ID de NetSetup.ini, sin contraseña.
-El lanzador consigue antes un ticket de un solo uso (atado a su IP, valido ticket_ttl_s segundos)
+El lanzador consigue antes un ticket de un solo uso (secreto, valido ticket_ttl_s segundos)
 y lo escribe como ID. Nunca se registran contraseñas, pases ni tickets.
 
     GET  /info    {"auth": "local"|"enenos", "juego": "loveritmo", "portero": "https://.../cuentas"}

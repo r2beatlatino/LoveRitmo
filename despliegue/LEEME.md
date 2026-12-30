@@ -66,10 +66,10 @@ curl http://127.0.0.1:16103/salud
   (prod) o `/loveritmo-prueba/canje` (prueba) y el servidor acepta esas rutas, además de `/canje`. Un servidor de
   prueba no acepta pases de prod ni al revés.
 - `GET /salud` es interna: solo responde sin prefijo, para el healthcheck de Docker y el panel de la plataforma.
-- El ticket queda atado a la IP del jugador. Detrás del proxy, la conexión llega desde la red de Docker: con
+- El canje anota la IP del jugador, pero el ticket vale aunque el juego entre por otra IP. Detrás del proxy, la conexión llega desde la red de Docker: con
   `LR_PROXIES` (por ejemplo `172.16.0.0/12`) se toma la IP de `CF-Connecting-IP` o, si no está, la primera de
   `X-Forwarded-For`, solo cuando la conexión viene de un proxy de confianza. Esa misma IP cuenta para el freno
-  por minuto y los bloqueos. El juego entra por IPv4: el jugador tiene que llegar al canje por IPv4.
+  por minuto y los bloqueos.
 - El servidor de música (16180) no se abre en un contenedor: cada jugador usa su copia local.
 - El **panel del Coordinador** (16104 / 17104, `documentacion/PANEL.md`) es solo de la red de adentro: **no va en `ports:`**
   ni en el firewall. El Coordinador entra por la red de Docker: en su compose los servicios se llaman
