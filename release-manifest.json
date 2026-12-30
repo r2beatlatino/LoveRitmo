@@ -42,7 +42,7 @@
     "analisis/paquetes/venta_y_deseos.md": "7edbb89a57140dad2319aa972c92a919609960af1f0d2aadcbdc383b58035abc",
     "cliente/__init__.py": "c0ea4b188e6ab92d4def94656782a857bb6c08b953664d32817a3a418e1e3c6c",
     "cliente/activate_audio_overlay.ps1": "8a73ad41c8314d3076e3104ca80930479582aa374262c560bdbeca59df7c1430",
-    "cliente/apply_lab_patch.py": "decc7badea621e3186ef103cacbc470c3e21d39071d6dafbd6855e0e4cef1d43",
+    "cliente/apply_lab_patch.py": "37f44c4dcb6d53d1fdce5d482fa71ad48a91cb21c18d37848c712a0cfdefaf84",
     "cliente/autoplay.py": "3693ec51a2a0c79c6885be626ca28f8fa1b271d3cee79a45bd6812b1e9adcf64",
     "cliente/autoplay_runtime.js": "59614012d0a88a1c1350c420d3f29c0b13950d8f29107f480003d13243d9f377",
     "cliente/autoplay_sequence.js": "0f18a1d10f32d30750998af0ddc11b9dba30710074d5741ad6fad8b6d3b96a08",
@@ -118,7 +118,7 @@
     "docs/correcciones-gameplay/reparacion-2/pelea_equipo.md": "8ae171ea8f86f3d61db2b7663f203d199e1b16188b77e37bd02447e8e7360ded",
     "docs/correcciones-gameplay/reparacion-2/ropa.md": "403d1c1f2e3e43fd109cf740be13df9daea5921788572f3ceed3a164d5aa1efe",
     "docs/correcciones-gameplay/reparacion-2/sin-parar-de-locura.md": "d97793d3483862e0d267f751b865b7619eb6867476da30349e30cab9312a2863",
-    "documentacion/ARREGLOS_CLIENTE.md": "22c142374a0af8c5854290976c6786c70e43a20702d1abe3ad593387fc3ceb4a",
+    "documentacion/ARREGLOS_CLIENTE.md": "dfc9e6716a6d1f65e28d47e639aedd1cfe99c938cd074bd48ca41a85e3db5609",
     "documentacion/BONOS.md": "b7a86e51981d9d4f83bf89448fc6b980d4ec654151137a8ff2a97b48ffd685be",
     "documentacion/GUIA_TESTERS.md": "8f800603c3a05897ba26d1223599153152fcc2c9af163b254750be659bf64bfa",
     "documentacion/HECHO.md": "1bab685afe0c10bbc317f3a35303bc150fe4b4a7d32e1a433472ca1d63764a05",
@@ -202,6 +202,7 @@
     "pruebas/test_canje_plataforma.py": "0e5162bcc6d6277fffe74122a741c279e8c70c2156b1fc8f0c13590a870cd575",
     "pruebas/test_chart_tools.py": "0069176307bbbc759f01ae876b5bb8d2ef64258c72baad5d3decd7a41b2c3029",
     "pruebas/test_colecciones.py": "f5482efb571bc1b1e0978bb32811ce38a92b54be2b3e5d578953afb2ab095e35",
+    "pruebas/test_comprar_rostros.py": "02def639ab409f123cdc580bbaad9076001c274376c56ddaf61ee0e702f170c4",
     "pruebas/test_config_entorno.py": "4429113afdffe01803edc8879257c05dc21e158c8517a2963e3b09127e686d59",
     "pruebas/test_cupones_retirados.py": "269b0f19b0511d4b8bec6eda87827baafe3cec7e0a74b6ac6fba317c64ef66da",
     "pruebas/test_datos_personales.py": "841ba221e8ad8174e7b8e0e500ff9ed4c865bb98c671383f37a3fe884f144c21",
@@ -216,8 +217,9 @@
     "pruebas/test_gameplay_sincronizacion.py": "1c14ebb24e2489e369172813bef994f2857f1738cdc9bb1d61690d2769d5051f",
     "pruebas/test_horario_bonos.py": "b46ee08a1d2536ddaf243caec5f754eebd81d464d66517d9fdea6ed16b97acb5",
     "pruebas/test_huecos.py": "7f1ae483f652b263526655fa70809cf3eb93b5dc41ef242d7c52c1320043f220",
-    "pruebas/test_lab_patch_ip.py": "30faa075ebdf8d891e2e3e74571c02ccad22a2d7397e7831899430932b77f22a",
+    "pruebas/test_lab_patch_ip.py": "233825094b2a15528549c823e33267b90a42a1315c4ef21f7dcc53185da60ded",
     "pruebas/test_lala_jackpot.py": "1f04c657fac59a99ff3d170a1299d99912c57b22423755a6068c709131957ab9",
+    "pruebas/test_lista_amigos.py": "1fc0ed4e6d1535c61ff7f530ce634f45fc850cccc7a6a2879d6cc4c9293c10e6",
     "pruebas/test_lista_salas.py": "50365c97a654dd5a5e7ec51b28469a44b8687549c3ba38e59ec899914ae83de0",
     "pruebas/test_logo_inicio.py": "6eb3012d1b24dc2d926c41cc8c184577d3c3a13c8a8b56b793d9654ccd8e2aba",
     "pruebas/test_mascotas_evolutivas.py": "c0cb1d56e350b940a20aaa9b2dcce8d1fced6bdbe1bc000ca35e1c3fb080d499",
@@ -323,7 +325,6 @@
     "servidor/login/enenos_canje.py": "f599833e8b27df4c37845ee0e0db3efdf8f3fcdc2acdc90dd5e42886d483a2be",
     "servidor/login/enenos_pass.py": "b6f328031e00a07d2279158b3b03e5d6a688c0fc95ceebafda41c4e3916f29d2",
     "servidor/main.py": "1e5fc502431ecd236089866dca194f791925dc74624464c3d1a0d16a9a6fabf7",
-    "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e",
-    "pruebas/test_lista_amigos.py": "1fc0ed4e6d1535c61ff7f530ce634f45fc850cccc7a6a2879d6cc4c9293c10e6"
+    "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e"
   }
 }

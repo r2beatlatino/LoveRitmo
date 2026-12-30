@@ -117,6 +117,12 @@ CLIENT_FIXES = (
     *__import__("cliente.randbox_assets", fromlist=["randbox_patch_entries"]).randbox_patch_entries(),
     # Mascotas evolutivas: evitar BugTrap (0x004CFEC8 y similares) si PetMgr aun no recibio 289 sub=1/3.
     *__import__("cliente.pet_fix", fromlist=["pet_patch_entries"]).pet_patch_entries(),
+    # Rostros faciales (*_Face_Facial, ePart_Style 2/4; los 88 de A|B|C y 50 de ALL): 0x00488806 exige tener en el
+    # inventario un rostro *_Face_Empty (1/3) de Cash (byPriceType == 2) no Basico. Al quitar Cash con sin_cash.py
+    # ningun rostro tiene byPriceType == 2 y devolvia 0 siempre, bloqueando tienda (0x0046cbf5), carrito (0x004e35af),
+    # minitienda (0x005a3a9f) y tooltip (0x00497771) con NEED_COIN_FACIAL (sin texto en errormsg.slk).
+    (0x00488806, "558bec5156", "b001c20400",
+     "Rostros faciales: permitir comprarlos sin exigir un rostro base de Cash (0x00488806 -> mov al, 1; ret 4)"),
 )
 
 
