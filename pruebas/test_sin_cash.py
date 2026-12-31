@@ -238,6 +238,44 @@ class SinCashTests(unittest.TestCase):
             self.assertEqual(self.parcheado[lugar], 0xC3)
             self.assertIn(self.original[lugar:lugar + 2], (b"\x6a\x38", b"\x6a\x40"))
 
+    def test_el_panel_del_lobby_deja_de_escribir_el_cash(self):
+        """0x48297e: el bloque del Cash (44 bytes) pasa a ser un salto al bloque siguiente, el de +0xa1."""
+        import pefile
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        lugar = pe.get_offset_from_rva(0x48297E - 0x400000)
+        self.assertEqual(self.original[lugar:lugar + 3], b"\xff\x75\x80")      # push [ebp-0x80] = el saldo de Cash
+        self.assertEqual(self.parcheado[lugar], 0xEB)                           # jmp corto
+        salto = 0x48297E + 2 + self.parcheado[lugar + 1]
+        self.assertEqual(salto, 0x4829AA, hex(salto))                           # justo el bloque de +0xa1
+        self.assertEqual(self.parcheado[lugar + 2:lugar + 44], b"\x90" * 42)
+
+    def test_los_otros_cuatro_saldos_del_panel_siguen_igual(self):
+        """Beat, +0xa1, corazones y estrellas no se tocan: solo cambian los 44 bytes del Cash."""
+        import pefile
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        for desde, hasta in ((0x482925, 0x48297E), (0x4829AA, 0x482A36)):
+            uno = pe.get_offset_from_rva(desde - 0x400000)
+            otro = pe.get_offset_from_rva(hasta - 0x400000)
+            self.assertEqual(self.original[uno:otro], self.parcheado[uno:otro], hex(desde))
+
+    def test_el_salto_del_panel_corre_sin_tocar_nada(self):
+        """Emulado: de 0x48297e se llega a 0x4829aa sin ninguna llamada ni acceso a memoria."""
+        try:
+            import unicorn as u
+        except ImportError:
+            self.skipTest("sin unicorn")
+        import pefile
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        uc = u.Uc(u.UC_ARCH_X86, u.UC_MODE_32)
+        uc.mem_map(0x400000, (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFFF) & ~0xFFFF)
+        for s in pe.sections:
+            if s.SizeOfRawData:
+                uc.mem_write(0x400000 + s.VirtualAddress, self.parcheado[s.PointerToRawData:s.PointerToRawData + s.SizeOfRawData])
+        tocado = []
+        uc.hook_add(u.UC_HOOK_MEM_READ | u.UC_HOOK_MEM_WRITE, lambda *a: tocado.append(a[2]))
+        uc.emu_start(0x48297E, 0x4829AA, count=64)
+        self.assertEqual(tocado, [])
+
     def test_va_con_los_demas_arreglos_sin_pisarlos(self):
         from cliente.apply_lab_patch import CLIENT_FIXES
         from cliente.sin_cash import HUECO

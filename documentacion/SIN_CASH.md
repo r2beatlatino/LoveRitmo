@@ -49,6 +49,7 @@ originales.
 | C7 jardín | `0x854bf1` (`CFlowerGardenItemData`) | igual |
 | C8 altavoz | `0x41b4b5` y `0x41dcfe` (`mov reg, [eax+0x9d]` → `+0x95`); `0x41f020` | el pago «Cash» y la compra rápida revisan el Beat; la compra rápida ya no fuerza Cash (opción 0 y salta a `0x41f031`) |
 | C9 corazones | ranura 0x44 de la vtable de `CGeneralItemData` (`0xb6b410` → `0x7fbcdd`) | el precio en corazones vuelve al del juego original: ÷800 si el objeto ya es de Beat (8800 / 800 = 11) |
+| C11 panel del lobby | `0x48297e` (44 bytes del refresco de saldos, `0x482925`) | la casilla de Cash del panel queda vacía: el salto se come el bloque que le escribe el número |
 
 En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 626 de 672 bytes, con las listas de SN
 al final; los saltos internos son cortos para que entre; el relleno de `.text` ya lo usan `CLIENT_FIXES` y el botón «Abrir todo»). En memoria el lanzador le da
@@ -103,6 +104,24 @@ Efectos en el cliente (todo sale de `vfn+0x28` y de los precios):
 Probado con el emulador sobre el exe original: [pruebas/test_sin_cash.py](../pruebas/test_sin_cash.py).
 **Si cambia, avisar al launcher de la plataforma para que regenere su base.**
 
+### C11: el panel del lobby no escribe el Cash
+
+`CUILobbyUserInfo::RefreshMoney` (R `0x482925`) lee los cinco saldos del personaje (`[0xd5c640]`) y escribe cada uno en
+su control de texto, en cinco bloques iguales de `sprintf(buf, "%d", saldo); control->SetText(buf); control->Refresh()`:
+
+| control | saldo | dónde |
+|---|---|---|
+| `[esi+0x0c]` | `+0x95` Beat | `0x482925`–`0x48297d` |
+| `[esi+0x10]` | `+0x9d` **Cash** | `0x48297e`–`0x4829a9` |
+| `[esi+0x14]` | `+0xa1` | `0x4829aa`–`0x4829d5` |
+| `[esi+0x18]` | `+0x99` corazones | `0x4829d6`–`0x482a01` |
+| `[esi+0x40]` | `+0xd0` estrellas | `0x482a02`–`0x482a35` |
+
+El parche cambia los 44 bytes del bloque del Cash por `eb 2a` más 42 `nop`: un salto corto al bloque siguiente. Su
+control nunca recibe texto, así que la casilla sale vacía en cada refresco y los otros cuatro saldos no se tocan.
+Por eso no apareció antes: el panel no lee `+0x9d` en ningún sitio de dibujo, sino aquí, una sola vez, al refrescar.
+
+
 ## Servidor
 - `shop.currency_and_price(entry, pago, duración)`: con pago 2 y un objeto de Cash de las tablas 1, 7, 8 y 9 cobra
   `beat_price(precio, entry)` (×`CASH_A_BEAT`, o ×`CON_BONO` si `shop.con_bono(entry)`, con el mismo tope). Con pago 3 (un cliente sin el parche) se cobra Cash como
@@ -132,7 +151,9 @@ ya es de Beat, así que el número es exactamente el de antes (`floor(10p / 800)
   esto. La ampliación de la lista de amigos (general 73) sí funciona: 2900 Beat, +10 por uso, 5 veces.
 - Regalar objetos del jardín (527 de tipo 0x11) todavía no se acepta en el servidor.
 - Los cupones de «solo Cash» ya no sirven para estos objetos; los de «solo Beat» sí, sobre el precio ×10 o ×20.
-- El contador de Cash en pantalla sigue visible (en 0).
+- La palabra «Cash» y el botón dorado «Recargar Cash» están **dibujados dentro de la imagen de fondo del panel**
+  (`user_info_base_TN.png`, en `UI/LobbyRenewal.PAK`), no son texto ni sprites sueltos: para que se vayan hace falta
+  una imagen nueva, no un parche. Con el C11 la casilla ya sale vacía, y el botón no hace nada desde el C4.
 - Las cajas con precio 0 en la tabla (8:435) se ven a 0 Beat y el servidor cobra 5000 (500 Cash ×10).
 - **El launcher de la plataforma** tiene que aplicar esta lista (y los demás `CLIENT_FIXES`) para que llegue a los
   jugadores: hoy el que abre el juego no aplica ninguno de los parches recientes.

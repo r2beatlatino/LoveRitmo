@@ -116,6 +116,20 @@ BOTON_TIENDA = (
     (0x527339, "683497ad00", "683897ad00", "Boton Tienda del lobby: shop_bt_over.png (sin la estrella 80%)"),
 )
 
+# Panel de usuario del lobby (CUILobbyUserInfo::RefreshMoney, R 0x482925): lee los cinco saldos del personaje
+# ([0xd5c640]) y escribe cada uno en su control de texto, en cinco bloques iguales de
+# "sprintf(buf, "%d", saldo); control->SetText(buf); control->Refresh()":
+#   [esi+0x0c] <- +0x95 Beat    [esi+0x10] <- +0x9d Cash    [esi+0x14] <- +0xa1
+#   [esi+0x18] <- +0x99 corazones                           [esi+0x40] <- +0xd0 estrellas
+# El bloque del Cash son los 44 bytes de 0x48297e a 0x4829a9 (R, los cinco verificados byte a byte). Saltarlo deja su
+# control sin texto en cada refresco, asi que la fila "Cash" del panel sale vacia. Los otros cuatro no se tocan.
+PANEL = (
+    (0x48297E,
+     "ff75808d458c535750e8d956f8ff8b4e1083c4108d458c508b01ff50088bc8e82ea450008b4e10e85e381900",
+     "eb2a" + "90" * 42,
+     "C11 panel del lobby: no escribe el saldo de Cash; su casilla queda vacia"),
+)
+
 
 class _Codigo:
     """X86 de hud_wide_patch con saltos cortos (rel8): el bloque tiene que entrar en los 672 bytes del hueco."""
@@ -302,7 +316,7 @@ def install(source, boton_tienda=False, en_disco=False):
     output[lugar:lugar + 4] = nuevo
     changes.append({"address": hex(ranura), "file_offset": lugar, "before": struct.pack('<I', antes).hex(), "after": nuevo.hex(),
                     "meaning": motivo})
-    for sitio, antes, despues, motivo in SIN_CARGAR + ALTAVOZ + JACKPOT + (BOTON_TIENDA if boton_tienda else ()):
+    for sitio, antes, despues, motivo in SIN_CARGAR + ALTAVOZ + JACKPOT + PANEL + (BOTON_TIENDA if boton_tienda else ()):
         antes, despues = bytes.fromhex(antes), bytes.fromhex(despues)
         lugar = image.get_offset_from_rva(sitio - IMAGE)
         if source[lugar:lugar + len(antes)] != antes:
