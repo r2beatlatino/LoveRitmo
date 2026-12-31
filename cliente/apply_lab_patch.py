@@ -163,9 +163,13 @@ def patch(original, destination, resolution=None, server_ip="127.0.0.1", fps=Non
     # boton de cargar Cash no abre la pagina de pagos. El servidor cobra lo mismo (servidor/juego/shop.py).
     from cliente.sin_cash import install as install_sin_cash
     from cliente.boton_tienda import listo as boton_tienda_listo
-    # Boton Tienda sin la estrella 80%: solo si las imagenes nuevas ya estan junto al exe (las arma lanzar_firmado.py).
-    boton = boton_tienda_listo(Path(original).parent / "MediaPath")
-    sin_cash, cash_changes = install_sin_cash(bytes(output), boton_tienda=boton, en_disco=hud_section_rva is None)
+    from cliente.panel_sin_cash import listo as panel_listo
+    # Boton Tienda sin la estrella 80% y panel sin el apartado de Cash: solo si las imagenes nuevas ya estan junto al
+    # exe (las arma lanzar_firmado.py).
+    media = Path(original).parent / "MediaPath"
+    boton = boton_tienda_listo(media)
+    sin_cash, cash_changes = install_sin_cash(bytes(output), boton_tienda=boton, panel=panel_listo(media),
+                                              en_disco=hud_section_rva is None)
     output = bytearray(sin_cash)
     changes += cash_changes
     offset = image.get_offset_from_rva(PUERTO_ADDRESS - image.OPTIONAL_HEADER.ImageBase)

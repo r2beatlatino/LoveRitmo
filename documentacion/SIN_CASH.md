@@ -50,6 +50,7 @@ originales.
 | C8 altavoz | `0x41b4b5` y `0x41dcfe` (`mov reg, [eax+0x9d]` → `+0x95`); `0x41f020` | el pago «Cash» y la compra rápida revisan el Beat; la compra rápida ya no fuerza Cash (opción 0 y salta a `0x41f031`) |
 | C9 corazones | ranura 0x44 de la vtable de `CGeneralItemData` (`0xb6b410` → `0x7fbcdd`) | el precio en corazones vuelve al del juego original: ÷800 si el objeto ya es de Beat (8800 / 800 = 11) |
 | C11 panel del lobby | `0x48297e` (44 bytes del refresco de saldos, `0x482925`) | la casilla de Cash del panel queda vacía: el salto se come el bloque que le escribe el número |
+| C12 imágenes del panel | `0x5274a2` y `0x5274b5` (el fondo); `0x5274c8`…`0x527527` (el botón, seis estados) | el panel pasa a pedir `info_base.png` (sin la palabra «Cash» ni el botón dorado) y el botón, un PNG transparente |
 
 En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 626 de 672 bytes, con las listas de SN
 al final; los saltos internos son cortos para que entre; el relleno de `.text` ya lo usan `CLIENT_FIXES` y el botón «Abrir todo»). En memoria el lanzador le da
@@ -122,6 +123,31 @@ control nunca recibe texto, así que la casilla sale vacía en cada refresco y l
 Por eso no apareció antes: el panel no lee `+0x9d` en ningún sitio de dibujo, sino aquí, una sola vez, al refrescar.
 
 
+### C12: la palabra «Cash» y el botón dorado
+
+El panel no dibuja sus etiquetas con fuente. La imagen de fondo `user_info_base.png` (291×206, en
+`MediaPath\UI\LobbyRenewal.PAK`) ya trae pintados «Level», «Fam», «Beat», «Cash», la estrella y «Corazón», y también
+el botón dorado «Recargar Cash»; encima van los sprites y los números. Su `user_info_base_TN.png` es byte a byte la
+misma imagen (sha256 `08ff3d4d…`), y lo mismo pasa con los seis `charge_bt_*`: los tres `_TN` son iguales a los tres
+normales.
+
+`cliente/panel_sin_cash.py` arma dos imágenes nuevas a partir de la de fábrica, que no se toca:
+
+| archivo | qué es |
+|---|---|
+| `info_base.png.spak` | el mismo panel sin la palabra «Cash» (x 102–141, y 113–126) ni el botón dorado (x 226–278, y 92–166) |
+| `ge_bt_normal.png.spak` | 55×80 transparente, el sprite que se carga en lugar del botón |
+
+Los dos huecos se rellenan copiando fondo de la **misma fila**, 45 y 200 píxeles a la izquierda, donde el panel está
+limpio: el degradado cambia dos o tres niveles en todo el ancho y el patrón de puntitos se repite cada 8 píxeles, así
+que la costura no se ve. Los nombres nuevos son el final de los de fábrica (`user_info_base.png` → `info_base.png`,
+`charge_bt_normal.png` → `ge_bt_normal.png`), así que el parche solo empuja el mismo texto unos bytes más adelante y
+no hay que agregar cadenas al exe, igual que en el botón «Tienda». Las ocho cargas del lobby van a ese par de
+imágenes. Si faltan, `listo()` da falso y el parche deja el panel de fábrica.
+
+El lanzador las arma al abrir el juego (`cliente/lanzar_firmado.py`), como las del botón «Tienda».
+
+
 ## Servidor
 - `shop.currency_and_price(entry, pago, duración)`: con pago 2 y un objeto de Cash de las tablas 1, 7, 8 y 9 cobra
   `beat_price(precio, entry)` (×`CASH_A_BEAT`, o ×`CON_BONO` si `shop.con_bono(entry)`, con el mismo tope). Con pago 3 (un cliente sin el parche) se cobra Cash como
@@ -151,9 +177,9 @@ ya es de Beat, así que el número es exactamente el de antes (`floor(10p / 800)
   esto. La ampliación de la lista de amigos (general 73) sí funciona: 2900 Beat, +10 por uso, 5 veces.
 - Regalar objetos del jardín (527 de tipo 0x11) todavía no se acepta en el servidor.
 - Los cupones de «solo Cash» ya no sirven para estos objetos; los de «solo Beat» sí, sobre el precio ×10 o ×20.
-- La palabra «Cash» y el botón dorado «Recargar Cash» están **dibujados dentro de la imagen de fondo del panel**
-  (`user_info_base_TN.png`, en `UI/LobbyRenewal.PAK`), no son texto ni sprites sueltos: para que se vayan hace falta
-  una imagen nueva, no un parche. Con el C11 la casilla ya sale vacía, y el botón no hace nada desde el C4.
+- El apartado de Cash del panel del lobby se va entero con el C11 (el número) y el C12 (la palabra y el botón),
+  pero el C12 necesita las dos imágenes nuevas junto al exe: sin ellas queda el panel de fábrica.
+- Los contadores de Cash de otras pantallas (tienda, jardín) no están mirados: esto cubre el panel del lobby.
 - Las cajas con precio 0 en la tabla (8:435) se ven a 0 Beat y el servidor cobra 5000 (500 Cash ×10).
 - **El launcher de la plataforma** tiene que aplicar esta lista (y los demás `CLIENT_FIXES`) para que llegue a los
   jugadores: hoy el que abre el juego no aplica ninguno de los parches recientes.

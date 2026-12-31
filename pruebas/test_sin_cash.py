@@ -510,5 +510,119 @@ class BotonTiendaTests(unittest.TestCase):
             self.assertIn(leer(parcheado, nuevo).decode(), NOMBRES)
 
 
+class PanelSinCashTests(unittest.TestCase):
+    """Panel del lobby sin el apartado de Cash (cliente/panel_sin_cash.py + PANEL_IMAGENES en cliente/sin_cash.py)."""
+    MEDIA = EXE.parent / "MediaPath"
+
+    def test_lee_un_archivo_del_paquete(self):
+        from cliente.panel_sin_cash import leer_del_pak
+        nombres, cuerpos = ("uno.png", "user_info_base.png"), (b"primero", b"el panel")
+        cabecera = b"QPACK\0" + struct.pack("<f", 1.0) + struct.pack("<I", 2) + bytes(7)
+        indice, datos, inicio = b"", b"", 21 + 2 * 520
+        for nombre, cuerpo in zip(nombres, cuerpos):
+            indice += (nombre.encode() + b"\0").ljust(512, b"\xfd") + struct.pack("<II", len(cuerpo), inicio + len(datos))
+            datos += cuerpo
+        pak = cabecera + indice + datos
+        self.assertEqual(leer_del_pak(pak, "user_info_base.png"), b"el panel")
+        self.assertEqual(leer_del_pak(pak, "UNO.PNG"), b"primero")
+        self.assertRaises(ValueError, leer_del_pak, pak, "otra.png")
+        self.assertRaises(ValueError, leer_del_pak, b"nada", "uno.png")
+
+    def test_los_huecos_se_tapan_con_el_fondo_de_su_fila(self):
+        """Cada hueco copia de la misma y, dx pixeles a la izquierda."""
+        from cliente.panel_sin_cash import HUECOS, TAMANIO, sin_apartado_de_cash
+        ancho, alto = TAMANIO
+        px = bytearray(ancho * alto * 4)
+        for y in range(alto):            # cada pixel lleva su x, para ver de donde se copio
+            for x in range(ancho):
+                px[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4] = bytes((x % 256, y % 256, 0, 255))
+        salida = sin_apartado_de_cash(ancho, alto, px)
+        for x0, y0, x1, y1, dx in HUECOS:
+            for y in (y0, (y0 + y1) // 2, y1 - 1):
+                for x in (x0, x1 - 1):
+                    self.assertEqual(salida[(y * ancho + x) * 4], (x + dx) % 256, (x, y))
+                    self.assertEqual(salida[(y * ancho + x) * 4 + 1], y % 256)
+            self.assertEqual(salida[(y0 * ancho + x0 - 1) * 4], (x0 - 1) % 256)      # justo al lado, intacto
+            self.assertEqual(salida[((y0 - 1) * ancho + x0) * 4], x0 % 256)
+
+    def test_el_sprite_de_recargar_queda_transparente(self):
+        from cliente.boton_tienda import leer_png
+        from cliente.panel_sin_cash import TAMANIO_BOTON, transparente
+        ancho, alto, px = leer_png(transparente(*TAMANIO_BOTON))
+        self.assertEqual((ancho, alto), TAMANIO_BOTON)
+        self.assertEqual(max(px), 0)
+
+    def test_sin_imagenes_no_esta_listo(self):
+        import tempfile
+        from cliente import panel_sin_cash as p
+        with tempfile.TemporaryDirectory() as carpeta:
+            self.assertFalse(p.listo(carpeta))
+            self.assertFalse(p.fabricar(carpeta))      # sin la imagen de fabrica no arma nada
+
+    def test_otra_imagen_de_origen_no_se_toca(self):
+        import tempfile
+        from cliente import panel_sin_cash as p
+        from cliente.boton_tienda import escribir_png, escribir_spak
+        with tempfile.TemporaryDirectory() as carpeta:
+            origen = Path(carpeta) / p.CARPETA / (p.ORIGEN + ".spak")
+            origen.parent.mkdir(parents=True)
+            origen.write_bytes(escribir_spak(b"QPACK\0" + bytes(15), p.ORIGEN,
+                                             escribir_png(*p.TAMANIO, bytes(p.TAMANIO[0] * p.TAMANIO[1] * 4))))
+            self.assertFalse(p.fabricar(carpeta))
+            self.assertEqual([q.name for q in origen.parent.iterdir()], [origen.name])
+
+    @unittest.skipUnless((EXE.parent / "MediaPath" / "UI" / "LobbyRenewal.PAK").is_file(), "sin el paquete del lobby")
+    def test_la_palabra_cash_y_el_boton_dorado_se_van(self):
+        import hashlib
+        from cliente import panel_sin_cash as p
+        from cliente.boton_tienda import leer_png
+        modelo, origen = p.modelo_y_origen(self.MEDIA)
+        if origen is None or hashlib.sha256(origen).hexdigest() != p.ORIGEN_SHA256:
+            self.skipTest("otra imagen de fabrica")
+        ancho, alto, antes = leer_png(origen)
+        _, _, despues = leer_png(p.imagenes(origen)[p.FONDO])
+        calido = lambda px, x, y: (px[(y * ancho + x) * 4] > px[(y * ancho + x) * 4 + 2] + 30
+                                   and px[(y * ancho + x) * 4 + 3] > 60)
+        boton = [(x, y) for y in range(80, 180) for x in range(200, ancho) if calido(antes, x, y)]
+        self.assertGreater(len(boton), 1000)                                   # el dorado estaba
+        self.assertEqual([(x, y) for x, y in boton if calido(despues, x, y)], [])   # y ya no esta
+        fondo = tuple(antes[(120 * ancho + 60) * 4:(120 * ancho + 60) * 4 + 3])
+        lejos = lambda px, x, y: max(abs(px[(y * ancho + x) * 4 + i] - fondo[i]) for i in range(3)) > 60
+        palabra = [(x, y) for y in range(113, 127) for x in range(102, 142) if lejos(antes, x, y)]
+        self.assertGreater(len(palabra), 100)                                  # la palabra "Cash" estaba
+        self.assertEqual([(x, y) for x, y in palabra if lejos(despues, x, y)], [])
+        hueco = next(h for h in p.HUECOS if h[1] <= 113 and 127 <= h[3])       # y en su lugar quedo el fondo de al lado
+        for y in range(113, 127):
+            for x in range(102, 142):
+                self.assertEqual(despues[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4],
+                                 antes[(y * ancho + x + hueco[4]) * 4:(y * ancho + x + hueco[4]) * 4 + 4], (x, y))
+        for y in (100, 140, 160):                                              # Beat, la estrella y Corazon, intactos
+            self.assertEqual(antes[(y * ancho + 110) * 4:(y * ancho + 141) * 4],
+                             despues[(y * ancho + 110) * 4:(y * ancho + 141) * 4], y)
+
+    @unittest.skipUnless(EXE.is_file(), "sin el LoveRitmo.exe original")
+    def test_el_lobby_empuja_los_nombres_nuevos(self):
+        import pefile
+        from cliente.panel_sin_cash import BOTON, FONDO
+        from cliente.sin_cash import PANEL_IMAGENES, install
+        original = EXE.read_bytes()
+        _, sin_panel = install(original)
+        parcheado, con_panel = install(original, panel=True)
+        self.assertEqual(len(con_panel), len(sin_panel) + len(PANEL_IMAGENES))
+        pe = pefile.PE(data=original, fast_load=True)
+        leer = lambda data, va: data[pe.get_offset_from_rva(va - 0x400000):].split(b"\0", 1)[0].decode()
+        for sitio, _, _, _ in PANEL_IMAGENES:
+            lugar = pe.get_offset_from_rva(sitio - 0x400000)
+            viejo = leer(original, struct.unpack_from("<I", original, lugar + 1)[0])
+            nuevo = leer(parcheado, struct.unpack_from("<I", parcheado, lugar + 1)[0])
+            with self.subTest(sitio=hex(sitio)):
+                self.assertIn(nuevo, (FONDO, BOTON))
+                self.assertIn(viejo, ("user_info_base.png", "user_info_base_TN.png", "charge_bt_normal.png",
+                                      "charge_bt_click.png", "charge_bt_over.png", "charge_bt_normal_TN.png",
+                                      "charge_bt_click_TN.png", "charge_bt_over_TN.png"))
+                # el nombre nuevo es el final de una cadena que ya estaba: no se agrega texto al exe
+                self.assertTrue("user_info_base.png".endswith(nuevo) or "charge_bt_normal.png".endswith(nuevo), nuevo)
+
+
 if __name__ == "__main__":
     unittest.main()

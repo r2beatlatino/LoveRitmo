@@ -131,6 +131,25 @@ PANEL = (
 )
 
 
+# Panel de usuario del lobby sin el apartado de Cash (cliente/panel_sin_cash.py). La palabra "Cash" y el boton dorado
+# "Recargar Cash" estan pintados dentro del fondo user_info_base.png, no son texto ni sprites: hace falta una imagen.
+# El lobby carga el fondo con push "user_info_base.png" / "..._TN.png" (R 0x5274a2 / 0x5274b5) y el boton con push
+# "charge_bt_{normal,click,over}.png" y sus tres _TN (R 0x5274c8 ... 0x527527). Se empuja el mismo texto unos bytes mas
+# adelante: "info_base.png" (el panel ya sin el apartado) y "ge_bt_normal.png" (55x80 transparente, los seis estados).
+# Las dos _TN son iguales a las normales (mismo sha256), asi que las ocho van al mismo par de imagenes nuevas.
+# Solo si estan en la carpeta (install(panel=True), panel_sin_cash.listo()).
+PANEL_IMAGENES = (
+    (0x5274A2, "68406bae00", "68456bae00", "Panel del lobby: info_base.png (sin la palabra Cash ni el boton dorado)"),
+    (0x5274B5, "68286bae00", "68456bae00", "Panel del lobby (_TN): la misma imagen sin el apartado de Cash"),
+    (0x5274C8, "687892ad00", "687c92ad00", "Boton Recargar Cash del lobby: ge_bt_normal.png (transparente)"),
+    (0x5274DB, "686492ad00", "687c92ad00", "Boton Recargar Cash del lobby, clic: la misma transparente"),
+    (0x5274EE, "685092ad00", "687c92ad00", "Boton Recargar Cash del lobby, mouse encima: la misma transparente"),
+    (0x527501, "683892ad00", "687c92ad00", "Boton Recargar Cash (_TN): la misma transparente"),
+    (0x527514, "682092ad00", "687c92ad00", "Boton Recargar Cash (_TN), clic: la misma transparente"),
+    (0x527527, "680892ad00", "687c92ad00", "Boton Recargar Cash (_TN), mouse encima: la misma transparente"),
+)
+
+
 class _Codigo:
     """X86 de hud_wide_patch con saltos cortos (rel8): el bloque tiene que entrar en los 672 bytes del hueco."""
     def __init__(self, direccion):
@@ -273,9 +292,10 @@ def codigo(direccion=HUECO[0]):
     return code
 
 
-def install(source, boton_tienda=False, en_disco=False):
+def install(source, boton_tienda=False, panel=False, en_disco=False):
     """Devuelve (exe parcheado, lista de cambios). Comprueba los bytes originales de cada sitio y que el hueco este vacio.
     boton_tienda: agregar BOTON_TIENDA; solo cuando las imagenes nuevas ya estan (cliente/boton_tienda.py, listo()).
+    panel: agregar PANEL_IMAGENES; solo cuando las imagenes nuevas ya estan (cliente/panel_sin_cash.py, listo()).
     en_disco: copia parcheada en el disco; la cabecera de .rsrc pasa a permitir ejecutar (en memoria las cabeceras no
     se copian y el lanzador da permiso al hueco)."""
     import pefile   # aca y no arriba: el servidor y sus pruebas leen GENERALES_CON_BONO sin pefile
@@ -316,7 +336,8 @@ def install(source, boton_tienda=False, en_disco=False):
     output[lugar:lugar + 4] = nuevo
     changes.append({"address": hex(ranura), "file_offset": lugar, "before": struct.pack('<I', antes).hex(), "after": nuevo.hex(),
                     "meaning": motivo})
-    for sitio, antes, despues, motivo in SIN_CARGAR + ALTAVOZ + JACKPOT + PANEL + (BOTON_TIENDA if boton_tienda else ()):
+    for sitio, antes, despues, motivo in (SIN_CARGAR + ALTAVOZ + JACKPOT + PANEL + (BOTON_TIENDA if boton_tienda else ())
+                                            + (PANEL_IMAGENES if panel else ())):
         antes, despues = bytes.fromhex(antes), bytes.fromhex(despues)
         lugar = image.get_offset_from_rva(sitio - IMAGE)
         if source[lugar:lugar + len(antes)] != antes:
