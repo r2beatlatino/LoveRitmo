@@ -116,18 +116,24 @@ BOTON_TIENDA = (
     (0x527339, "683497ad00", "683897ad00", "Boton Tienda del lobby: shop_bt_over.png (sin la estrella 80%)"),
 )
 
-# Panel de usuario del lobby (CUILobbyUserInfo::RefreshMoney, R 0x482925): lee los cinco saldos del personaje
-# ([0xd5c640]) y escribe cada uno en su control de texto, en cinco bloques iguales de
-# "sprintf(buf, "%d", saldo); control->SetText(buf); control->Refresh()":
-#   [esi+0x0c] <- +0x95 Beat    [esi+0x10] <- +0x9d Cash    [esi+0x14] <- +0xa1
-#   [esi+0x18] <- +0x99 corazones                           [esi+0x40] <- +0xd0 estrellas
-# El bloque del Cash son los 44 bytes de 0x48297e a 0x4829a9 (R, los cinco verificados byte a byte). Saltarlo deja su
-# control sin texto en cada refresco, asi que la fila "Cash" del panel sale vacia. Los otros cuatro no se tocan.
+# El panel de usuario del lobby refresca sus saldos en 0x520a1c (R): para cada uno hace
+# "swprintf(buf, 0x100, L"%d", saldo); control->SetText(buf)" y despues recoloca el control segun su ancho.
+#   [esi+0x24] <- +0x95 Beat        [esi+0x28] <- +0x9d Cash (R 0x520aa4)    [esi+0x2c] <- +0xa1
+#   [esi+0x0c] <- +0xd0 estrellas   [esi+0x30] <- +0x99 corazones
+# El formato L"%d" esta en 0xac8fa0 y lo comparten los cinco, asi que no se puede cambiar solo para el Cash: en su
+# bloque se reescriben los 12 bytes que arman la llamada (0x520aa9) para empujar 0 y el L"" de 0xac8fa4 (los cuatro
+# ceros que siguen al formato). El mismo numero de argumentos y de bytes; la casilla sale vacia y se recoloca sola.
+#
+# Hay un segundo panel de saldos con los mismos cinco valores en 0x482925 (R), con sus controles en +0x0c, +0x10,
+# +0x14, +0x18 y +0x40; no es el del lobby. Su bloque del Cash son los 44 bytes de 0x48297e a 0x4829a9, y se saltan
+# enteros. Falta ver en que pantalla sale.
 PANEL = (
+    (0x520AA9, "ffb09d0000008d4588535750", "6a0068a48fac00578d458850",
+     "C11 panel del lobby: la casilla de Cash se formatea con una cadena vacia y queda en blanco"),
     (0x48297E,
      "ff75808d458c535750e8d956f8ff8b4e1083c4108d458c508b01ff50088bc8e82ea450008b4e10e85e381900",
      "eb2a" + "90" * 42,
-     "C11 panel del lobby: no escribe el saldo de Cash; su casilla queda vacia"),
+     "C11 otro panel de saldos (0x482925): tampoco escribe el Cash; el salto se come su bloque"),
 )
 
 

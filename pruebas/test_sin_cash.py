@@ -238,7 +238,32 @@ class SinCashTests(unittest.TestCase):
             self.assertEqual(self.parcheado[lugar], 0xC3)
             self.assertIn(self.original[lugar:lugar + 2], (b"\x6a\x38", b"\x6a\x40"))
 
-    def test_el_panel_del_lobby_deja_de_escribir_el_cash(self):
+    def test_el_panel_del_lobby_formatea_el_cash_con_una_cadena_vacia(self):
+        """0x520aa9: los 12 bytes que arman la llamada empujan 0 y el L"" de 0xac8fa4, no el saldo y el L"%d"."""
+        import pefile
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        lugar = pe.get_offset_from_rva(0x520AA9 - 0x400000)
+        self.assertEqual(self.original[lugar:lugar + 6], b"\xff\xb0\x9d\x00\x00\x00")   # push [eax+0x9d]
+        self.assertEqual(self.parcheado[lugar:lugar + 12], bytes.fromhex("6a0068a48fac00578d458850"))
+        formato = struct.unpack_from("<I", self.parcheado, lugar + 3)[0]        # el L"" que se empuja ahora
+        texto = pe.get_offset_from_rva(formato - 0x400000)
+        self.assertEqual(self.parcheado[texto:texto + 2], b"\x00\x00")          # cadena ancha vacia
+        viejo = pe.get_offset_from_rva(0xAC8FA0 - 0x400000)                     # y el de antes era L"%d"
+        self.assertEqual(self.original[viejo:viejo + 6].decode("utf-16-le"), "%d\0")
+        self.assertEqual(formato, 0xAC8FA4)                                      # los ceros que lo siguen
+
+    def test_los_otros_saldos_del_lobby_siguen_con_su_formato(self):
+        """Beat, +0xa1, estrellas y corazones siguen empujando su saldo y el L"%d" compartido."""
+        import pefile
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        for sitio, desplazamiento in ((0x520A56, 0x95), (0x520AF2, 0xA1), (0x520B3B, 0xD0), (0x520B84, 0x99)):
+            lugar = pe.get_offset_from_rva(sitio - 0x400000)
+            esperado = b"\xff\xb0" + struct.pack("<I", desplazamiento)
+            with self.subTest(sitio=hex(sitio)):
+                self.assertEqual(self.original[lugar:lugar + 6], esperado)
+                self.assertEqual(self.parcheado[lugar:lugar + 6], esperado)
+
+    def test_el_otro_panel_de_saldos_deja_de_escribir_el_cash(self):
         """0x48297e: el bloque del Cash (44 bytes) pasa a ser un salto al bloque siguiente, el de +0xa1."""
         import pefile
         pe = pefile.PE(data=self.parcheado, fast_load=True)
@@ -249,7 +274,7 @@ class SinCashTests(unittest.TestCase):
         self.assertEqual(salto, 0x4829AA, hex(salto))                           # justo el bloque de +0xa1
         self.assertEqual(self.parcheado[lugar + 2:lugar + 44], b"\x90" * 42)
 
-    def test_los_otros_cuatro_saldos_del_panel_siguen_igual(self):
+    def test_los_otros_cuatro_saldos_del_otro_panel_siguen_igual(self):
         """Beat, +0xa1, corazones y estrellas no se tocan: solo cambian los 44 bytes del Cash."""
         import pefile
         pe = pefile.PE(data=self.parcheado, fast_load=True)

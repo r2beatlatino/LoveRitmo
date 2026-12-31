@@ -49,7 +49,8 @@ originales.
 | C7 jardín | `0x854bf1` (`CFlowerGardenItemData`) | igual |
 | C8 altavoz | `0x41b4b5` y `0x41dcfe` (`mov reg, [eax+0x9d]` → `+0x95`); `0x41f020` | el pago «Cash» y la compra rápida revisan el Beat; la compra rápida ya no fuerza Cash (opción 0 y salta a `0x41f031`) |
 | C9 corazones | ranura 0x44 de la vtable de `CGeneralItemData` (`0xb6b410` → `0x7fbcdd`) | el precio en corazones vuelve al del juego original: ÷800 si el objeto ya es de Beat (8800 / 800 = 11) |
-| C11 panel del lobby | `0x48297e` (44 bytes del refresco de saldos, `0x482925`) | la casilla de Cash del panel queda vacía: el salto se come el bloque que le escribe el número |
+| C11 panel del lobby | `0x520aa9` (12 bytes de la llamada, refresco `0x520a1c`) | la casilla de Cash sale en blanco: se formatea con `L""` en vez de `L"%d"` |
+| C11 otro panel | `0x48297e` (44 bytes del refresco `0x482925`) | lo mismo, saltando el bloque entero; falta ver en qué pantalla sale |
 | C12 imágenes del panel | `0x5274a2` y `0x5274b5` (el fondo); `0x5274c8`…`0x527527` (el botón, seis estados) | el panel pasa a pedir `info_base.png` (sin la palabra «Cash» ni el botón dorado) y el botón, un PNG transparente |
 
 En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 626 de 672 bytes, con las listas de SN
@@ -105,22 +106,30 @@ Efectos en el cliente (todo sale de `vfn+0x28` y de los precios):
 Probado con el emulador sobre el exe original: [pruebas/test_sin_cash.py](../pruebas/test_sin_cash.py).
 **Si cambia, avisar al launcher de la plataforma para que regenere su base.**
 
-### C11: el panel del lobby no escribe el Cash
+### C11: la casilla del Cash sale en blanco
 
-`CUILobbyUserInfo::RefreshMoney` (R `0x482925`) lee los cinco saldos del personaje (`[0xd5c640]`) y escribe cada uno en
-su control de texto, en cinco bloques iguales de `sprintf(buf, "%d", saldo); control->SetText(buf); control->Refresh()`:
+El panel refresca sus saldos en `0x520a1c` (R). Para cada uno hace
+`swprintf(buf, 0x100, L"%d", saldo); control->SetText(buf)` y después recoloca el control según su ancho:
 
 | control | saldo | dónde |
 |---|---|---|
-| `[esi+0x0c]` | `+0x95` Beat | `0x482925`–`0x48297d` |
-| `[esi+0x10]` | `+0x9d` **Cash** | `0x48297e`–`0x4829a9` |
-| `[esi+0x14]` | `+0xa1` | `0x4829aa`–`0x4829d5` |
-| `[esi+0x18]` | `+0x99` corazones | `0x4829d6`–`0x482a01` |
-| `[esi+0x40]` | `+0xd0` estrellas | `0x482a02`–`0x482a35` |
+| `[esi+0x24]` | `+0x95` Beat | `0x520a51` |
+| `[esi+0x28]` | `+0x9d` **Cash** | `0x520aa4` |
+| `[esi+0x2c]` | `+0xa1` | `0x520aed` |
+| `[esi+0x0c]` | `+0xd0` estrellas | `0x520b36` |
+| `[esi+0x30]` | `+0x99` corazones | `0x520b7f` |
 
-El parche cambia los 44 bytes del bloque del Cash por `eb 2a` más 42 `nop`: un salto corto al bloque siguiente. Su
-control nunca recibe texto, así que la casilla sale vacía en cada refresco y los otros cuatro saldos no se tocan.
-Por eso no apareció antes: el panel no lee `+0x9d` en ningún sitio de dibujo, sino aquí, una sola vez, al refrescar.
+El formato `L"%d"` está en `0xac8fa0` y lo comparten los cinco, así que no se puede cambiar solo para el Cash. En su
+bloque se reescriben los 12 bytes que arman la llamada (`0x520aa9`): en vez de empujar el saldo y el formato
+compartido, empuja `0` y el `L""` de `0xac8fa4` —los cuatro ceros que siguen al formato—, con los mismos argumentos y
+los mismos 12 bytes. La casilla sale vacía y se recoloca sola; los otros cuatro saldos no se tocan.
+
+**Hay un segundo panel** con los mismos cinco saldos en `0x482925` (R), con sus controles en `+0x0c`, `+0x10`, `+0x14`,
+`+0x18` y `+0x40`. No es el del lobby y todavía no se sabe en qué pantalla sale; su bloque del Cash son los 44 bytes de
+`0x48297e` a `0x4829a9` y se saltan enteros (`eb 2a` más 42 `nop`).
+
+Por eso no apareció a la primera: el panel no lee `+0x9d` en ningún sitio de dibujo, sino una sola vez al refrescar, y
+hay dos refrescos distintos.
 
 
 ### C12: la palabra «Cash» y el botón dorado
