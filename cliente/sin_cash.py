@@ -107,6 +107,22 @@ JACKPOT = (
     (0x4EB743, "83f801", "83f8ff", "C10 Lala Jackpot: los conjuntos en Beat (antes Cash) sirven de material"),
 )
 
+# Regalar / Pedir en la tienda de ropa, accesorios y conjuntos: los 7 slots deshabilitan ambos botones cuando
+# vfn+0x28 == GMoney (1) o 0. Al convertir Cash (2) -> GMoney (1), sin_cash pone el bit 0x80 (0x81) en el campo
+# de fila (+0x1b en ropa/acc, +0x1c en set) manteniendo vfn+0x28 == 1; estos sitios consultan `puede_regalar` para
+# reactivar Regalar y Pedir en lo que era Cash y dejar apagado lo que ya venia en GMoney.
+SET_VTABLE = 0xB69BAC
+REGALAR_ANTES = "8b4e088b01ff502885c0740d8b4e088b01ff502883f801751e"
+REGALAR_SITIOS = (
+    (0x49B0A1, "C11 tienda slot 1 (ropa/cabello/rostro): regalar y pedir lo que antes era Cash"),
+    (0x4A02C4, "C11 tienda slot 2: regalar y pedir lo que antes era Cash"),
+    (0x4A239E, "C11 tienda slot 3: regalar y pedir lo que antes era Cash"),
+    (0x4B165C, "C11 CBalloonItem: regalar y pedir lo que antes era Cash"),
+    (0x4B64B1, "C11 CPendantOfDestinyItem: regalar y pedir lo que antes era Cash"),
+    (0x4B87BE, "C11 CShopAccFootHoldItem: regalar y pedir lo que antes era Cash"),
+    (0x4BC405, "C11 CShopAccSkinFrontSlotItem: regalar y pedir lo que antes era Cash"),
+)
+
 # Boton Tienda del lobby sin la estrella "80%" (cliente/boton_tienda.py): el lobby carga sus tres imagenes con
 # push "itemshop_bt_*.png" (R 0x527313/0x527326/0x527339, carpeta UI\LobbyRenewal); se empuja el mismo texto 4 bytes
 # mas adelante, "shop_bt_*.png", que son las imagenes nuevas. Solo si estan en la carpeta (install(boton_tienda=True)).
@@ -190,7 +206,7 @@ def codigo(direccion=HUECO[0]):
     # fila+0x54..+0x68 no es 0. Despues sigue como la ropa.
     code.label('fila_acc')
     code.emit('807f1b02'); code.corto('75', 'copia_ropa')  # cmp byte [edi+0x1b], 2
-    code.emit('c6471b01 51 8d4f20')
+    code.emit('c6471b81 51 8d4f20')                        # 0x81 = GMoney (1) + bit 0x80 (era Cash)
     code.emit('50 8b4754 0b4758 0b475c 0b4760 0b4764 0b4768 58')   # push eax; mov/or de los seis bonos; pop eax
     code.corto('74', 'acc_diez')
     code.jump('e8', 'por20'); code.corto('eb', 'acc_fin')
@@ -201,18 +217,20 @@ def codigo(direccion=HUECO[0]):
     # Ropa: tipo u8 en fila+0x1b, precios en fila+0x20. Sin columnas de bono.
     code.label('fila_1b')
     code.emit('807f1b02'); code.corto('75', 'copia_ropa')
-    code.emit('c6471b01 51 8d4f20'); code.jump('e8', 'por10'); code.emit('59')
+    code.emit('c6471b81 51 8d4f20'); code.jump('e8', 'por10'); code.emit('59')
     code.label('ropa_descuento')
     sin_descuento(code, 'ropa', '807f1a', 'c6471a01', 'c74618 01000000')
     code.label('copia_ropa')
-    code.emit('0fb6471b89461c c3')                         # lo que habia en el sitio
+    code.emit('0fb6471b')
+    code.label('enmascara_tipo')
+    code.emit('83e07f 89461c c3')                          # objeto+0x1c = tipo sin bit 0x80
     # Conjuntos: tipo u8 en fila+0x1c, precios en fila+0x21. Sin columnas de bono.
     code.label('fila_1c')
     code.emit('807f1c02'); code.corto('75', 'copia_1c')
-    code.emit('c6471c01 51 8d4f21'); code.jump('e8', 'por10'); code.emit('59')
+    code.emit('c6471c81 51 8d4f21'); code.jump('e8', 'por10'); code.emit('59')
     sin_descuento(code, 'set', '807f1b', 'c6471b01', 'c74618 01000000')
     code.label('copia_1c')
-    code.emit('0fb6471c89461c c3')
+    code.emit('0fb6471c'); code.corto('eb', 'enmascara_tipo')
     # Generales: SN en fila+0, tipo u32 en fila+0x1b, precios en fila+0x23 (objeto = ebx). x20 si el SN esta en la lista.
     code.label('general')
     code.emit('837f1b02'); code.corto('75', 'copia_general')
@@ -253,6 +271,22 @@ def codigo(direccion=HUECO[0]):
     code.emit(struct.pack('<%dH' % len(JOYAS_CON_BONO), *JOYAS_CON_BONO))
     code.label('vacia')
     code.emit(bytes(2))
+    # puede_regalar (ecx = CAvaItemData / CAvaAccItemData / CAvaSetItemData; conserva ebx/esi/edi/ebp):
+    # devuelve EAX != 0 si se puede regalar/pedir (no es 0, y si es GMoney conserva bit 0x80 en la fila).
+    code.label('puede_regalar')
+    code.emit('51 8b01 ff5028 5a')                         # push ecx; vfn+0x28 (byPriceType); pop edx (objeto)
+    code.emit('85c0'); code.corto('74', 'regalar_fin')     # 0 -> 0 (deshabilitar)
+    code.emit('83f801'); code.corto('75', 'regalar_fin')   # != 1 (Cash=2, Event=3...) -> eax != 0 (permitir)
+    code.emit('8b4a14 33c0'); code.corto('e3', 'regalar_fin')   # ecx = raw_row; si es NULL -> 0
+    code.emit('813a'); code.emit(struct.pack('<I', SET_VTABLE))  # CAvaSetItemData? (+0x1c en vez de +0x1b)
+    code.corto('74', 'regalar_set')
+    code.emit('8a411b'); code.corto('eb', 'regalar_bit')
+    code.label('regalar_set')
+    code.emit('8a411c')
+    code.label('regalar_bit')
+    code.emit('2480')
+    code.label('regalar_fin')
+    code.emit('c3')
     struct.pack_into('<I', code.data, code.jump_lista_gen, code.labels['lista_gen'])
     for offset, nombre in code.listas:
         struct.pack_into('<I', code.data, offset, code.labels['lista_joyas' if nombre == 'pareja' else 'vacia'])
@@ -309,4 +343,14 @@ def install(source, boton_tienda=False, en_disco=False):
             raise ValueError(f'Bytes no reconocidos en {sitio:#x} (sin Cash)')
         output[lugar:lugar + len(despues)] = despues
         changes.append({"address": hex(sitio), "file_offset": lugar, "before": antes.hex(), "after": despues.hex(), "meaning": motivo})
+    regalar_antes = bytes.fromhex(REGALAR_ANTES)
+    for sitio, motivo in REGALAR_SITIOS:
+        lugar = image.get_offset_from_rva(sitio - IMAGE)
+        if source[lugar:lugar + len(regalar_antes)] != regalar_antes:
+            raise ValueError(f'Bytes no reconocidos en {sitio:#x} (sin Cash)')
+        despues = (b'\x8b\x4e\x08\xe8' + struct.pack('<i', code.labels['puede_regalar'] - (sitio + 8))
+                   + b'\x85\xc0' + b'\x90' * 13 + b'\x75\x1e')
+        output[lugar:lugar + len(regalar_antes)] = despues
+        changes.append({"address": hex(sitio), "file_offset": lugar,
+                        "before": regalar_antes.hex(), "after": despues.hex(), "meaning": motivo})
     return bytes(output), changes

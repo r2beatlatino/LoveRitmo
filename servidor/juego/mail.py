@@ -211,7 +211,14 @@ class MailStore:
             notice = self.deliver(*args)
         elif kind == WISH:
             # "Pedir" en la tienda: muestra el objeto deseado; no se cobra ni se puede recoger.
-            if item is None or item["kind"] not in SHOP_KINDS or self.prices is None or self.prices.get(shop.key(item["kind"], item["sn"])) is None:
+            if item is None:
+                return reply(ITEM_FAIL)
+            if item["kind"] == GARDEN:
+                from servidor.juego import garden
+                g_item = garden.ITEMS.get(item["sn"])
+                if g_item is None or not g_item["sell"] or g_item["condition"] == "Basic" or g_item["currency"] != "Cash":
+                    return reply(ITEM_FAIL)
+            elif item["kind"] not in SHOP_KINDS or self.prices is None or self.prices.get(shop.key(item["kind"], item["sn"])) is None:
                 return reply(ITEM_FAIL)
             notice = self.deliver(*args, item=item, item_state=WISHED)
         elif kind == GIFT and item is not None and item["kind"] == HEARTS and item["payment"] == PAY_HEARTS:
@@ -223,6 +230,30 @@ class MailStore:
                         (amount, account, amount)).rowcount:
                     return reply(ITEM_FAIL)
             notice = self.deliver(*args, item=dict(kind=HEARTS, sn=amount, duration=1), item_state=PENDING, price=amount, currency="hearts")
+            extra.append((136, self.characters.economic(account)))
+        elif kind == GIFT and item is not None and item["kind"] == GARDEN:
+            if request["coupon"] or request["coupon_uid"]:
+                return reply(ITEM_FAIL)
+            from servidor.juego import garden
+            g_item = garden.ITEMS.get(item["sn"])
+            if (g_item is None or not g_item["sell"] or g_item["condition"] == "Basic"
+                    or g_item["currency"] != "Cash" or item["duration"] not in (1, 2, 3, 4)
+                    or item["payment"] != 2):
+                return reply(ITEM_FAIL)
+            has_gardens = self.connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'gardens'").fetchone()
+            exp = (self.connection.execute("SELECT exp FROM gardens WHERE account = ?", (target,)).fetchone() or (0,))[0] if has_gardens else 0
+            if g_item["level"] > garden.level_for(exp):
+                return reply(ITEM_FAIL)
+            price = shop.beat_price(g_item["prices"][item["duration"] - 1])
+            if price <= 0:
+                return reply(ITEM_FAIL)
+            with self.connection:
+                self.connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (?)", (account,))
+                if not self.connection.execute(
+                        "UPDATE character_settings SET beat = beat - ? WHERE account = ? AND beat >= ?",
+                        (price, account, price)).rowcount:
+                    return reply(ITEM_FAIL)
+            notice = self.deliver(*args, item=item, item_state=PENDING, price=price, currency="beat")
             extra.append((136, self.characters.economic(account)))
         elif kind == GIFT and item is not None and item["kind"] in SHOP_KINDS and self.prices is not None:
             if request["coupon"] or request["coupon_uid"]:
@@ -327,7 +358,8 @@ class MailStore:
             if sn not in garden.ITEMS:
                 return failed
             granted_sn, quantity = sn, 1
-            expires = 0
+            days = {1: 1, 2: 7, 3: 30, 4: 0}.get(duration, 0) if garden.ITEMS[sn]["type"] == garden.SKIN else 0
+            expires = now + days * 86400 if days else 0
             count = len(shop.owned_items(self.characters, kind, account, now))
         else:
             return failed

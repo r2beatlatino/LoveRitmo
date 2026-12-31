@@ -49,8 +49,10 @@ originales.
 | C7 jardín | `0x854bf1` (`CFlowerGardenItemData`) | igual |
 | C8 altavoz | `0x41b4b5` y `0x41dcfe` (`mov reg, [eax+0x9d]` → `+0x95`); `0x41f020` | el pago «Cash» y la compra rápida revisan el Beat; la compra rápida ya no fuerza Cash (opción 0 y salta a `0x41f031`) |
 | C9 corazones | ranura 0x44 de la vtable de `CGeneralItemData` (`0xb6b410` → `0x7fbcdd`) | el precio en corazones vuelve al del juego original: ÷800 si el objeto ya es de Beat (8800 / 800 = 11) |
+| C10 Lala Jackpot | `0x4eb593`, `0x4eb67e`, `0x4eb743` (`cmp eax, 1` → `cmp eax, -1`) | la ropa, accesorios y conjuntos en Beat (antes Cash) vuelven a servir de material |
+| C11 regalar y pedir | `0x49b0a1`, `0x4a02c4`, `0x4a239e`, `0x4b165c`, `0x4b64b1`, `0x4b87be`, `0x4bc405` → `puede_regalar` | los 7 slots de ropa, accesorios y conjuntos reactivan `Regalar` y `Pedir` para lo que era Cash (marca `0x81` en fila), manteniendo apagado lo que ya venía en GMoney, `General` con `bPresentEnable=No`, `Pareja` y `Fam` |
 
-En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 626 de 672 bytes, con las listas de SN
+En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 669 de 672 bytes, con las listas de SN
 al final; los saltos internos son cortos para que entre; el relleno de `.text` ya lo usan `CLIENT_FIXES` y el botón «Abrir todo»). En memoria el lanzador le da
 ejecución, como a los huecos de teclas y pantalla libre; en una copia en el disco, `.rsrc` se marca ejecutable. Si la fila dice Cash, la pasa a GMoney y multiplica los cuatro precios (día, semana, mes,
 permanente) por 10, o por 20 si da bonos (accesorio con algún bono, o general de la lista), con tope en `0x7fffffff`
@@ -130,7 +132,7 @@ ya es de Beat, así que el número es exactamente el de antes (`floor(10p / 800)
   (`CLoveWaterItemData`, GMoney y `SoldOut`; el minijuego del árbol cuesta 2 corazones o 10 000 Beat, fijo en el exe).
 - Las emociones ya se compran en Beat por el C3; los paquetes de emociones están pendientes en el servidor, aparte de
   esto. La ampliación de la lista de amigos (general 73) sí funciona: 2900 Beat, +10 por uso, 5 veces.
-- Regalar objetos del jardín (527 de tipo 0x11) todavía no se acepta en el servidor.
+- Regalar y pedir objetos del jardín (`527` de tipo `0x11`) funciona para los 68 objetos de Cash (`bPresentEnable=Yes`) si el destinatario cumple el nivel de jardín, manteniendo bloqueados los de `GMoney` y la piel básica (`bPresentEnable=No`).
 - Los cupones de «solo Cash» ya no sirven para estos objetos; los de «solo Beat» sí, sobre el precio ×10 o ×20.
 - El contador de Cash en pantalla sigue visible (en 0).
 - Las cajas con precio 0 en la tabla (8:435) se ven a 0 Beat y el servidor cobra 5000 (500 Cash ×10).
