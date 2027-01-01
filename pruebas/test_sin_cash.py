@@ -238,6 +238,69 @@ class SinCashTests(unittest.TestCase):
             self.assertEqual(self.parcheado[lugar], 0xC3)
             self.assertIn(self.original[lugar:lugar + 2], (b"\x6a\x38", b"\x6a\x40"))
 
+    def test_el_panel_del_lobby_formatea_el_cash_con_una_cadena_vacia(self):
+        """0x520aa9: los 12 bytes que arman la llamada empujan 0 y el L"" de 0xac8fa4, no el saldo y el L"%d"."""
+        import pefile
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        lugar = pe.get_offset_from_rva(0x520AA9 - 0x400000)
+        self.assertEqual(self.original[lugar:lugar + 6], b"\xff\xb0\x9d\x00\x00\x00")   # push [eax+0x9d]
+        self.assertEqual(self.parcheado[lugar:lugar + 12], bytes.fromhex("6a0068a48fac00578d458850"))
+        formato = struct.unpack_from("<I", self.parcheado, lugar + 3)[0]        # el L"" que se empuja ahora
+        texto = pe.get_offset_from_rva(formato - 0x400000)
+        self.assertEqual(self.parcheado[texto:texto + 2], b"\x00\x00")          # cadena ancha vacia
+        viejo = pe.get_offset_from_rva(0xAC8FA0 - 0x400000)                     # y el de antes era L"%d"
+        self.assertEqual(self.original[viejo:viejo + 6].decode("utf-16-le"), "%d\0")
+        self.assertEqual(formato, 0xAC8FA4)                                      # los ceros que lo siguen
+
+    def test_los_otros_saldos_del_lobby_siguen_con_su_formato(self):
+        """Beat, +0xa1, estrellas y corazones siguen empujando su saldo y el L"%d" compartido."""
+        import pefile
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        for sitio, desplazamiento in ((0x520A56, 0x95), (0x520AF2, 0xA1), (0x520B3B, 0xD0), (0x520B84, 0x99)):
+            lugar = pe.get_offset_from_rva(sitio - 0x400000)
+            esperado = b"\xff\xb0" + struct.pack("<I", desplazamiento)
+            with self.subTest(sitio=hex(sitio)):
+                self.assertEqual(self.original[lugar:lugar + 6], esperado)
+                self.assertEqual(self.parcheado[lugar:lugar + 6], esperado)
+
+    def test_el_otro_panel_de_saldos_deja_de_escribir_el_cash(self):
+        """0x48297e: el bloque del Cash (44 bytes) pasa a ser un salto al bloque siguiente, el de +0xa1."""
+        import pefile
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        lugar = pe.get_offset_from_rva(0x48297E - 0x400000)
+        self.assertEqual(self.original[lugar:lugar + 3], b"\xff\x75\x80")      # push [ebp-0x80] = el saldo de Cash
+        self.assertEqual(self.parcheado[lugar], 0xEB)                           # jmp corto
+        salto = 0x48297E + 2 + self.parcheado[lugar + 1]
+        self.assertEqual(salto, 0x4829AA, hex(salto))                           # justo el bloque de +0xa1
+        self.assertEqual(self.parcheado[lugar + 2:lugar + 44], b"\x90" * 42)
+
+    def test_los_otros_cuatro_saldos_del_otro_panel_siguen_igual(self):
+        """Beat, +0xa1, corazones y estrellas no se tocan: solo cambian los 44 bytes del Cash."""
+        import pefile
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        for desde, hasta in ((0x482925, 0x48297E), (0x4829AA, 0x482A36)):
+            uno = pe.get_offset_from_rva(desde - 0x400000)
+            otro = pe.get_offset_from_rva(hasta - 0x400000)
+            self.assertEqual(self.original[uno:otro], self.parcheado[uno:otro], hex(desde))
+
+    def test_el_salto_del_panel_corre_sin_tocar_nada(self):
+        """Emulado: de 0x48297e se llega a 0x4829aa sin ninguna llamada ni acceso a memoria."""
+        try:
+            import unicorn as u
+        except ImportError:
+            self.skipTest("sin unicorn")
+        import pefile
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        uc = u.Uc(u.UC_ARCH_X86, u.UC_MODE_32)
+        uc.mem_map(0x400000, (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFFF) & ~0xFFFF)
+        for s in pe.sections:
+            if s.SizeOfRawData:
+                uc.mem_write(0x400000 + s.VirtualAddress, self.parcheado[s.PointerToRawData:s.PointerToRawData + s.SizeOfRawData])
+        tocado = []
+        uc.hook_add(u.UC_HOOK_MEM_READ | u.UC_HOOK_MEM_WRITE, lambda *a: tocado.append(a[2]))
+        uc.emu_start(0x48297E, 0x4829AA, count=64)
+        self.assertEqual(tocado, [])
+
     def test_va_con_los_demas_arreglos_sin_pisarlos(self):
         from cliente.apply_lab_patch import CLIENT_FIXES
         from cliente.sin_cash import HUECO
@@ -470,6 +533,173 @@ class BotonTiendaTests(unittest.TestCase):
             self.assertEqual(leer(original, viejo), b"itemshop_bt_%s.png" % estado.encode())
             self.assertEqual(leer(parcheado, nuevo), b"shop_bt_%s.png" % estado.encode())
             self.assertIn(leer(parcheado, nuevo).decode(), NOMBRES)
+
+
+class PanelSinCashTests(unittest.TestCase):
+    """Panel del lobby sin el apartado de Cash (cliente/panel_sin_cash.py + PANEL_IMAGENES en cliente/sin_cash.py)."""
+    MEDIA = EXE.parent / "MediaPath"
+
+    def test_lee_un_archivo_del_paquete(self):
+        from cliente.panel_sin_cash import leer_del_pak
+        nombres, cuerpos = ("uno.png", "user_info_base.png"), (b"primero", b"el panel")
+        cabecera = b"QPACK\0" + struct.pack("<f", 1.0) + struct.pack("<I", 2) + bytes(7)
+        indice, datos, inicio = b"", b"", 21 + 2 * 520
+        for nombre, cuerpo in zip(nombres, cuerpos):
+            indice += (nombre.encode() + b"\0").ljust(512, b"\xfd") + struct.pack("<II", len(cuerpo), inicio + len(datos))
+            datos += cuerpo
+        pak = cabecera + indice + datos
+        self.assertEqual(leer_del_pak(pak, "user_info_base.png"), b"el panel")
+        self.assertEqual(leer_del_pak(pak, "UNO.PNG"), b"primero")
+        self.assertRaises(ValueError, leer_del_pak, pak, "otra.png")
+        self.assertRaises(ValueError, leer_del_pak, b"nada", "uno.png")
+
+    def test_los_huecos_se_tapan_y_la_estrella_se_muda(self):
+        """Sobre un fondo liso: los huecos quedan en fondo y lo que se muda reaparece dy mas abajo."""
+        from cliente.panel_sin_cash import HUECOS, MUDANZAS, TAMANIO, sin_apartado_de_cash
+        ancho, alto = TAMANIO
+        FONDO_, MARCA = bytes((153, 210, 209, 215)), bytes((10, 20, 30, 255))
+        px = bytearray(FONDO_ * (ancho * alto))
+        mudado = []
+        for x0, y0, x1, y1, dy in MUDANZAS:      # una marca dentro de cada zona que se muda
+            for y in range(y0 + 2, y1 - 2):
+                for x in range(x0 + 2, x1 - 2):
+                    px[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4] = MARCA
+                    mudado.append((x, y + dy))
+        salida = sin_apartado_de_cash(ancho, alto, px)
+        for x0, y0, x1, y1, _ in HUECOS:         # cada hueco queda en fondo, salvo donde cae lo mudado
+            for y in range(y0, y1):
+                for x in range(x0, x1):
+                    esperado = MARCA if (x, y) in set(mudado) else FONDO_
+                    self.assertEqual(salida[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4], esperado, (x, y))
+        for x, y in mudado:                      # y lo mudado esta en su sitio nuevo
+            self.assertEqual(salida[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4], MARCA, (x, y))
+        self.assertEqual(salida[:HUECOS[0][1] * ancho * 4], px[:HUECOS[0][1] * ancho * 4])   # arriba, intacto
+
+    def test_el_sprite_de_recargar_queda_transparente(self):
+        from cliente.boton_tienda import leer_png
+        from cliente.panel_sin_cash import TAMANIO_BOTON, transparente
+        ancho, alto, px = leer_png(transparente(*TAMANIO_BOTON))
+        self.assertEqual((ancho, alto), TAMANIO_BOTON)
+        self.assertEqual(max(px), 0)
+
+    def test_sin_imagenes_no_esta_listo(self):
+        import tempfile
+        from cliente import panel_sin_cash as p
+        with tempfile.TemporaryDirectory() as carpeta:
+            self.assertFalse(p.listo(carpeta))
+            self.assertFalse(p.fabricar(carpeta))      # sin la imagen de fabrica no arma nada
+
+    def test_otra_imagen_de_origen_no_se_toca(self):
+        import tempfile
+        from cliente import panel_sin_cash as p
+        from cliente.boton_tienda import escribir_png, escribir_spak
+        with tempfile.TemporaryDirectory() as carpeta:
+            origen = Path(carpeta) / p.CARPETA / (p.ORIGEN + ".spak")
+            origen.parent.mkdir(parents=True)
+            origen.write_bytes(escribir_spak(b"QPACK\0" + bytes(15), p.ORIGEN,
+                                             escribir_png(*p.TAMANIO, bytes(p.TAMANIO[0] * p.TAMANIO[1] * 4))))
+            self.assertFalse(p.fabricar(carpeta))
+            self.assertEqual([q.name for q in origen.parent.iterdir()], [origen.name])
+
+    @unittest.skipUnless((EXE.parent / "MediaPath" / "UI" / "LobbyRenewal.PAK").is_file(), "sin el paquete del lobby")
+    def test_la_palabra_cash_y_el_boton_dorado_se_van(self):
+        import hashlib
+        from cliente import panel_sin_cash as p
+        from cliente.boton_tienda import leer_png
+        modelo, origen = p.modelo_y_origen(self.MEDIA)
+        if origen is None or hashlib.sha256(origen).hexdigest() != p.ORIGEN_SHA256:
+            self.skipTest("otra imagen de fabrica")
+        ancho, alto, antes = leer_png(origen)
+        _, _, despues = leer_png(p.imagenes(origen)[p.FONDO])
+        calido = lambda px, x, y: (px[(y * ancho + x) * 4] > px[(y * ancho + x) * 4 + 2] + 30
+                                   and px[(y * ancho + x) * 4 + 3] > 60)
+        boton = [(x, y) for y in range(80, 180) for x in range(200, ancho) if calido(antes, x, y)]
+        self.assertGreater(len(boton), 1000)                                   # el dorado estaba
+        self.assertEqual([(x, y) for x, y in boton if calido(despues, x, y)], [])   # y ya no esta
+        fondo = tuple(antes[(120 * ancho + 60) * 4:(120 * ancho + 60) * 4 + 3])
+        lejos = lambda px, x, y: max(abs(px[(y * ancho + x) * 4 + i] - fondo[i]) for i in range(3)) > 60
+        x0, y0, x1, y1, dy = p.MUDANZAS[0]                                     # la estrella sube dy pixeles
+        referencia = tuple(antes[(120 * ancho + 60) * 4:(120 * ancho + 60) * 4 + 3])
+        estrella = [(x, y) for y in range(y0, y1) for x in range(x0, x1)       # el mismo criterio que el modulo
+                    if not p.es_fondo(antes, ancho, x, y, referencia)]
+        self.assertGreater(len(estrella), 80)
+        for x, y in estrella:                                                  # y aparece entera arriba
+            self.assertEqual(despues[((y + dy) * ancho + x) * 4:((y + dy) * ancho + x) * 4 + 4],
+                             antes[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4], (x, y))
+        arriba = {(x, y + dy) for x, y in estrella}     # su sitio nuevo pisa el del Cash y parte del suyo viejo
+        self.assertEqual([(x, y) for x, y in estrella                          # y ya no esta abajo del solape
+                          if lejos(despues, x, y) and (x, y) not in arriba], [])
+        palabra = [(x, y) for y in range(113, 127) for x in range(102, 142)
+                   if lejos(antes, x, y) and (x, y) not in arriba]
+        self.assertGreater(len(palabra), 100)                                  # la palabra "Cash" estaba
+        self.assertEqual([(x, y) for x, y in palabra if lejos(despues, x, y)], [])
+        hueco = next(h for h in p.HUECOS if h[1] <= 113 and 127 <= h[3])       # y en su lugar quedo el fondo de al lado
+        for y in range(113, 127):
+            for x in range(102, 142):
+                if (x, y) in arriba:
+                    continue
+                self.assertEqual(despues[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4],
+                                 antes[(y * ancho + x + hueco[4]) * 4:(y * ancho + x + hueco[4]) * 4 + 4], (x, y))
+        for y in (100, 160):                                                   # Beat y Corazon, intactos
+            self.assertEqual(antes[(y * ancho + 110) * 4:(y * ancho + 141) * 4],
+                             despues[(y * ancho + 110) * 4:(y * ancho + 141) * 4], y)
+
+    def test_la_estrella_sube_los_mismos_pixeles_que_su_numero(self):
+        """La mudanza de la imagen y el cambio de Y del control tienen que mover lo mismo."""
+        from cliente.panel_sin_cash import MUDANZAS
+        self.assertEqual([dy for *_, dy in MUDANZAS], [-10])       # la estrella, diez pixeles arriba
+        # y el control pasa de 134 a 124: los dos floats, leidos del exe, se llevan esos mismos 10
+        if not EXE.is_file():
+            self.skipTest("sin el LoveRitmo.exe original")
+        import pefile
+        original = EXE.read_bytes()
+        pe = pefile.PE(data=original, fast_load=True)
+        leer = lambda va: struct.unpack_from("<f", original, pe.get_offset_from_rva(va - 0x400000))[0]
+        self.assertEqual(leer(0xACE128) - leer(0xAE1C18), 10.0)
+
+    @unittest.skipUnless(EXE.is_file(), "sin el LoveRitmo.exe original")
+    def test_la_fila_de_las_estrellas_sube_y_las_otras_no(self):
+        """Solo cambia el fld de las estrellas: Beat, +0xa1 y corazones siguen con su constante."""
+        import pefile
+        from cliente.sin_cash import install
+        original = EXE.read_bytes()
+        parcheado, _ = install(original, panel=True)
+        pe = pefile.PE(data=original, fast_load=True)
+        lugar = pe.get_offset_from_rva(0x520B6D - 0x400000)
+        self.assertEqual(original[lugar:lugar + 6], bytes.fromhex("d90528e1ac00"))   # fld [0xace128] = 134
+        self.assertEqual(parcheado[lugar:lugar + 6], bytes.fromhex("d905181cae00"))  # fld [0xae1c18] = 124
+        for sitio, constante in ((0x520A92, 0xACE37C), (0x520ADB, 0xADFB6C), (0x520B24, 0xACE128),
+                                 (0x520BBF, 0xACFD54)):
+            otro = pe.get_offset_from_rva(sitio - 0x400000)
+            with self.subTest(sitio=hex(sitio)):
+                self.assertEqual(parcheado[otro:otro + 6], b"\xd9\x05" + struct.pack("<I", constante))
+
+    @unittest.skipUnless(EXE.is_file(), "sin el LoveRitmo.exe original")
+    def test_el_lobby_empuja_los_nombres_nuevos(self):
+        import pefile
+        from cliente.panel_sin_cash import BOTON, FONDO
+        from cliente.sin_cash import PANEL_IMAGENES, install
+        original = EXE.read_bytes()
+        _, sin_panel = install(original)
+        parcheado, con_panel = install(original, panel=True)
+        self.assertEqual(len(con_panel), len(sin_panel) + len(PANEL_IMAGENES))
+        pe = pefile.PE(data=original, fast_load=True)
+        leer = lambda data, va: data[pe.get_offset_from_rva(va - 0x400000):].split(b"\0", 1)[0].decode()
+        for sitio, _, _, _ in PANEL_IMAGENES:
+            if sitio == 0x520B6D:
+                continue
+            lugar = pe.get_offset_from_rva(sitio - 0x400000)
+            viejo = leer(original, struct.unpack_from("<I", original, lugar + 1)[0])
+            nuevo = leer(parcheado, struct.unpack_from("<I", parcheado, lugar + 1)[0])
+            with self.subTest(sitio=hex(sitio)):
+                if sitio == 0x520B6D:      # este no es un nombre de imagen, es la altura de la fila
+                    continue
+                self.assertIn(nuevo, (FONDO, BOTON))
+                self.assertIn(viejo, ("user_info_base.png", "user_info_base_TN.png", "charge_bt_normal.png",
+                                      "charge_bt_click.png", "charge_bt_over.png", "charge_bt_normal_TN.png",
+                                      "charge_bt_click_TN.png", "charge_bt_over_TN.png"))
+                # el nombre nuevo es el final de una cadena que ya estaba: no se agrega texto al exe
+                self.assertTrue("user_info_base.png".endswith(nuevo) or "charge_bt_normal.png".endswith(nuevo), nuevo)
 
 
 if __name__ == "__main__":

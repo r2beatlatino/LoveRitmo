@@ -116,6 +116,51 @@ BOTON_TIENDA = (
     (0x527339, "683497ad00", "683897ad00", "Boton Tienda del lobby: shop_bt_over.png (sin la estrella 80%)"),
 )
 
+# El panel de usuario del lobby refresca sus saldos en 0x520a1c (R): para cada uno hace
+# "swprintf(buf, 0x100, L"%d", saldo); control->SetText(buf)" y despues recoloca el control segun su ancho.
+#   [esi+0x24] <- +0x95 Beat        [esi+0x28] <- +0x9d Cash (R 0x520aa4)    [esi+0x2c] <- +0xa1
+#   [esi+0x0c] <- +0xd0 estrellas   [esi+0x30] <- +0x99 corazones
+# El formato L"%d" esta en 0xac8fa0 y lo comparten los cinco, asi que no se puede cambiar solo para el Cash: en su
+# bloque se reescriben los 12 bytes que arman la llamada (0x520aa9) para empujar 0 y el L"" de 0xac8fa4 (los cuatro
+# ceros que siguen al formato). El mismo numero de argumentos y de bytes; la casilla sale vacia y se recoloca sola.
+#
+# Hay un segundo panel de saldos con los mismos cinco valores en 0x482925 (R), con sus controles en +0x0c, +0x10,
+# +0x14, +0x18 y +0x40; no es el del lobby. Su bloque del Cash son los 44 bytes de 0x48297e a 0x4829a9, y se saltan
+# enteros. Falta ver en que pantalla sale.
+PANEL = (
+    (0x520AA9, "ffb09d0000008d4588535750", "6a0068a48fac00578d458850",
+     "C11 panel del lobby: la casilla de Cash se formatea con una cadena vacia y queda en blanco"),
+    (0x48297E,
+     "ff75808d458c535750e8d956f8ff8b4e1083c4108d458c508b01ff50088bc8e82ea450008b4e10e85e381900",
+     "eb2a" + "90" * 42,
+     "C11 otro panel de saldos (0x482925): tampoco escribe el Cash; el salto se come su bloque"),
+)
+
+
+# Panel de usuario del lobby sin el apartado de Cash (cliente/panel_sin_cash.py). La palabra "Cash" y el boton dorado
+# "Recargar Cash" estan pintados dentro del fondo user_info_base.png, no son texto ni sprites: hace falta una imagen.
+# El lobby carga el fondo con push "user_info_base.png" / "..._TN.png" (R 0x5274a2 / 0x5274b5) y el boton con push
+# "charge_bt_{normal,click,over}.png" y sus tres _TN (R 0x5274c8 ... 0x527527). Se empuja el mismo texto unos bytes mas
+# adelante: "info_base.png" (el panel ya sin el apartado) y "ge_bt_normal.png" (55x80 transparente, los seis estados).
+# Las dos _TN son iguales a las normales (mismo sha256), asi que las ocho van al mismo par de imagenes nuevas.
+# Solo si estan en la carpeta (install(panel=True), panel_sin_cash.listo()).
+PANEL_IMAGENES = (
+    (0x5274A2, "68406bae00", "68456bae00", "Panel del lobby: info_base.png (sin la palabra Cash ni el boton dorado)"),
+    (0x5274B5, "68286bae00", "68456bae00", "Panel del lobby (_TN): la misma imagen sin el apartado de Cash"),
+    (0x5274C8, "687892ad00", "687c92ad00", "Boton Recargar Cash del lobby: ge_bt_normal.png (transparente)"),
+    (0x5274DB, "686492ad00", "687c92ad00", "Boton Recargar Cash del lobby, clic: la misma transparente"),
+    (0x5274EE, "685092ad00", "687c92ad00", "Boton Recargar Cash del lobby, mouse encima: la misma transparente"),
+    (0x527501, "683892ad00", "687c92ad00", "Boton Recargar Cash (_TN): la misma transparente"),
+    (0x527514, "682092ad00", "687c92ad00", "Boton Recargar Cash (_TN), clic: la misma transparente"),
+    (0x527527, "680892ad00", "687c92ad00", "Boton Recargar Cash (_TN), mouse encima: la misma transparente"),
+    # Al irse la fila del Cash quedaban tres filas en un panel de cuatro. La Y de cada control sale de un float: Beat
+    # 96 (0xace37c), Cash 115 (0xadfb6c), +0xa1 y estrellas 134 (0xace128), corazones 153 (0xacfd54). Esas constantes
+    # las usa medio exe (12 a 26 veces cada una), asi que no se tocan: se cambia el puntero del fld de las estrellas
+    # al 124 que ya esta en 0xae1c18. Quedan repartidas en 96, 124 y 153, y la estrella de la imagen sube los mismos
+    # 10 pixeles (cliente/panel_sin_cash.py, MUDANZAS). El +0xa1 se queda en 134: no se ve en el panel.
+    (0x520B6D, "d90528e1ac00", "d905181cae00", "Panel del lobby: las estrellas suben de y=134 a y=124"),
+)
+
 
 class _Codigo:
     """X86 de hud_wide_patch con saltos cortos (rel8): el bloque tiene que entrar en los 672 bytes del hueco."""
@@ -259,9 +304,10 @@ def codigo(direccion=HUECO[0]):
     return code
 
 
-def install(source, boton_tienda=False, en_disco=False):
+def install(source, boton_tienda=False, panel=False, en_disco=False):
     """Devuelve (exe parcheado, lista de cambios). Comprueba los bytes originales de cada sitio y que el hueco este vacio.
     boton_tienda: agregar BOTON_TIENDA; solo cuando las imagenes nuevas ya estan (cliente/boton_tienda.py, listo()).
+    panel: agregar PANEL_IMAGENES; solo cuando las imagenes nuevas ya estan (cliente/panel_sin_cash.py, listo()).
     en_disco: copia parcheada en el disco; la cabecera de .rsrc pasa a permitir ejecutar (en memoria las cabeceras no
     se copian y el lanzador da permiso al hueco)."""
     import pefile   # aca y no arriba: el servidor y sus pruebas leen GENERALES_CON_BONO sin pefile
@@ -302,7 +348,8 @@ def install(source, boton_tienda=False, en_disco=False):
     output[lugar:lugar + 4] = nuevo
     changes.append({"address": hex(ranura), "file_offset": lugar, "before": struct.pack('<I', antes).hex(), "after": nuevo.hex(),
                     "meaning": motivo})
-    for sitio, antes, despues, motivo in SIN_CARGAR + ALTAVOZ + JACKPOT + (BOTON_TIENDA if boton_tienda else ()):
+    for sitio, antes, despues, motivo in (SIN_CARGAR + ALTAVOZ + JACKPOT + PANEL + (BOTON_TIENDA if boton_tienda else ())
+                                            + (PANEL_IMAGENES if panel else ())):
         antes, despues = bytes.fromhex(antes), bytes.fromhex(despues)
         lugar = image.get_offset_from_rva(sitio - IMAGE)
         if source[lugar:lugar + len(antes)] != antes:

@@ -313,6 +313,16 @@ def main():
     if not boton_listo:
         print(json.dumps({"aviso": "boton Tienda de fabrica (no se pudieron armar las imagenes sin la estrella 80%)"},
                          ensure_ascii=False), flush=True)
+    # Panel del lobby sin el apartado de Cash (documentacion/SIN_CASH.md): igual, imagenes nuevas junto a las de
+    # fabrica; si no se pueden armar, el parche deja el panel de fabrica (con la palabra "Cash" y el boton dorado).
+    from cliente.panel_sin_cash import fabricar as fabricar_panel
+    try:
+        panel_listo = fabricar_panel(exe.parent / "MediaPath")
+    except OSError:
+        panel_listo = False
+    if not panel_listo:
+        print(json.dumps({"aviso": "panel de fabrica (no se pudo armar la imagen sin el apartado de Cash)"},
+                         ensure_ascii=False), flush=True)
     dll = None
     if args.escala:
         import os, re, tempfile

@@ -49,6 +49,11 @@ originales.
 | C7 jardín | `0x854bf1` (`CFlowerGardenItemData`) | igual |
 | C8 altavoz | `0x41b4b5` y `0x41dcfe` (`mov reg, [eax+0x9d]` → `+0x95`); `0x41f020` | el pago «Cash» y la compra rápida revisan el Beat; la compra rápida ya no fuerza Cash (opción 0 y salta a `0x41f031`) |
 | C9 corazones | ranura 0x44 de la vtable de `CGeneralItemData` (`0xb6b410` → `0x7fbcdd`) | el precio en corazones vuelve al del juego original: ÷800 si el objeto ya es de Beat (8800 / 800 = 11) |
+| C10 Lala Jackpot | `0x4eb593`, `0x4eb67e` y `0x4eb743` (`cmp eax, 1` → `cmp eax, -1`) | la ropa, los accesorios y los conjuntos pagados en Beat vuelven a servir de material: la lista descartaba todo lo que no es de Cash |
+| C11 panel del lobby | `0x520aa9` (12 bytes de la llamada, refresco `0x520a1c`) | la casilla de Cash sale en blanco: se formatea con `L""` en vez de `L"%d"` |
+| C11 otro panel | `0x48297e` (44 bytes del refresco `0x482925`) | lo mismo, saltando el bloque entero; falta ver en qué pantalla sale |
+| C12 imágenes del panel | `0x5274a2` y `0x5274b5` (el fondo); `0x5274c8`…`0x527527` (el botón, seis estados) | el panel pasa a pedir `info_base.png` (sin la palabra «Cash» ni el botón dorado) y el botón, un PNG transparente |
+| C13 filas acomodadas | `0x520b6d` (el `fld` de la Y de las estrellas) | con tres filas en un panel de cuatro, las estrellas suben de 134 a 124 y quedan repartidas: 96, 124, 153 |
 
 En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 626 de 672 bytes, con las listas de SN
 al final; los saltos internos son cortos para que entre; el relleno de `.text` ya lo usan `CLIENT_FIXES` y el botón «Abrir todo»). En memoria el lanzador le da
@@ -103,6 +108,71 @@ Efectos en el cliente (todo sale de `vfn+0x28` y de los precios):
 Probado con el emulador sobre el exe original: [pruebas/test_sin_cash.py](../pruebas/test_sin_cash.py).
 **Si cambia, avisar al launcher de la plataforma para que regenere su base.**
 
+### C11: la casilla del Cash sale en blanco
+
+El panel refresca sus saldos en `0x520a1c` (R). Para cada uno hace
+`swprintf(buf, 0x100, L"%d", saldo); control->SetText(buf)` y después recoloca el control según su ancho:
+
+| control | saldo | dónde |
+|---|---|---|
+| `[esi+0x24]` | `+0x95` Beat | `0x520a51` |
+| `[esi+0x28]` | `+0x9d` **Cash** | `0x520aa4` |
+| `[esi+0x2c]` | `+0xa1` | `0x520aed` |
+| `[esi+0x0c]` | `+0xd0` estrellas | `0x520b36` |
+| `[esi+0x30]` | `+0x99` corazones | `0x520b7f` |
+
+El formato `L"%d"` está en `0xac8fa0` y lo comparten los cinco, así que no se puede cambiar solo para el Cash. En su
+bloque se reescriben los 12 bytes que arman la llamada (`0x520aa9`): en vez de empujar el saldo y el formato
+compartido, empuja `0` y el `L""` de `0xac8fa4` —los cuatro ceros que siguen al formato—, con los mismos argumentos y
+los mismos 12 bytes. La casilla sale vacía y se recoloca sola; los otros cuatro saldos no se tocan.
+
+**Hay un segundo panel** con los mismos cinco saldos en `0x482925` (R), con sus controles en `+0x0c`, `+0x10`, `+0x14`,
+`+0x18` y `+0x40`. No es el del lobby y todavía no se sabe en qué pantalla sale; su bloque del Cash son los 44 bytes de
+`0x48297e` a `0x4829a9` y se saltan enteros (`eb 2a` más 42 `nop`).
+
+Por eso no apareció a la primera: el panel no lee `+0x9d` en ningún sitio de dibujo, sino una sola vez al refrescar, y
+hay dos refrescos distintos.
+
+
+### C12: la palabra «Cash» y el botón dorado
+
+El panel no dibuja sus etiquetas con fuente. La imagen de fondo `user_info_base.png` (291×206, en
+`MediaPath\UI\LobbyRenewal.PAK`) ya trae pintados «Level», «Fam», «Beat», «Cash», la estrella y «Corazón», y también
+el botón dorado «Recargar Cash»; encima van los sprites y los números. Su `user_info_base_TN.png` es byte a byte la
+misma imagen (sha256 `08ff3d4d…`), y lo mismo pasa con los seis `charge_bt_*`: los tres `_TN` son iguales a los tres
+normales.
+
+`cliente/panel_sin_cash.py` arma dos imágenes nuevas a partir de la de fábrica, que no se toca:
+
+| archivo | qué es |
+|---|---|
+| `info_base.png.spak` | el mismo panel sin la palabra «Cash» (x 102–141, y 113–126) ni el botón dorado (x 226–278, y 92–166) |
+| `ge_bt_normal.png.spak` | 55×80 transparente, el sprite que se carga en lugar del botón |
+
+Los dos huecos se rellenan copiando fondo de la **misma fila**, 45 y 200 píxeles a la izquierda, donde el panel está
+limpio: el degradado cambia dos o tres niveles en todo el ancho y el patrón de puntitos se repite cada 8 píxeles, así
+que la costura no se ve. Los nombres nuevos son el final de los de fábrica (`user_info_base.png` → `info_base.png`,
+`charge_bt_normal.png` → `ge_bt_normal.png`), así que el parche solo empuja el mismo texto unos bytes más adelante y
+no hay que agregar cadenas al exe, igual que en el botón «Tienda». Las ocho cargas del lobby van a ese par de
+imágenes. Si faltan, `listo()` da falso y el parche deja el panel de fábrica.
+
+El lanzador las arma al abrir el juego (`cliente/lanzar_firmado.py`), como las del botón «Tienda».
+
+### C13: las tres filas que quedan, repartidas
+
+Quitada la fila del Cash quedaban tres etiquetas en un panel pensado para cuatro, con un hueco en medio. La Y de cada
+control sale de una constante float: Beat 96 (`0xace37c`), Cash 115 (`0xadfb6c`), `+0xa1` y estrellas 134
+(`0xace128`), corazones 153 (`0xacfd54`). Esas constantes las usa medio ejecutable —entre 12 y 26 referencias cada
+una—, así que no se tocan: lo que cambia es el puntero del `fld` de las estrellas (`0x520b6d`), que pasa a leer el
+124 que ya está en `0xae1c18`. Quedan en 96, 124 y 153, repartidas.
+
+La estrella dibujada en el fondo sube los mismos 10 píxeles (`MUDANZAS` en `cliente/panel_sin_cash.py`): se recorta
+antes de tapar los huecos y se vuelve a pintar arriba, solo los píxeles que no son fondo, así que no deja recuadro.
+Su sitio nuevo pisa el que ocupaba la palabra «Cash» y parte del suyo viejo.
+
+El `+0xa1` se queda en 134, donde estaba, y sigue sin verse: comprobado en el juego el 1 de enero de 2027, con las
+estrellas ya en 124, no aparece nada en la fila vieja.
+
 ## Servidor
 - `shop.currency_and_price(entry, pago, duración)`: con pago 2 y un objeto de Cash de las tablas 1, 7, 8 y 9 cobra
   `beat_price(precio, entry)` (×`CASH_A_BEAT`, o ×`CON_BONO` si `shop.con_bono(entry)`, con el mismo tope). Con pago 3 (un cliente sin el parche) se cobra Cash como
@@ -132,7 +202,9 @@ ya es de Beat, así que el número es exactamente el de antes (`floor(10p / 800)
   esto. La ampliación de la lista de amigos (general 73) sí funciona: 2900 Beat, +10 por uso, 5 veces.
 - Regalar objetos del jardín (527 de tipo 0x11) todavía no se acepta en el servidor.
 - Los cupones de «solo Cash» ya no sirven para estos objetos; los de «solo Beat» sí, sobre el precio ×10 o ×20.
-- El contador de Cash en pantalla sigue visible (en 0).
+- El apartado de Cash del panel del lobby se va entero con el C11 (el número) y el C12 (la palabra y el botón),
+  pero el C12 necesita las dos imágenes nuevas junto al exe: sin ellas queda el panel de fábrica.
+- Los contadores de Cash de otras pantallas (tienda, jardín) no están mirados: esto cubre el panel del lobby.
 - Las cajas con precio 0 en la tabla (8:435) se ven a 0 Beat y el servidor cobra 5000 (500 Cash ×10).
 - **El launcher de la plataforma** tiene que aplicar esta lista (y los demás `CLIENT_FIXES`) para que llegue a los
   jugadores: hoy el que abre el juego no aplica ninguno de los parches recientes.
