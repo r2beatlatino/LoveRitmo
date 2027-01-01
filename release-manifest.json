@@ -207,6 +207,7 @@
     "pruebas/test_datos_personales.py": "841ba221e8ad8174e7b8e0e500ff9ed4c865bb98c671383f37a3fe884f144c21",
     "pruebas/test_diagnostico.py": "973b3fc99d4ff532e341e08b3606a01d1da093ae09bba3d90fe39f54500be41f",
     "pruebas/test_distribution.py": "21207281650fbe067f1ffa959f8873e80034c551e4ebbf0b1c4ce2ff1c6fa1bf",
+    "pruebas/test_emociones_tienda.py": "5ea3a3c2725c6ece936697657e144948e11a902b347cf20b3657cf03765df525",
     "pruebas/test_frecuencia_audio.py": "f46952f199c0597f3c9fab3f04be2b2849daad1358834e26dd5887c755fbbe22",
     "pruebas/test_gameplay_competitivos.py": "97713605d6edad5b8025b00e70e3bd9597f782d4ce048ea0a637f2ce868fe2eb",
     "pruebas/test_gameplay_cooperativos.py": "243d713caf2c28c62ca658e5711d59c9026d81065a418a570db053b93d17d07b",
@@ -218,6 +219,7 @@
     "pruebas/test_huecos.py": "7f1ae483f652b263526655fa70809cf3eb93b5dc41ef242d7c52c1320043f220",
     "pruebas/test_lab_patch_ip.py": "30faa075ebdf8d891e2e3e74571c02ccad22a2d7397e7831899430932b77f22a",
     "pruebas/test_lala_jackpot.py": "1f04c657fac59a99ff3d170a1299d99912c57b22423755a6068c709131957ab9",
+    "pruebas/test_lista_amigos.py": "1fc0ed4e6d1535c61ff7f530ce634f45fc850cccc7a6a2879d6cc4c9293c10e6",
     "pruebas/test_lista_salas.py": "50365c97a654dd5a5e7ec51b28469a44b8687549c3ba38e59ec899914ae83de0",
     "pruebas/test_logo_inicio.py": "6eb3012d1b24dc2d926c41cc8c184577d3c3a13c8a8b56b793d9654ccd8e2aba",
     "pruebas/test_mascotas_evolutivas.py": "c0cb1d56e350b940a20aaa9b2dcce8d1fced6bdbe1bc000ca35e1c3fb080d499",
@@ -308,7 +310,7 @@
     "servidor/juego/rooms.py": "243145786548a67fd3d5b72784b561edc95dc5d2527d589c485c45a93e5a556d",
     "servidor/juego/scoring.py": "43644272b27a51ee8b03fe789afe785207dd30ad2107d03228f53f2fe7a44c56",
     "servidor/juego/semilla.py": "ab2988efef131e5d412b63ba5bf361948cce2afd0de1dff2d3867ee5625778e2",
-    "servidor/juego/shop.py": "e1117805987c8c094098e3be4c65dd3d732f3ea75703698c7ac78481a1ffdfd0",
+    "servidor/juego/shop.py": "d4402f00c9b972329c146c577cbade10c826d96a7fdd2fb577640d1dfbaaea84",
     "servidor/juego/shop_catalog.py": "06b5ae167ed622b6f5c6a1ca8811aed9e394f87341266adf99210571de14529f",
     "servidor/juego/shout.py": "c19a4f0c1bec5c3bde40419cdc6a7e2b31d427a7b5c33440b9856b47e4006700",
     "servidor/juego/tiempo_conectado.py": "8890a1a3b25228e60b697f4d7275a1f218624edbdecb025e22e12a80a84aea21",
@@ -323,7 +325,6 @@
     "servidor/login/enenos_canje.py": "577d36f2015b479d33cc6f9161ab674e49dd53bc262b14cc1fc706db16e6486d",
     "servidor/login/enenos_pass.py": "b6f328031e00a07d2279158b3b03e5d6a688c0fc95ceebafda41c4e3916f29d2",
     "servidor/main.py": "1e5fc502431ecd236089866dca194f791925dc74624464c3d1a0d16a9a6fabf7",
-    "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e",
-    "pruebas/test_lista_amigos.py": "1fc0ed4e6d1535c61ff7f530ce634f45fc850cccc7a6a2879d6cc4c9293c10e6"
+    "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e"
   }
 }
