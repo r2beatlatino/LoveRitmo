@@ -117,6 +117,8 @@ CLIENT_FIXES = (
     *__import__("cliente.randbox_assets", fromlist=["randbox_patch_entries"]).randbox_patch_entries(),
     # Mascotas evolutivas: evitar BugTrap (0x004CFEC8 y similares) si PetMgr aun no recibio 289 sub=1/3.
     *__import__("cliente.pet_fix", fromlist=["pet_patch_entries"]).pet_patch_entries(),
+    # Modo 26 («Sin parar de locura 0 space»): mismo escenario x3 que el 18, sin notas de Espacio.
+    *__import__("cliente.sin_parar_0_space", fromlist=["nonstop_0space_patch_entries"]).nonstop_0space_patch_entries(),
 )
 
 

@@ -68,7 +68,7 @@ FIGHT_WAIT_S = 1.0       # espera a los que faltan por juzgar: entre el juicio y
 # dibuja sus puntos seguidos de "x3" (0x008a6dbc, 0x00779533), igual que en el 17, donde si los multiplica. En el 17
 # el bono de combo queda fuera del multiplicador (se suma despues, 0x00903216); en el 18 llega junto y va dentro. El
 # cartel «Puntajes x3» que sale un momento en cada parte es solo una imagen (0x008a7311): el x3 vale toda la partida.
-NONSTOP_FACTOR = {17: 1, 18: 3}
+NONSTOP_FACTOR = {17: 1, 18: 3, 26: 3}
 ROUND_TOTAL = 4
 ROUND_RATES = (30, 30, 40, 40)
 # Monstruo (30). Un juicio por jugador y secuencia; las secuencias son las de songs.json ("Length"), 24 en una
@@ -182,6 +182,14 @@ def room_ping_reply(body, pings):
         struct.pack("<BH", s, min(int(pings.get(s, 0)), PING_SCALE_MS)) for s in range(8))
 
 
+def _song_in_catalog(song, entries):
+    """Comprueba si la canción tiene audio en el catálogo por su ID o por SoundSourceSN."""
+    if f"0:{int(song['ID'])}" in entries:
+        return True
+    sound_sn = song.get("SoundSourceSN")
+    return sound_sn not in (None, "") and f"0:{int(sound_sn)}" in entries
+
+
 class RoomSession:
     def __init__(self, catalog, mode=1, songs_path=None, character_name=b"Jugador", level=1, results=None, experience=1, room_name=b"Sala local", password=bytes(8), theme_id=0, bot_count=0, bot_profiles=None, account=1, beat_reward=None, score_config=None, beat_good=None, beat_cap=None):
         self.account = account
@@ -209,8 +217,9 @@ class RoomSession:
         self.bot_combos = dict.fromkeys(self.bots, 0)
         self.bot_wows = dict.fromkeys(self.bots, 0)
         self.bot_scores = {slot: 0 for slot in range(1, self.bot_count + 1)}
+        entries = getattr(catalog, "entries", None) or {}
         self.songs = {int(song["ID"]): song for song in songs
-                      if catalog and f"0:{song['ID']}" in catalog.entries}
+                      if _song_in_catalog(song, entries)}
         # Entrada elegida en la lista de canciones: 0 = una concreta, 1 = al azar entre todas, 2 o mas = al azar
         # dentro de la lista n-2. La sala nace al azar entre todas, con una cancion real ya sorteada.
         self.song_id = self.draw_song()
@@ -1008,7 +1017,7 @@ class RoomSession:
         sub = body[2]
         if mode != self.mode:
             raise ValueError(f"Modo distinto del de la sala: {mode}")
-        if mode in (13, 17, 18, 20, 21, 22):
+        if mode in (13, 17, 18, 20, 21, 22, 26):
             return self.round_mode_score(mode, sub, body, slot)
         handler = {12: self.ace_score, 14: self.title_score, 16: self.dance_fighter_score, 23: self.wow_fighter_score,
                    25: self.team_pang_score, 27: self.tournament_score}.get(mode)
@@ -1067,7 +1076,7 @@ class RoomSession:
                 raise ValueError(f"Juicio del modo {mode} demasiado corto")
             total = self.add_score(slot, struct.unpack_from("<I", body, 3)[0])
             return body[:3] + bytes((slot,)) + struct.pack("<I", total) + body[7:size] + extra
-        if mode in (17, 18):
+        if mode in (17, 18, 26):
             # Sin parar (0x008a2f7b): sub 1 de 16 bytes; 187 sub 1 de 20 con 12 ceros (0x008a3c21).
             if sub == 1 and len(body) == 16:
                 # Puntos de un tramo de notas, con el bono de combo (0x009029b7); el combo sigue entre rondas.

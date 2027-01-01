@@ -27,6 +27,7 @@ FIELD_MAX = 32767   # int16 del paquete
 # Solo tocan la formula por puntos: los modos que mandan juicios cobran el Beat por desempeno y no pasan por aqui.
 EXP_SCALE = {19: (5000, 1)}
 BEAT_SCALE = {17: (1, 7), 18: (1, 21), 19: (1800, 1)}
+REWARD_SCALE_ALIAS = {26: 18}   # Sin parar de locura 0 space (26) comparte la escala del 18.
 # Beat por desempeño (regla propia, 20-dic-2026, pedida por Eñeños). Antes el Beat salía del puntaje (100 + puntos/200) y
 # con puntajes de millones daba ~20 000 por canción. El cliente no trae tabla de premio por canción (la del modo evento,
 # gamemode_eventmodereward, paga decenas o cientos de GM), así que se cuenta lo que hizo cada jugador:
@@ -40,6 +41,7 @@ WOW, GOOD = 4, 3
 
 def scaled(score, scale, mode):
     """Los puntos de un modo llevados a la escala comun, para que el premio no dependa de como puntue cada uno."""
+    mode = REWARD_SCALE_ALIAS.get(mode, mode)
     multiply, divide = scale.get(mode, (1, 1))
     return score * multiply // divide
 
