@@ -288,6 +288,7 @@ class RoomSession:
         self.power_spent = False
         # Bono del horario (bonus_schedule.py) con que empezo la cancion: cuenta la hora de inicio.
         self.song_event = None
+        self.star_rewards = {}   # estrellas de Golden Time por puesto: las guarda main.song_rewards
         if self.song_id is not None:
             # 18 bytes del emisor 0x00531e78. Selector 1, estrellas 0 (todas) y BPM 70..310: «al azar entre
             # todas», los mismos valores que pone el cliente por su cuenta en 0x0053dd7f.
@@ -574,13 +575,13 @@ class RoomSession:
         # Receptor 0x00860284: cabecera 27 bytes y un registro de jugador de 78 bytes: slot en 0,
         # puntuacion en 1, Exp ganada (int16) en 5 y Beat ganado (int16) en 7. El byte 69 es una pieza
         # de puzzle y el uint32 en 70 puntos de gremio: a cero, o el cliente muestra premios falsos.
-        from servidor.juego.bonus_schedule import result_fields
+        from servidor.juego.bonus_schedule import fixed_prize, result_fields
         from servidor.juego.rewards import FIELD_MAX, MIN_REWARD_S, song_rewards
         self.played_s = time.monotonic() - self.started_at if self.started_at is not None else 0.0
         header = bytearray(27)
         header[26] = len(self.humans) + self.bot_count
         everyone = [self.scores[slot] for slot in self.humans] + list(self.bot_scores.values())
-        self.rewards = {}
+        self.rewards, self.star_rewards = {}, {}
         # De quien es cada premio: se guarda despues de repartir el 81, y mientras alguien puede salir o sentarse.
         self.reward_accounts = {slot: human["account"] for slot, human in self.humans.items()}
         base = {}
@@ -606,6 +607,13 @@ class RoomSession:
                 if self.mode in BONUS_BEAT_MODES and self.pair_beat.get(slot):
                     # Beat de los tiempos de Beat: el cliente lo suma a su saldo con el resto del 81.
                     beat = min(FIELD_MAX, beat + self.pair_beat[slot])
+                if any(base[slot]):
+                    # Golden Time: cantidades fijas encima de todo, sin bonos ni dobladores. Las estrellas van en la cabecera.
+                    fixed_exp, fixed_beat, stars = fixed_prize(self.song_event)
+                    experience = min(FIELD_MAX, experience + fixed_exp)
+                    beat = min(FIELD_MAX, beat + fixed_beat)
+                    if stars:
+                        self.star_rewards[slot] = stars
                 self.rewards[slot] = (experience, beat)
                 # El cliente suma al nivel la Exp de 5 mas la de 29 (0x008067d0), pero al saldo solo el Beat de 7
                 # (0x008607bb): la Exp del superpoder va aparte y el Beat de 25 solo se muestra.

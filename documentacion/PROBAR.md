@@ -67,6 +67,8 @@ Marca cada punto con `[x]` cuando funcione. Si no funciona, escribe debajo qué 
 - [ ] Con dos jugadores: el superpoder de uno sube el premio de los dos.
 - [ ] Al llegar la hora de un bono del horario sale el aviso grande. Una canción empezada en esa hora enseña el panel
   Golden Time o BONUS y el premio sube. Al terminar la hora sale el aviso de fin.
+- [ ] **Golden Time**: el panel enseña +1000, +1000 y +100 (que entren los cuatro dígitos). El nivel, el Beat y las
+  estrellas suben eso, y siguen igual al volver a entrar. Quien terminó con 0 puntos no recibe estrellas.
 - [ ] **Sala VIP:** al terminar sale su panel con los % del tema y el premio sube. Azotea (813), Disfruta la VIDA (1133)
   y Escuela Zombie (1134) ya se pueden elegir como sala VIP.
 - [ ] **Accesorios con bono** (mascota, montura, anillo o acompañante raro): sale su panel y el premio sube. Con

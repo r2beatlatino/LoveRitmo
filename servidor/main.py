@@ -356,6 +356,8 @@ class LabServer:
             profile["level"] = min(99, max(profile["level"], level_for_experience(total)))
             profile["experience"] = total
             profile["beat"] = min(2147483647, profile["beat"] + beat)
+            stars = room.session.star_rewards.get(slot, 0)   # Golden Time: el cliente ya las sumo con el 81
+            profile["points"] = min(2147483647, profile["points"] + stars)
             self.characters.update_profile(profile, account)
             # La siguiente partida parte de la XP nueva (el cliente suma sobre la de la sala).
             human = room.session.humans.get(slot)
@@ -364,7 +366,7 @@ class LabServer:
             # El desempeño que pago el Beat (rewards.performance): sirve para revisar la economia con partidas reales.
             judges = room.session.judge_tally.get(slot) or {}
             from servidor.juego.rewards import performance
-            self.event("song_rewards", account=account, experience=experience, beat=beat, level=profile["level"],
+            self.event("song_rewards", account=account, experience=experience, beat=beat, stars=stars, level=profile["level"],
                        performance=performance(judges), judges={str(k): judges[k] for k in sorted(judges)})
         # EXP de la mascota evolutiva puesta: la que enseño el 81 en su posicion 74 (RoomSession.team_bonuses).
         from servidor.juego import pets
