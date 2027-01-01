@@ -29,7 +29,7 @@ Bonos que se encienden y se apagan solos, en hora de Perú (UTC-5). Cada hora ti
 |---|---|---|---|---|
 | Lunes y miércoles | 12:00 a 14:00 | Bono de EXP (`exp`) | +50 % | — |
 | Martes y jueves | 12:00 a 14:00 | Bono de Beat (`beat`) | — | +25 % |
-| Lunes a jueves | 21:00 a 23:00 | Golden Time (`golden`) | +30 % | +30 % |
+| Lunes a jueves | 21:00 a 23:00 | Golden Time (`golden`) | +1000 por canción | +1000 por canción |
 | Viernes | 19:00 a 24:00 | Fin de semana (`finde`) | +50 % | +25 % |
 | Sábado y domingo | 11:00 a 13:00 y 16:00 a 24:00 | Fin de semana (`finde`) | +50 % | +25 % |
 
@@ -38,10 +38,16 @@ Son 41 horas por semana: 37 con más EXP y 37 con más Beat.
 - **Se cambia sin reiniciar** por la puerta del panel (`horario`, ver [PANEL.md](PANEL.md#el-horario-de-bonos)): horas,
   porcentajes (hasta +300 % de EXP y +150 % de Beat), apagarlo o volver al de fábrica. Lo guardado queda en la tabla
   `bonus_schedule` de la base de personajes y manda sobre el de fábrica.
+- **Golden Time da cantidades fijas** por canción terminada con premio: **+1000 EXP, +1000 Beat y +100 estrellas**
+  (`exp_fijo`, `beat_fijo` y `estrellas`; decidido el 2026-12-31, sin tope diario). Se suman al final: los demás bonos,
+  los topes y los dobladores no las multiplican. Sus porcentajes quedan en 0, pero se pueden volver a poner.
+- Un horario guardado antes de este cambio conserva sus días y horas; las cantidades fijas ocupan el lugar de los
+  porcentajes que tenía Golden Time.
 - Cuenta la hora en que **empieza** la canción.
 - Todos reciben un aviso con el rótulo del altavoz cuando empieza, cambia o termina; quien entra a mitad lo recibe una
   vez. Puede tardar hasta 15 segundos.
-- En los resultados, Golden Time abre su panel y los demás abren el panel BONUS. Los dos enseñan «+ 30», sin el «%».
+- En los resultados, Golden Time abre su panel y los demás abren el panel BONUS. Los dos enseñan «+ N», sin
+  el «%»: en Golden Time, las cantidades fijas y las estrellas.
 
 ## Dobladores
 
@@ -274,7 +280,8 @@ cada paso: **0, 2500, 10000 y 27500**).
 
 R: el cliente suma al nivel la EXP de 5 más la de 29 (0x008067d0), pero al saldo solo el Beat de 7 (0x008607bb). Los
 dobladores no tienen panel propio identificado: se ven en el total. La EXP y el Beat de los paneles BONUS y Golden Time
-solo se enseñan; las Estrellas sí se sumarían al saldo del cliente (0x0086076e), así que van siempre a 0.
+solo se enseñan; las Estrellas sí las suma el cliente a su saldo (0x0086076e), pero solo quien lleva el indicador 9 en su
+registro (0x008607f6, el mismo que abre el panel: 0x00717870). Por eso van solo las que guarda el servidor.
 
 La EXP de pareja normal se calcula con la EXP de canción **sin** bonos, para que no crezca dos veces; solo la sube el
 Amor (ver arriba).
