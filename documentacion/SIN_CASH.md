@@ -169,8 +169,8 @@ La estrella dibujada en el fondo sube los mismos 10 píxeles (`MUDANZAS` en `cli
 antes de tapar los huecos y se vuelve a pintar arriba, solo los píxeles que no son fondo, así que no deja recuadro.
 Su sitio nuevo pisa el que ocupaba la palabra «Cash» y parte del suyo viejo.
 
-El `+0xa1` se queda en 134, donde estaba: no se ve en el panel. **Falta comprobarlo en el juego**, porque compartía
-altura con las estrellas y al moverlas podría aparecer.
+El `+0xa1` se queda en 134, donde estaba, y sigue sin verse: comprobado en el juego el 1 de enero de 2027, con las
+estrellas ya en 124, no aparece nada en la fila vieja.
 
 
 ## Servidor
