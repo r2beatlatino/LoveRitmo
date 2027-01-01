@@ -553,22 +553,27 @@ class PanelSinCashTests(unittest.TestCase):
         self.assertRaises(ValueError, leer_del_pak, pak, "otra.png")
         self.assertRaises(ValueError, leer_del_pak, b"nada", "uno.png")
 
-    def test_los_huecos_se_tapan_con_el_fondo_de_su_fila(self):
-        """Cada hueco copia de la misma y, dx pixeles a la izquierda."""
-        from cliente.panel_sin_cash import HUECOS, TAMANIO, sin_apartado_de_cash
+    def test_los_huecos_se_tapan_y_la_estrella_se_muda(self):
+        """Sobre un fondo liso: los huecos quedan en fondo y lo que se muda reaparece dy mas abajo."""
+        from cliente.panel_sin_cash import HUECOS, MUDANZAS, TAMANIO, sin_apartado_de_cash
         ancho, alto = TAMANIO
-        px = bytearray(ancho * alto * 4)
-        for y in range(alto):            # cada pixel lleva su x, para ver de donde se copio
-            for x in range(ancho):
-                px[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4] = bytes((x % 256, y % 256, 0, 255))
+        FONDO_, MARCA = bytes((153, 210, 209, 215)), bytes((10, 20, 30, 255))
+        px = bytearray(FONDO_ * (ancho * alto))
+        mudado = []
+        for x0, y0, x1, y1, dy in MUDANZAS:      # una marca dentro de cada zona que se muda
+            for y in range(y0 + 2, y1 - 2):
+                for x in range(x0 + 2, x1 - 2):
+                    px[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4] = MARCA
+                    mudado.append((x, y + dy))
         salida = sin_apartado_de_cash(ancho, alto, px)
-        for x0, y0, x1, y1, dx in HUECOS:
-            for y in (y0, (y0 + y1) // 2, y1 - 1):
-                for x in (x0, x1 - 1):
-                    self.assertEqual(salida[(y * ancho + x) * 4], (x + dx) % 256, (x, y))
-                    self.assertEqual(salida[(y * ancho + x) * 4 + 1], y % 256)
-            self.assertEqual(salida[(y0 * ancho + x0 - 1) * 4], (x0 - 1) % 256)      # justo al lado, intacto
-            self.assertEqual(salida[((y0 - 1) * ancho + x0) * 4], x0 % 256)
+        for x0, y0, x1, y1, _ in HUECOS:         # cada hueco queda en fondo, salvo donde cae lo mudado
+            for y in range(y0, y1):
+                for x in range(x0, x1):
+                    esperado = MARCA if (x, y) in set(mudado) else FONDO_
+                    self.assertEqual(salida[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4], esperado, (x, y))
+        for x, y in mudado:                      # y lo mudado esta en su sitio nuevo
+            self.assertEqual(salida[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4], MARCA, (x, y))
+        self.assertEqual(salida[:HUECOS[0][1] * ancho * 4], px[:HUECOS[0][1] * ancho * 4])   # arriba, intacto
 
     def test_el_sprite_de_recargar_queda_transparente(self):
         from cliente.boton_tienda import leer_png
@@ -613,17 +618,61 @@ class PanelSinCashTests(unittest.TestCase):
         self.assertEqual([(x, y) for x, y in boton if calido(despues, x, y)], [])   # y ya no esta
         fondo = tuple(antes[(120 * ancho + 60) * 4:(120 * ancho + 60) * 4 + 3])
         lejos = lambda px, x, y: max(abs(px[(y * ancho + x) * 4 + i] - fondo[i]) for i in range(3)) > 60
-        palabra = [(x, y) for y in range(113, 127) for x in range(102, 142) if lejos(antes, x, y)]
+        x0, y0, x1, y1, dy = p.MUDANZAS[0]                                     # la estrella sube dy pixeles
+        referencia = tuple(antes[(120 * ancho + 60) * 4:(120 * ancho + 60) * 4 + 3])
+        estrella = [(x, y) for y in range(y0, y1) for x in range(x0, x1)       # el mismo criterio que el modulo
+                    if not p.es_fondo(antes, ancho, x, y, referencia)]
+        self.assertGreater(len(estrella), 80)
+        for x, y in estrella:                                                  # y aparece entera arriba
+            self.assertEqual(despues[((y + dy) * ancho + x) * 4:((y + dy) * ancho + x) * 4 + 4],
+                             antes[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4], (x, y))
+        arriba = {(x, y + dy) for x, y in estrella}     # su sitio nuevo pisa el del Cash y parte del suyo viejo
+        self.assertEqual([(x, y) for x, y in estrella                          # y ya no esta abajo del solape
+                          if lejos(despues, x, y) and (x, y) not in arriba], [])
+        palabra = [(x, y) for y in range(113, 127) for x in range(102, 142)
+                   if lejos(antes, x, y) and (x, y) not in arriba]
         self.assertGreater(len(palabra), 100)                                  # la palabra "Cash" estaba
         self.assertEqual([(x, y) for x, y in palabra if lejos(despues, x, y)], [])
         hueco = next(h for h in p.HUECOS if h[1] <= 113 and 127 <= h[3])       # y en su lugar quedo el fondo de al lado
         for y in range(113, 127):
             for x in range(102, 142):
+                if (x, y) in arriba:
+                    continue
                 self.assertEqual(despues[(y * ancho + x) * 4:(y * ancho + x) * 4 + 4],
                                  antes[(y * ancho + x + hueco[4]) * 4:(y * ancho + x + hueco[4]) * 4 + 4], (x, y))
-        for y in (100, 140, 160):                                              # Beat, la estrella y Corazon, intactos
+        for y in (100, 160):                                                   # Beat y Corazon, intactos
             self.assertEqual(antes[(y * ancho + 110) * 4:(y * ancho + 141) * 4],
                              despues[(y * ancho + 110) * 4:(y * ancho + 141) * 4], y)
+
+    def test_la_estrella_sube_los_mismos_pixeles_que_su_numero(self):
+        """La mudanza de la imagen y el cambio de Y del control tienen que mover lo mismo."""
+        from cliente.panel_sin_cash import MUDANZAS
+        self.assertEqual([dy for *_, dy in MUDANZAS], [-10])       # la estrella, diez pixeles arriba
+        # y el control pasa de 134 a 124: los dos floats, leidos del exe, se llevan esos mismos 10
+        if not EXE.is_file():
+            self.skipTest("sin el LoveRitmo.exe original")
+        import pefile
+        original = EXE.read_bytes()
+        pe = pefile.PE(data=original, fast_load=True)
+        leer = lambda va: struct.unpack_from("<f", original, pe.get_offset_from_rva(va - 0x400000))[0]
+        self.assertEqual(leer(0xACE128) - leer(0xAE1C18), 10.0)
+
+    @unittest.skipUnless(EXE.is_file(), "sin el LoveRitmo.exe original")
+    def test_la_fila_de_las_estrellas_sube_y_las_otras_no(self):
+        """Solo cambia el fld de las estrellas: Beat, +0xa1 y corazones siguen con su constante."""
+        import pefile
+        from cliente.sin_cash import install
+        original = EXE.read_bytes()
+        parcheado, _ = install(original, panel=True)
+        pe = pefile.PE(data=original, fast_load=True)
+        lugar = pe.get_offset_from_rva(0x520B6D - 0x400000)
+        self.assertEqual(original[lugar:lugar + 6], bytes.fromhex("d90528e1ac00"))   # fld [0xace128] = 134
+        self.assertEqual(parcheado[lugar:lugar + 6], bytes.fromhex("d905181cae00"))  # fld [0xae1c18] = 124
+        for sitio, constante in ((0x520A92, 0xACE37C), (0x520ADB, 0xADFB6C), (0x520B24, 0xACE128),
+                                 (0x520BBF, 0xACFD54)):
+            otro = pe.get_offset_from_rva(sitio - 0x400000)
+            with self.subTest(sitio=hex(sitio)):
+                self.assertEqual(parcheado[otro:otro + 6], b"\xd9\x05" + struct.pack("<I", constante))
 
     @unittest.skipUnless(EXE.is_file(), "sin el LoveRitmo.exe original")
     def test_el_lobby_empuja_los_nombres_nuevos(self):
@@ -637,10 +686,14 @@ class PanelSinCashTests(unittest.TestCase):
         pe = pefile.PE(data=original, fast_load=True)
         leer = lambda data, va: data[pe.get_offset_from_rva(va - 0x400000):].split(b"\0", 1)[0].decode()
         for sitio, _, _, _ in PANEL_IMAGENES:
+            if sitio == 0x520B6D:
+                continue
             lugar = pe.get_offset_from_rva(sitio - 0x400000)
             viejo = leer(original, struct.unpack_from("<I", original, lugar + 1)[0])
             nuevo = leer(parcheado, struct.unpack_from("<I", parcheado, lugar + 1)[0])
             with self.subTest(sitio=hex(sitio)):
+                if sitio == 0x520B6D:      # este no es un nombre de imagen, es la altura de la fila
+                    continue
                 self.assertIn(nuevo, (FONDO, BOTON))
                 self.assertIn(viejo, ("user_info_base.png", "user_info_base_TN.png", "charge_bt_normal.png",
                                       "charge_bt_click.png", "charge_bt_over.png", "charge_bt_normal_TN.png",

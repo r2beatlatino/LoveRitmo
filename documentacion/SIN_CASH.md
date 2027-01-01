@@ -52,6 +52,7 @@ originales.
 | C11 panel del lobby | `0x520aa9` (12 bytes de la llamada, refresco `0x520a1c`) | la casilla de Cash sale en blanco: se formatea con `L""` en vez de `L"%d"` |
 | C11 otro panel | `0x48297e` (44 bytes del refresco `0x482925`) | lo mismo, saltando el bloque entero; falta ver en qué pantalla sale |
 | C12 imágenes del panel | `0x5274a2` y `0x5274b5` (el fondo); `0x5274c8`…`0x527527` (el botón, seis estados) | el panel pasa a pedir `info_base.png` (sin la palabra «Cash» ni el botón dorado) y el botón, un PNG transparente |
+| C13 filas acomodadas | `0x520b6d` (el `fld` de la Y de las estrellas) | con tres filas en un panel de cuatro, las estrellas suben de 134 a 124 y quedan repartidas: 96, 124, 153 |
 
 En C1–C3 y C5–C7 el sitio llama a una rutina en la cola de ceros de `.rsrc` (`0xda1d60`, 626 de 672 bytes, con las listas de SN
 al final; los saltos internos son cortos para que entre; el relleno de `.text` ya lo usan `CLIENT_FIXES` y el botón «Abrir todo»). En memoria el lanzador le da
@@ -155,6 +156,21 @@ no hay que agregar cadenas al exe, igual que en el botón «Tienda». Las ocho c
 imágenes. Si faltan, `listo()` da falso y el parche deja el panel de fábrica.
 
 El lanzador las arma al abrir el juego (`cliente/lanzar_firmado.py`), como las del botón «Tienda».
+
+### C13: las tres filas que quedan, repartidas
+
+Quitada la fila del Cash quedaban tres etiquetas en un panel pensado para cuatro, con un hueco en medio. La Y de cada
+control sale de una constante float: Beat 96 (`0xace37c`), Cash 115 (`0xadfb6c`), `+0xa1` y estrellas 134
+(`0xace128`), corazones 153 (`0xacfd54`). Esas constantes las usa medio ejecutable —entre 12 y 26 referencias cada
+una—, así que no se tocan: lo que cambia es el puntero del `fld` de las estrellas (`0x520b6d`), que pasa a leer el
+124 que ya está en `0xae1c18`. Quedan en 96, 124 y 153, repartidas.
+
+La estrella dibujada en el fondo sube los mismos 10 píxeles (`MUDANZAS` en `cliente/panel_sin_cash.py`): se recorta
+antes de tapar los huecos y se vuelve a pintar arriba, solo los píxeles que no son fondo, así que no deja recuadro.
+Su sitio nuevo pisa el que ocupaba la palabra «Cash» y parte del suyo viejo.
+
+El `+0xa1` se queda en 134, donde estaba: no se ve en el panel. **Falta comprobarlo en el juego**, porque compartía
+altura con las estrellas y al moverlas podría aparecer.
 
 
 ## Servidor

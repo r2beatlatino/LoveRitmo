@@ -37,8 +37,16 @@ TAMANIO_BOTON = (55, 80)
 # (x0, y0, x1, y1, de cuantos pixeles a la izquierda se copia el fondo). Medido sobre la imagen de fabrica:
 # la palabra "Cash" ocupa x 102..141, y 113..126; el boton dorado, x 226..278, y 92..166.
 HUECOS = (
-    ( 99, 110, 142, 130,  -45),
-    (222,  88, 283, 171, -200),
+    ( 99, 110, 142, 130,  -45),    # la palabra "Cash"
+    (116, 128, 138, 150,  -45),    # la estrella, que se vuelve a pintar mas arriba
+    (222,  88, 283, 171, -200),    # el boton dorado
+)
+# (x0, y0, x1, y1, dy): lo que se recorta antes de tapar los huecos y se vuelve a pintar dy pixeles mas abajo, solo
+# los pixeles que no son fondo. Al irse la fila del Cash quedan tres filas en un panel de cuatro; el numero de las
+# estrellas pasa de y=134 a y=124 (cliente/sin_cash.py, PANEL_IMAGENES), asi que su estrella sube los mismos 10 y las
+# tres quedan repartidas: Beat 96, estrella 124, Corazon 153.
+MUDANZAS = (
+    (116, 128, 138, 150, -10),
 )
 
 
@@ -58,9 +66,20 @@ def leer_del_pak(datos, nombre):
     raise ValueError(f"{nombre} no esta en el paquete")
 
 
+def es_fondo(pixeles, ancho, x, y, referencia):
+    """True si ese pixel es el fondo del panel (el degradado con puntitos), no dibujo."""
+    o = (y * ancho + x) * 4
+    return max(abs(pixeles[o + i] - referencia[i]) for i in range(3)) <= 40
+
+
 def sin_apartado_de_cash(ancho, alto, pixeles):
-    """La palabra "Cash" y el boton dorado, tapados con el fondo de su misma fila."""
+    """La palabra "Cash" y el boton dorado, tapados con el fondo de su misma fila; la estrella, diez pixeles mas arriba."""
     salida = bytearray(pixeles)
+    referencia = tuple(pixeles[(120 * ancho + 60) * 4:(120 * ancho + 60) * 4 + 3])
+    guardado = [(x0, y0, x1, y1, dy,
+                 [(x, y) for y in range(y0, y1) for x in range(x0, x1)
+                  if not es_fondo(pixeles, ancho, x, y, referencia)])
+                for x0, y0, x1, y1, dy in MUDANZAS]
     for x0, y0, x1, y1, dx in HUECOS:
         if not (0 <= x0 + dx and x1 <= ancho and y1 <= alto):
             raise ValueError("El hueco se sale de la imagen")
@@ -68,6 +87,14 @@ def sin_apartado_de_cash(ancho, alto, pixeles):
             for x in range(x0, x1):
                 aqui, desde = (y * ancho + x) * 4, (y * ancho + x + dx) * 4
                 salida[aqui:aqui + 4] = pixeles[desde:desde + 4]
+    for _, _, _, _, dy, puntos in guardado:
+        if not puntos:
+            raise ValueError("No hay nada que mudar: la imagen no es la esperada")
+        for x, y in puntos:
+            if not 0 <= y + dy < alto:
+                raise ValueError("La mudanza se sale de la imagen")
+            aqui, desde = ((y + dy) * ancho + x) * 4, (y * ancho + x) * 4
+            salida[aqui:aqui + 4] = pixeles[desde:desde + 4]
     return salida
 
 

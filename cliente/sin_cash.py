@@ -153,6 +153,12 @@ PANEL_IMAGENES = (
     (0x527501, "683892ad00", "687c92ad00", "Boton Recargar Cash (_TN): la misma transparente"),
     (0x527514, "682092ad00", "687c92ad00", "Boton Recargar Cash (_TN), clic: la misma transparente"),
     (0x527527, "680892ad00", "687c92ad00", "Boton Recargar Cash (_TN), mouse encima: la misma transparente"),
+    # Al irse la fila del Cash quedaban tres filas en un panel de cuatro. La Y de cada control sale de un float: Beat
+    # 96 (0xace37c), Cash 115 (0xadfb6c), +0xa1 y estrellas 134 (0xace128), corazones 153 (0xacfd54). Esas constantes
+    # las usa medio exe (12 a 26 veces cada una), asi que no se tocan: se cambia el puntero del fld de las estrellas
+    # al 124 que ya esta en 0xae1c18. Quedan repartidas en 96, 124 y 153, y la estrella de la imagen sube los mismos
+    # 10 pixeles (cliente/panel_sin_cash.py, MUDANZAS). El +0xa1 se queda en 134: no se ve en el panel.
+    (0x520B6D, "d90528e1ac00", "d905181cae00", "Panel del lobby: las estrellas suben de y=134 a y=124"),
 )
 
 
