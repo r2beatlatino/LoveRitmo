@@ -49,6 +49,7 @@ originales.
 | C7 jardín | `0x854bf1` (`CFlowerGardenItemData`) | igual |
 | C8 altavoz | `0x41b4b5` y `0x41dcfe` (`mov reg, [eax+0x9d]` → `+0x95`); `0x41f020` | el pago «Cash» y la compra rápida revisan el Beat; la compra rápida ya no fuerza Cash (opción 0 y salta a `0x41f031`) |
 | C9 corazones | ranura 0x44 de la vtable de `CGeneralItemData` (`0xb6b410` → `0x7fbcdd`) | el precio en corazones vuelve al del juego original: ÷800 si el objeto ya es de Beat (8800 / 800 = 11) |
+| C10 Lala Jackpot | `0x4eb593`, `0x4eb67e` y `0x4eb743` (`cmp eax, 1` → `cmp eax, -1`) | la ropa, los accesorios y los conjuntos pagados en Beat vuelven a servir de material: la lista descartaba todo lo que no es de Cash |
 | C11 panel del lobby | `0x520aa9` (12 bytes de la llamada, refresco `0x520a1c`) | la casilla de Cash sale en blanco: se formatea con `L""` en vez de `L"%d"` |
 | C11 otro panel | `0x48297e` (44 bytes del refresco `0x482925`) | lo mismo, saltando el bloque entero; falta ver en qué pantalla sale |
 | C12 imágenes del panel | `0x5274a2` y `0x5274b5` (el fondo); `0x5274c8`…`0x527527` (el botón, seis estados) | el panel pasa a pedir `info_base.png` (sin la palabra «Cash» ni el botón dorado) y el botón, un PNG transparente |
@@ -171,7 +172,6 @@ Su sitio nuevo pisa el que ocupaba la palabra «Cash» y parte del suyo viejo.
 
 El `+0xa1` se queda en 134, donde estaba, y sigue sin verse: comprobado en el juego el 1 de enero de 2027, con las
 estrellas ya en 124, no aparece nada en la fila vieja.
-
 
 ## Servidor
 - `shop.currency_and_price(entry, pago, duración)`: con pago 2 y un objeto de Cash de las tablas 1, 7, 8 y 9 cobra
