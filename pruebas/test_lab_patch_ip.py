@@ -339,6 +339,61 @@ class IpEnReservaTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.parchear("127.0.0.1", server_port=puerto)
 
+    def test_rostros_faciales_no_exigen_rostro_cash(self):
+        """0x00488806 exigia un rostro *_Face_Empty con byPriceType == 2 (Cash), bloqueando todos los *_Face_Facial
+        (incluidos los 88 A|B|C) tras aplicar sin_cash. Con el parche devuelve al=1 y limpia el argumento (ret 4)."""
+        import pefile
+        original, parcheado, _ = self.parchear("127.0.0.1")
+        pe = pefile.PE(data=original, fast_load=True)
+        off = pe.get_offset_from_rva(0x00488806 - 0x400000)
+        self.assertEqual(original[off:off + 5].hex(), "558bec5156")
+        self.assertEqual(parcheado[off:off + 5].hex(), "b001c20400")
+        try:
+            import unicorn as u
+            from unicorn import x86_const as x
+        except ImportError:
+            return
+
+        def probar_need_coin_facial(exe, by_price_type):
+            pe = pefile.PE(data=exe, fast_load=True)
+            imagen = pe.get_memory_mapped_image()
+            uc = u.Uc(u.UC_ARCH_X86, u.UC_MODE_32)
+            uc.mem_map(0x400000, (len(imagen) + 0xFFFF) & ~0xFFFF)
+            uc.mem_write(0x400000, imagen)
+            uc.mem_map(0x10000000, 0x20000)
+            # Gestor de inventario (ecx) con un unico slot [0x10001000] en [ecx+0x36a..+0x36e]
+            gestor, vec, slot, fila, item_data, pila = 0x10000000, 0x10002000, 0x10003000, 0x10004000, 0x10005000, 0x10008000
+            uc.mem_write(gestor + 0x36a + 4, vec.to_bytes(4, "little"))
+            uc.mem_write(gestor + 0x36e, (vec + 4).to_bytes(4, "little"))
+            uc.mem_write(vec, slot.to_bytes(4, "little"))
+            uc.mem_write(slot + 0x0c, (0).to_bytes(4, "little"))        # indice SN=0
+            uc.mem_write(0x00d5c9a8, (0x10006000).to_bytes(4, "little"))
+            uc.mem_write(0x10006000, (0).to_bytes(4, "little"))
+            uc.mem_write(0x00d5c914, (0x10007000).to_bytes(4, "little"))
+            uc.mem_write(0x10007000, item_data.to_bytes(4, "little"))
+            # CAvaItemData con vtable real 0x00b69a8c: Face (0), Empty (1), byClass (3), byCondition Default (1), byPriceType
+            uc.mem_write(item_data, (0x00b69a8c).to_bytes(4, "little"))
+            uc.mem_write(item_data + 0x14, fila.to_bytes(4, "little"))
+            uc.mem_write(fila + 0x14, (0).to_bytes(4, "little"))        # ePart == Face (0)
+            uc.mem_write(item_data + 0x20, (3).to_bytes(4, "little"))   # byClass == 3
+            uc.mem_write(item_data + 0x24, (1).to_bytes(4, "little"))   # F_Face_Empty
+            uc.mem_write(item_data + 0x18, (1).to_bytes(4, "little"))   # byCondition == Default (1)
+            uc.mem_write(item_data + 0x1c, by_price_type.to_bytes(4, "little"))
+            uc.mem_write(0x10007800, (0x00487d3d).to_bytes(4, "little"))  # por si itera
+            retorno = 0x00401000
+            uc.mem_write(pila, retorno.to_bytes(4, "little") + (3).to_bytes(4, "little"))
+            uc.reg_write(x.UC_X86_REG_ECX, gestor)
+            uc.reg_write(x.UC_X86_REG_ESP, pila)
+            uc.emu_start(0x00488806, retorno, count=200)
+            return uc.reg_read(x.UC_X86_REG_EAX) & 0xFF, uc.reg_read(x.UC_X86_REG_ESP)
+
+        # Original: acepta Cash (2), pero rechaza Beat (1) aunque el personaje ya tenga un rostro permanente
+        self.assertEqual(probar_need_coin_facial(original, 2), (1, pila := 0x10008008))
+        self.assertEqual(probar_need_coin_facial(original, 1), (0, pila))
+        # Parcheado: permite comprar rostros faciales siempre sin exigir un rostro base de Cash
+        self.assertEqual(probar_need_coin_facial(parcheado, 1), (1, pila))
+        self.assertEqual(probar_need_coin_facial(parcheado, 0), (1, pila))
+
 
 if __name__ == "__main__":
     unittest.main()

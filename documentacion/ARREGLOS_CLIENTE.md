@@ -143,6 +143,18 @@ no está en uno se busca en el siguiente. Hasta 9 trozos. Sirve para que ningún
 Los objetos de Cash pasan a Beat ×10 (×20 si dan bonos) y el botón de cargar Cash no hace nada. No está en `CLIENT_FIXES` porque lleva
 su propio bloque de código (en la cola de `.rsrc`, `0xda1d60`). Todo en [SIN_CASH.md](SIN_CASH.md).
 
+## Rostros con expresión (`0x00488806`)
+- Qué hace el original (R): los 146 rostros vendibles con `ePart_Style` `*_Face_Facial` (2/4) —incluidos los 88 de
+  `strBuyDate = A|B|C` (sin opción permanente) y 50 de `ALL`— pasan por `0x00488806` en tienda normal (`0x0046cbf5`),
+  carrito (`0x004e35af`), minitienda (`0x005a3a9f`) y tooltip (`0x00497771`). Esa función recorre el inventario y exige
+  tener otro rostro `*_Face_Empty` (1/3) del mismo cuerpo con `byPriceType == 2` (`Cash`) y `byCondition != 0` (no
+  `Basic`). Al pasar todo el catálogo a Beat con `cliente/sin_cash.py`, `byPriceType` vale `1` (`GMoney`), así que
+  `0x00488806` devolvía siempre `0` (incluso tras comprar un rostro permanente `'D'` como `4431` o `8425`) y disparaba
+  `PURCHASE_BUY_ERROR_NEED_COIN_FACIAL` (`errormsg.slk` fila `142`, sin texto en español).
+- Parche (`CLIENT_FIXES`): `0x00488806` pasa de `558bec5156` a `b001c20400` (`mov al, 1; ret 4`), desbloqueando los
+  cuatro puntos de compra/tooltip. En el servidor (`servidor/juego/shop.py`) no existe ese bloqueo y cada cuenta ya
+  empieza con su rostro `Basic` equipado.
+
 ## Pendiente
 - Pruebas con el emulador (unicorn) de los cuatro, como las de `pruebas/test_teclas.py`. Las actuales solo
   comprueban que los bytes estén.
