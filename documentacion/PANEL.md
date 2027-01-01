@@ -161,13 +161,15 @@ Los bonos semanales de EXP y Beat ([BONOS.md](BONOS.md#horario-semanal-propia)).
 
 | método y ruta | qué hace | respuesta | acción |
 |---|---|---|---|
-| `GET horario` | el horario vigente | `{"activo", "tipos": {"exp": {"nombre","exp","beat"}, "beat", "golden", "finde"}, "dias": {"lunes": [[21, 23, "golden"]], …}, "maximos": {"exp": 300, "beat": 150}, "de_fabrica", "por", "cuando", "ahora": null o {"tipo","nombre","exp","beat","hasta"}, "hora", "zona", "horas": {"exp","beat","evento"}}` | `ver` |
+| `GET horario` | el horario vigente | `{"activo", "tipos": {"exp": {"nombre","exp","beat"}, "beat", "golden", "finde"}, "dias": {"lunes": [[21, 23, "golden"]], …}, "maximos": {"exp": 300, "beat": 150, "exp_fijo": 9999, "beat_fijo": 9999, "estrellas": 1000}, "de_fabrica", "por", "cuando", "ahora": null o {"tipo","nombre","exp","beat","hasta"}, "hora", "zona", "horas": {"exp","beat","evento"}}` | `ver` |
 | `POST horario {activo?, tipos?, dias?}` | guarda lo que venga; lo que falte queda como estaba. Se aplica al momento y avisa a los jugadores si cambia el bono de ahora. 400 con el motivo si algo no vale | `{"ok": true, …lo mismo que GET}` | `horario` |
 | `POST horario {"restablecer": true}` | vuelve al horario de fábrica | igual | `horario` |
 
 - `dias`: los siete días sin tilde, de `lunes` a `domingo`. Un día que falte dentro de `dias` queda **sin bonos**. Cada
   franja es `[desde, hasta, tipo]`, en hora de Perú, con horas enteras (`0` a `24`) o `"HH:MM"`, sin pisarse.
 - `tipos`: los cuatro, con sus porcentajes enteros de `exp` y `beat`. `nombre` se ignora al guardar.
+- `golden` lleva además `exp_fijo`, `beat_fijo` y `estrellas`: cantidades fijas por canción, también en `ahora`. Si al
+  guardar faltan, quedan las que estaban: un panel que no las conoce no las borra.
 - `cuando`: hora Unix. `por`: quien lo guardó (`X-Coordinador-Quien`). Los dos son `null` con el de fábrica.
 
 ## Cambios en vivo
