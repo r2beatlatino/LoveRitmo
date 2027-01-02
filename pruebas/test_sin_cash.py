@@ -80,14 +80,73 @@ class SinCashTests(unittest.TestCase):
             with self.subTest(sitio=hex(sitio)):
                 fila = self.fila(2, (1080, 3240, 5400, 10800), en_tipo, en_precios)
                 eax, nueva, objeto = self.emular(self.parcheado, sitio, sitio + 7, fila)
-                self.assertEqual((eax, nueva[en_tipo], struct.unpack_from("<I", objeto, 0x1C)[0]), (1, 1, 1))
+                self.assertEqual((eax, nueva[en_tipo], struct.unpack_from("<I", objeto, 0x1C)[0]), (1, 0x81, 1))
                 self.assertEqual(struct.unpack_from("<4i", nueva, en_precios), (10800, 32400, 54000, 108000))
-                # Una segunda construccion sobre la misma fila (ya GMoney) no la vuelve a multiplicar.
-                eax, otra_vez, _ = self.emular(self.parcheado, sitio, sitio + 7, nueva)
-                self.assertEqual((eax, otra_vez), (1, nueva))
+                # Una segunda construccion sobre la misma fila (ya convertida) no la vuelve a multiplicar.
+                eax, otra_vez, objeto2 = self.emular(self.parcheado, sitio, sitio + 7, nueva)
+                self.assertEqual((eax, otra_vez, struct.unpack_from("<I", objeto2, 0x1C)[0]), (1, nueva, 1))
                 # El original copia el 2 tal cual.
                 eax, igual, objeto = self.emular(self.original, sitio, sitio + 7, fila)
                 self.assertEqual((eax, igual, struct.unpack_from("<I", objeto, 0x1C)[0]), (2, bytes(fila), 2))
+
+    def test_regalar_y_pedir_solo_lo_que_era_cash(self):
+        try:
+            import unicorn as u
+            from unicorn import x86_const as x
+        except ImportError:
+            self.skipTest("sin unicorn")
+        import pefile
+        from cliente.sin_cash import REGALAR_SITIOS, SET_VTABLE
+        pe = pefile.PE(data=self.parcheado, fast_load=True)
+        # Stub para Disable ([btn]->vt+8 -> STUB_FN -> mov eax, 0x10006000; ret; 0x403ccf -> ret).
+        BTN_VTABLE, STUB_FN = 0x10004000, 0x10004100
+        # slot (ecx=slot, esi+8=item, btns en +0x34/+0x38 para Slot1 o +0x30/+0x34 para el resto):
+        sitios = [(va, (0x34, 0x38) if va == 0x49B0A1 else (0x30, 0x34)) for va, _ in REGALAR_SITIOS]
+        for loader, en_tipo, en_precios, vtable in (
+            (0x7FBB22, 0x1B, 0x20, 0xB69A8C),   # CAvaItemData
+            (0x7FBC37, 0x1B, 0x20, 0xB69B14),   # CAvaAccItemData
+            (0x7FBD63, 0x1C, 0x21, SET_VTABLE), # CAvaSetItemData
+        ):
+            for orig_tipo, debe_deshabilitar in ((2, False), (1, True)):
+                fila = self.fila(orig_tipo, (100, 200, 300, 400), en_tipo, en_precios)
+                _, fila_conv, objeto = self.emular(self.parcheado, loader, loader + 7, fila)
+                obj_buf = bytearray(objeto)
+                struct.pack_into("<II", obj_buf, 0, vtable, 0)
+                struct.pack_into("<I", obj_buf, 0x14, FILA)
+                for sitio, (b1, b2) in sitios:
+                    with self.subTest(vtable=hex(vtable), tipo=orig_tipo, sitio=hex(sitio)):
+                        uc = u.Uc(u.UC_ARCH_X86, u.UC_MODE_32)
+                        uc.mem_map(0x400000, (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFFF) & ~0xFFFF)
+                        for s in pe.sections:
+                            uc.mem_write(0x400000 + s.VirtualAddress,
+                                         self.parcheado[s.PointerToRawData:s.PointerToRawData + s.SizeOfRawData])
+                        uc.mem_map(0x10000000, 0x10000)
+                        uc.mem_write(FILA, fila_conv)
+                        uc.mem_write(OBJETO, bytes(obj_buf))
+                        # Botones en 0x10005000 (regalar) y 0x10005100 (pedir) con su vtable+8 -> STUB_FN -> `ret`.
+                        slot = bytearray(0x60)
+                        struct.pack_into("<I", slot, 8, OBJETO)
+                        struct.pack_into("<II", slot, b1, 0x10005000, 0x10005100) if b2 == b1 + 4 else (
+                            struct.pack_into("<I", slot, b1, 0x10005000),
+                            struct.pack_into("<I", slot, b2, 0x10005100),
+                        )
+                        uc.mem_write(0x10003000, bytes(slot))
+                        uc.mem_write(0x10005000, struct.pack("<I", BTN_VTABLE))
+                        uc.mem_write(0x10005100, struct.pack("<I", BTN_VTABLE))
+                        uc.mem_write(BTN_VTABLE + 8, struct.pack("<I", STUB_FN))
+                        # STUB_FN: mov eax, 0x10006000; ret; 0x403ccf: ret (evita entrar al widget real)
+                        uc.mem_write(STUB_FN, b"\xb8\x00\x60\x00\x10\xc3")
+                        uc.mem_write(0x403CCF, b"\xc3")
+                        calls = []
+                        uc.hook_add(u.UC_HOOK_CODE, lambda _uc, addr, _sz, _d: calls.append(addr),
+                                    begin=0x403CCF, end=0x403CCF)
+                        uc.reg_write(x.UC_X86_REG_ESI, 0x10003000)
+                        uc.reg_write(x.UC_X86_REG_ESP, PILA)
+                        # Ejecuta los 25 bytes de chequeo + las llamadas a deshabilitar (hasta sitio + 0x19 + 0x1e).
+                        uc.emu_start(sitio, sitio + 0x19 + 0x1E, count=2000)
+                        self.assertEqual(uc.reg_read(x.UC_X86_REG_EIP), sitio + 0x19 + 0x1E)
+                        self.assertEqual(uc.reg_read(x.UC_X86_REG_ESP), PILA)
+                        self.assertEqual(len(calls) == 2, debe_deshabilitar)
 
     def test_accesorio_con_bono_va_a_x20(self):
         # Bonus_Exp..Bonus_Super en fila+0x54..+0x68: con cualquiera distinto de 0, x20. La ropa no tiene esas columnas.
