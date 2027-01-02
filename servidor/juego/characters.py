@@ -293,6 +293,16 @@ class CharacterStore:
             return bool(self.connection.execute("UPDATE character_settings SET hearts = hearts - ? WHERE account = ? AND hearts >= ?",
                                                 (count, account, count)).rowcount)
 
+    def grant_hearts(self, account, count):
+        """Regala corazones (premio de la boda). False si la cuenta no existe o no hay que dar nada."""
+        if count <= 0 or self.get(account) is None:
+            return False
+        with self.connection:
+            self.connection.execute("INSERT OR IGNORE INTO character_settings(account) VALUES (?)", (account,))
+            self.connection.execute("UPDATE character_settings SET hearts = MIN(2147483647, hearts + ?) WHERE account = ?",
+                                    (count, account))
+        return True
+
     def level(self, account=1):
         row = self.connection.execute("SELECT level FROM character_levels WHERE account = ?", (account,)).fetchone()
         return row[0] if row else 1
