@@ -197,6 +197,7 @@
     "pruebas/reloj.py": "682a5a0d3a976bd58a999e21c41f1d7ee8190fa20251fd2190498f396ad51d25",
     "pruebas/test_apagado.py": "8f321fc1ab75f4a6779793183cec984552a1cbb74ff8bffaf30062fd3207ca04",
     "pruebas/test_beat_lounge.py": "d984aa377017e48c19f5a18fcb9e0f1be02d7db28ab83a950696e5263251ca85",
+    "pruebas/test_boda_premios.py": "f4322ca945d3f332381a7f2d306f8c0f56e1af43dff98c649e177eb09e4adf7c",
     "pruebas/test_bonos.py": "a101ccf9c889c274a3d271cb952c9e532fd32a888ecfae60f359d69e6186c4ed",
     "pruebas/test_bonos_equipo.py": "0c257b2eaf004c51507bc73e51a34822402b49c3c38b6856bed759cac819c8cd",
     "pruebas/test_canje_plataforma.py": "9def9f860fbd892e5116848d326a2ac1120747d75120691d953970a4f80602cc",
@@ -278,7 +279,8 @@
     "servidor/juego/bonus_schedule.py": "f273ddf2fd5e44440854fd9137f1e84d22fdc724dbf31a1975de6914b3f25184",
     "servidor/juego/bonuses.py": "e1e2a7ffb21b57ea6d02ef3b797ee393a69a6bc21d8eb76fb93c8830741a5405",
     "servidor/juego/bots.py": "ccaf51619f0194753df8bffcd17d17e84f4de86c042577de775d4a3500d28b2b",
-    "servidor/juego/characters.py": "2059d449c2df2890f3f1e628cfe0b96b6a8a5df495690b6e9cbb82daaa2242cc",
+    "servidor/juego/ceremonia.py": "050c04267225dc659df7e14fe562ad53f6ed35b264ecf7ed5703b2ffad6f7c5c",
+    "servidor/juego/characters.py": "ddd7ce94bc78821d7728ce96c376a34ad82a2e21dcaff18d716f01c1b9350b20",
     "servidor/juego/colecciones.py": "81948017450f79e8515d4de7b4375f443b7d438fde1f6facf83c51a44e74835f",
     "servidor/juego/couple.py": "c0d4b127865f0099a697ee932c91bfb86baecbef010a491e0c014c39016686ab",
     "servidor/juego/fam.py": "ae05134e1bbe3f6542196f024724007c2ed3c6505b5f52757be930fd61c6ae18",
@@ -323,7 +325,7 @@
     "servidor/login/bkg_http.py": "cf594e6f39b27eceef33184bccc68b6f4f730ffe0351cf7bf7535d93d48a822a",
     "servidor/login/enenos_canje.py": "577d36f2015b479d33cc6f9161ab674e49dd53bc262b14cc1fc706db16e6486d",
     "servidor/login/enenos_pass.py": "b6f328031e00a07d2279158b3b03e5d6a688c0fc95ceebafda41c4e3916f29d2",
-    "servidor/main.py": "c3bf7ebf643286144758a68f8979209eb2df48be68d9d6cfeee64220c3ff6dea",
+    "servidor/main.py": "331ae8b0123031eaf18df8897ac064b120d1d49edfe45cf53cf49894136da692",
     "servidor/packet_contracts.json": "009f571203a1ee199a6bc7dfd2ad940789acd8cd806c70112fad57ae0bf1a91e"
   }
 }

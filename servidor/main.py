@@ -578,7 +578,17 @@ class LabServer:
                 await self.couple_notice(married, notice)
                 await self.send_couple_info(married)
         elif selector == couple.SEL_CEREMONY_END and len(body) == 1:
-            pass   # fin de la animacion de la boda: el cliente no espera respuesta
+            # Fin de la animacion de la boda: el cliente no espera respuesta, pero es el momento de
+            # premiar a los que vinieron. El import va aqui dentro, como el de rewards mas abajo.
+            from servidor.juego import ceremonia
+            detalle, avisos = ceremonia.premiar(self.characters, self.mail, self.rooms, c.couple_of(account))
+            event("wedding_party", **detalle)
+            for member, packets in avisos:
+                for packet in packets:
+                    if member == account:
+                        await send(*packet)
+                    else:
+                        await self.push(member, *packet)
         elif selector == couple.SEL_DIVORCE and len(body) == 1:
             ok = c.request_divorce(account)
             event("divorce_request", ok=ok)
